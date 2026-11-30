@@ -75,9 +75,15 @@ def _table_workspace(table_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
     return table, workspace
 
 
+def workspace_of(table_id: int) -> dict[str, Any]:
+    """取表所属的工作区。多数操作只需要工作区来做权限判定。"""
+    _table, workspace = _table_workspace(table_id)
+    return workspace
+
+
 def table_workspace_id(table_id: int) -> int:
     """取表所属工作区 ID（只做归属判断，不做权限判断）。"""
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     return int(workspace["id"])
 
 
@@ -226,7 +232,7 @@ def list_rows(
 
     返回 Baserow 的分页信封 ``{count, next, previous, results}``。
     """
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "viewer")
 
     fields = store.list_fields(table_id)
@@ -271,7 +277,7 @@ def list_rows(
 
 
 def list_views(table_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "viewer")
     return [view_payload(v) for v in store.list_views(table_id)]
 
@@ -340,6 +346,23 @@ def create_database(workspace_id: int, name: str, user: dict[str, Any]) -> dict[
     return {"id": int(db["id"]), "name": str(db["name"])}
 
 
+def rename_workspace(workspace_id: int, name: str, user: dict[str, Any]) -> dict[str, Any]:
+    require_role(workspace_id, user["user_id"], "admin")
+    store.rename_workspace(workspace_id, name)
+    _audit(user, "datatable.workspace.rename", f"workspace:{workspace_id}", {"name": name})
+    return {"id": int(workspace_id), "name": name}
+
+
+def rename_database(database_id: int, name: str, user: dict[str, Any]) -> dict[str, Any]:
+    database = store.get_database(database_id)
+    if database is None:
+        raise NotFoundError("数据库不存在")
+    require_role(int(database["workspace_id"]), user["user_id"], "editor")
+    store.rename_database(database_id, name)
+    _audit(user, "datatable.database.rename", f"database:{database_id}", {"name": name})
+    return {"id": int(database_id), "name": name}
+
+
 def create_table(database_id: int, name: str, user: dict[str, Any]) -> dict[str, Any]:
     database = store.get_database(database_id)
     if database is None:
@@ -360,7 +383,7 @@ def create_field(
     options: dict[str, Any] | None,
     user: dict[str, Any],
 ) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if not known_type(field_type):
         raise FieldError(f"不支持的字段类型：{field_type}")
@@ -416,7 +439,7 @@ def rename_field(field_id: int, name: str, user: dict[str, Any]) -> dict[str, An
     field = store.get_field(field_id)
     if field is None:
         raise NotFoundError("字段不存在")
-    table, workspace = _table_workspace(int(field["table_id"]))
+    workspace = workspace_of(int(field["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if not str(name).strip():
         raise FieldError("字段名不能为空")
@@ -441,7 +464,7 @@ def update_field_options(
     field = store.get_field(field_id)
     if field is None:
         raise NotFoundError("字段不存在")
-    table, workspace = _table_workspace(int(field["table_id"]))
+    workspace = workspace_of(int(field["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     cleaned = _clean_options(str(field["type"]), options)
     kept_ids = {int(o["id"]) for o in cleaned.get("select_options", [])}
@@ -472,7 +495,7 @@ def delete_field(field_id: int, user: dict[str, Any]) -> None:
     field = store.get_field(field_id)
     if field is None:
         raise NotFoundError("字段不存在")
-    table, workspace = _table_workspace(int(field["table_id"]))
+    workspace = workspace_of(int(field["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if len(store.list_fields(int(field["table_id"]))) <= 1:
         raise FieldError("至少要保留一个字段")
@@ -482,7 +505,7 @@ def delete_field(field_id: int, user: dict[str, Any]) -> None:
 
 
 def create_row(table_id: int, values: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if store.count_rows(table_id) >= MAX_ROWS_PER_TABLE:
         raise FieldError(f"单表最多 {MAX_ROWS_PER_TABLE} 行")
@@ -495,7 +518,7 @@ def create_row(table_id: int, values: dict[str, Any], user: dict[str, Any]) -> d
 
 
 def update_row(table_id: int, row_id: int, values: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     row = store.get_row(row_id)
     if row is None or int(row["table_id"]) != int(table_id):
@@ -509,12 +532,24 @@ def update_row(table_id: int, row_id: int, values: dict[str, Any], user: dict[st
 
 
 def delete_row(table_id: int, row_id: int, user: dict[str, Any]) -> None:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     row = store.get_row(row_id)
     if row is None or int(row["table_id"]) != int(table_id):
         raise NotFoundError("记录不存在")
-    store.delete_row(row_id)
+    # 删除进回收站：先快照再删，管理员可以恢复。
+    fields = store.list_fields(table_id)
+    primary = str(fields[0]["name"]) if fields else "记录"
+    payload = row.get("data") or {}
+    label = str(payload.get(str(fields[0]["id"])) if fields else "") or f"#{row_id}"
+    store.soft_delete_row(
+        table_id,
+        row_id,
+        int(workspace["id"]),
+        label,
+        primary,
+        user["user_id"],
+    )
     _audit(user, "datatable.row.delete", f"row:{row_id}", {"table": table_id})
 
 
@@ -524,7 +559,7 @@ def batch_update_rows(
     user: dict[str, Any],
 ) -> dict[str, Any]:
     """批量改行：所有行同改一个字段。"""
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if not items:
         raise FieldError("没有要更新的记录")
@@ -551,7 +586,7 @@ def batch_update_rows(
 
 
 def batch_delete_rows(table_id: int, row_ids: list[int], user: dict[str, Any]) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     if not row_ids:
         raise FieldError("没有要删除的记录")
@@ -569,7 +604,7 @@ def batch_delete_rows(table_id: int, row_ids: list[int], user: dict[str, Any]) -
 
 
 def create_view(table_id: int, name: str, view_type: str, user: dict[str, Any]) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     view = store.create_view(table_id, name, view_type, len(store.list_views(table_id)))
     _audit(user, "datatable.view.create", f"view:{view['id']}", {"name": name, "type": view_type})
@@ -580,7 +615,7 @@ def update_view(view_id: int, changes: dict[str, Any], user: dict[str, Any]) -> 
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     updated = store.update_view(view_id, **changes)
     _audit(user, "datatable.view.update", f"view:{view_id}", {"changes": sorted(changes)})
@@ -591,7 +626,7 @@ def delete_view(view_id: int, user: dict[str, Any]) -> None:
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     store.delete_view(view_id)
     _audit(user, "datatable.view.delete", f"view:{view_id}", {})
@@ -602,7 +637,7 @@ def add_view_filter(view_id: int, payload: dict[str, Any], user: dict[str, Any])
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     filters = list(view.get("filters") or [])
     next_id = max([int(f.get("id", 0)) for f in filters], default=0) + 1
@@ -624,7 +659,7 @@ def delete_view_filter(view_id: int, filter_id: int, user: dict[str, Any]) -> di
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     filters = [f for f in (view.get("filters") or []) if int(f.get("id", 0)) != int(filter_id)]
     store.update_view(view_id, filters=filters)
@@ -636,7 +671,7 @@ def add_view_sorting(view_id: int, payload: dict[str, Any], user: dict[str, Any]
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     sortings = list(view.get("sortings") or [])
     next_id = max([int(s.get("id", 0)) for s in sortings], default=0) + 1
@@ -657,7 +692,7 @@ def delete_view_sorting(view_id: int, sorting_id: int, user: dict[str, Any]) -> 
     view = store.get_view(view_id)
     if view is None:
         raise NotFoundError("视图不存在")
-    table, workspace = _table_workspace(int(view["table_id"]))
+    workspace = workspace_of(int(view["table_id"]))
     require_role(int(workspace["id"]), user["user_id"], "editor")
     sortings = [s for s in (view.get("sortings") or []) if int(s.get("id", 0)) != int(sorting_id)]
     store.update_view(view_id, sortings=sortings)
@@ -675,7 +710,7 @@ def _iso(value: Any) -> str:
 
 
 def list_row_comments(table_id: int, row_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "viewer")
     return [
         {
@@ -691,7 +726,7 @@ def list_row_comments(table_id: int, row_id: int, user: dict[str, Any]) -> list[
 
 
 def add_row_comment(table_id: int, row_id: int, body: str, user: dict[str, Any]) -> dict[str, Any]:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "editor")
     row = store.get_row(row_id)
     if row is None or int(row["table_id"]) != int(table_id):
@@ -724,15 +759,18 @@ def delete_database(database_id: int, user: dict[str, Any]) -> None:
 
 
 def delete_table(table_id: int, user: dict[str, Any]) -> None:
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "admin")
-    store.delete_table(table_id)
+    table = store.get_table(table_id)
+    name = str(table["name"]) if table else ""
+    # 删表进回收站：表、字段、行、视图整份快照，可完整恢复。
+    store.soft_delete_table(table_id, int(workspace["id"]), name, user["user_id"])
     _audit(user, "datatable.table.delete", f"table:{table_id}", {})
 
 
 def export_rows(table_id: int, user: dict[str, Any]) -> str:
     """导出为 CSV 文本。"""
-    table, workspace = _table_workspace(table_id)
+    workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "viewer")
     fields = store.list_fields(table_id)
     payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(fields)]

@@ -466,6 +466,273 @@ def delete_comment(comment_id: int) -> None:
     execute("DELETE FROM labspace.dt_comments WHERE id = %s", (comment_id,))
 
 
+# ------------------------------------------------------------------ 回收站
+
+
+def list_trash(workspace_id: int) -> list[dict[str, Any]]:
+    rows = query(
+        """
+        SELECT id, workspace_id, item_type, item_id, name, parent_name,
+               payload, user_id, trashed_at
+        FROM labspace.dt_trash WHERE workspace_id = %s ORDER BY trashed_at DESC
+        """,
+        (int(workspace_id),),
+    )
+    for row in rows:
+        row["payload"] = _json_load(row.get("payload"), {})
+    return rows
+
+
+def get_trash(trash_id: int) -> dict[str, Any] | None:
+    rows = query(
+        """
+        SELECT id, workspace_id, item_type, item_id, name, parent_name,
+               payload, user_id, trashed_at
+        FROM labspace.dt_trash WHERE id = %s
+        """,
+        (int(trash_id),),
+    )
+    if not rows:
+        return None
+    rows[0]["payload"] = _json_load(rows[0].get("payload"), {})
+    return rows[0]
+
+
+def push_trash(
+    workspace_id: int,
+    item_type: str,
+    item_id: int,
+    name: str,
+    parent_name: str,
+    payload: dict[str, Any],
+    user_id: str,
+) -> int:
+    """把一份快照压进回收站。"""
+    rows = query(
+        """
+        INSERT INTO labspace.dt_trash (workspace_id, item_type, item_id, name, parent_name, payload, user_id)
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+        RETURNING id
+        """,
+        (
+            int(workspace_id),
+            item_type,
+            int(item_id),
+            name,
+            parent_name,
+            json.dumps(payload, ensure_ascii=False, default=str),
+            user_id,
+        ),
+    )
+    return int(rows[0]["id"])
+
+
+def drop_trash(trash_id: int) -> None:
+    execute("DELETE FROM labspace.dt_trash WHERE id = %s", (int(trash_id),))
+
+
+def soft_delete_row(
+    table_id: int,
+    row_id: int,
+    workspace_id: int,
+    name: str,
+    parent_name: str,
+    user_id: str,
+) -> int:
+    """删行进回收站：先快照再删。"""
+    row = get_row(row_id)
+    if row is None:
+        return 0
+    trash_id = push_trash(
+        workspace_id,
+        "row",
+        int(row_id),
+        name,
+        parent_name,
+        {"row": row, "table_id": int(table_id)},
+        user_id,
+    )
+    delete_row(int(row_id))
+    return trash_id
+
+
+def soft_delete_table(table_id: int, workspace_id: int, name: str, user_id: str) -> int:
+    """删表进回收站：表、字段、行、视图整份快照。"""
+    table = get_table(table_id)
+    if table is None:
+        return 0
+    payload = {
+        "table": table,
+        "fields": list_fields(table_id),
+        "rows": list_rows(table_id),
+        "views": list_views(table_id),
+    }
+    trash_id = push_trash(workspace_id, "table", int(table_id), name, "", payload, user_id)
+    delete_table(int(table_id))
+    return trash_id
+
+
+def restore_trash(trash_id: int) -> bool:
+    """把回收站条目放回原处。返回是否真的恢复了。"""
+    item = get_trash(trash_id)
+    if item is None:
+        return False
+    payload = item.get("payload") or {}
+    item_type = str(item["item_type"])
+
+    if item_type == "row":
+        restored = _restore_row(payload)
+    elif item_type == "table":
+        restored = _restore_table(payload)
+    else:
+        restored = False
+
+    drop_trash(trash_id)
+    return restored
+
+
+def _restore_row(payload: dict[str, Any]) -> bool:
+    row = payload.get("row") or {}
+    if not row:
+        return False
+    query(
+        """
+        INSERT INTO labspace.dt_rows (id, table_id, data, position, created_by, updated_by, created_at, updated_at)
+        VALUES (%s, %s, %s::jsonb, %s, %s, %s, now(), now())
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (
+            int(row.get("id") or 0),
+            int(row.get("table_id") or 0),
+            json.dumps(row.get("data") or {}, ensure_ascii=False),
+            int(row.get("position") or 0),
+            str(row.get("created_by") or ""),
+            str(row.get("updated_by") or ""),
+        ),
+    )
+    return True
+
+
+def _restore_table(payload: dict[str, Any]) -> bool:
+    table = payload.get("table") or {}
+    if not table:
+        return False
+    query(
+        """
+        INSERT INTO labspace.dt_tables (id, database_id, name, position)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (
+            int(table.get("id") or 0),
+            int(table.get("database_id") or 0),
+            str(table.get("name") or "恢复的表"),
+            int(table.get("position") or 0),
+        ),
+    )
+    table_id = int(table.get("id") or 0)
+    for field in payload.get("fields") or []:
+        query(
+            """
+            INSERT INTO labspace.dt_fields (id, table_id, name, type, options, position)
+            VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (
+                int(field.get("id") or 0),
+                table_id,
+                str(field.get("name") or ""),
+                str(field.get("type") or "text"),
+                json.dumps(field.get("options") or {}, ensure_ascii=False),
+                int(field.get("position") or 0),
+            ),
+        )
+    for row in payload.get("rows") or []:
+        query(
+            """
+            INSERT INTO labspace.dt_rows (id, table_id, data, position, created_by, updated_by)
+            VALUES (%s, %s, %s::jsonb, %s, %s, %s)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (
+                int(row.get("id") or 0),
+                table_id,
+                json.dumps(row.get("data") or {}, ensure_ascii=False),
+                int(row.get("position") or 0),
+                str(row.get("created_by") or ""),
+                str(row.get("updated_by") or ""),
+            ),
+        )
+    for view in payload.get("views") or []:
+        query(
+            """
+            INSERT INTO labspace.dt_views
+                (id, table_id, name, type, filter_type, filters_disabled,
+                 filters, filter_groups, sortings, field_options, position)
+            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            (
+                int(view.get("id") or 0),
+                table_id,
+                str(view.get("name") or "视图"),
+                str(view.get("type") or "grid"),
+                str(view.get("filter_type") or "AND"),
+                bool(view.get("filters_disabled")),
+                json.dumps(view.get("filters") or [], ensure_ascii=False),
+                json.dumps(view.get("filter_groups") or [], ensure_ascii=False),
+                json.dumps(view.get("sortings") or [], ensure_ascii=False),
+                json.dumps(view.get("field_options") or {}, ensure_ascii=False),
+                int(view.get("position") or 0),
+            ),
+        )
+    return True
+
+
+# ------------------------------------------------------------------ 共享模板
+
+
+def ensure_workspace(name: str, owner_id: str, shared: bool = False) -> int:
+    """按名字取（或建）工作区。
+
+    ``shared=True`` 表示这是全实验室共享空间：任何人都能读，
+    但只有 admin 能改结构。
+    """
+    rows = query(
+        "SELECT id FROM labspace.dt_workspaces WHERE name = %s ORDER BY id LIMIT 1",
+        (name,),
+    )
+    if rows:
+        workspace_id = int(rows[0]["id"])
+        if member_role(workspace_id, owner_id) is None:
+            add_member(workspace_id, owner_id, "viewer" if shared else "admin")
+        return workspace_id
+    workspace = create_workspace(name, owner_id)
+    return int(workspace["id"])
+
+
+def ensure_database(workspace_id: int, name: str) -> int:
+    rows = query(
+        "SELECT id FROM labspace.dt_databases WHERE workspace_id = %s AND name = %s LIMIT 1",
+        (int(workspace_id), name),
+    )
+    if rows:
+        return int(rows[0]["id"])
+    database = create_database(workspace_id, name)
+    return int(database["id"])
+
+
+def ensure_table(database_id: int, name: str) -> int:
+    rows = query(
+        "SELECT id FROM labspace.dt_tables WHERE database_id = %s AND name = %s LIMIT 1",
+        (int(database_id), name),
+    )
+    if rows:
+        return int(rows[0]["id"])
+    table = create_table(database_id, name, 0)
+    return int(table["id"])
+
+
 # ------------------------------------------------------------------ 批量
 
 

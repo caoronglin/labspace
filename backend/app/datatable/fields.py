@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import os
 import re
 from typing import Any
@@ -132,7 +133,7 @@ def _as_number(value: Any) -> float | int:
             raise _err("数字字段只接受数值") from exc
     else:
         raise _err("数字字段只接受数值")
-    if number != number or number in (float("inf"), float("-inf")):
+    if math.isnan(number) or math.isinf(number):
         raise _err("数字字段不接受 NaN / Inf")
     return int(number) if float(number).is_integer() else number
 

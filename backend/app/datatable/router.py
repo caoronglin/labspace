@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from ..security import require_csrf, require_user
-from . import service
+from . import extras, service
 from .fields import FieldError
 
 router = APIRouter(prefix="/api/datatable", tags=["datatable"])
@@ -89,6 +89,23 @@ class ViewSortCreate(BaseModel):
 
 class CommentCreate(BaseModel):
     message: str = Field(min_length=1, max_length=10000)
+
+
+class MemberInvite(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    role: str = Field(default="viewer", max_length=16)
+
+
+class MemberUpdate(BaseModel):
+    role: str = Field(min_length=1, max_length=16)
+
+
+class TrashRestore(BaseModel):
+    trash_item_id: int = Field(ge=1)
+
+
+class FieldOptionsUpdate(BaseModel):
+    options: dict[str, Any] = Field(default_factory=dict)
 
 
 # ------------------------------------------------------------------ 错误翻译
@@ -406,3 +423,213 @@ def api_add_comment(
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     return _guard(service.add_row_comment, table_id, row_id, payload.message.strip(), user)
+
+
+# ------------------------------------------------------------------ 成员
+
+
+@router.get("/workspaces/{workspace_id}/members")
+def api_list_members(
+    workspace_id: int,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return {"members": _guard(extras.list_members, workspace_id, user)}
+
+
+@router.post("/workspaces/{workspace_id}/invite", dependencies=[Depends(require_csrf)])
+def api_invite_member(
+    workspace_id: int,
+    payload: MemberInvite,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.invite_member, workspace_id, payload.email, payload.role, user)
+
+
+@router.patch("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf)])
+def api_update_member(
+    workspace_id: int,
+    member_id: int,
+    payload: MemberUpdate,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.update_member, workspace_id, member_id, payload.role, user)
+
+
+@router.delete("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf)])
+def api_remove_member(
+    workspace_id: int,
+    member_id: int,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    _guard(extras.remove_member, workspace_id, member_id, user)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ 人员 / 关联行
+
+
+@router.get("/tables/{table_id}/people")
+def api_list_people(
+    table_id: int,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.list_people, table_id, user)
+
+
+@router.get("/tables/{table_id}/link-rows/{linked_table_id}")
+def api_link_rows(
+    table_id: int,
+    linked_table_id: int,
+    user: dict[str, Any] = Depends(require_user),
+    search: str = Query(default="", max_length=200),
+) -> dict[str, Any]:
+    return {"rows": _guard(extras.link_rows, table_id, linked_table_id, search, user)}
+
+
+# ------------------------------------------------------------------ 视图字段选项
+
+
+@router.get("/tables/{table_id}/views/{view_id}/field-options")
+def api_view_field_options(
+    table_id: int,
+    view_id: int,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.view_field_options, table_id, view_id, user)
+
+
+@router.patch("/tables/{table_id}/views/{view_id}/field-options", dependencies=[Depends(require_csrf)])
+def api_update_view_field_options(
+    table_id: int,
+    view_id: int,
+    payload: FieldOptionsUpdate,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.update_view_field_options, table_id, view_id, payload.options, user)
+
+
+# ------------------------------------------------------------------ 导入导出
+
+
+@router.post("/tables/{table_id}/import", dependencies=[Depends(require_csrf)])
+def api_import_csv(
+    table_id: int,
+    payload: dict[str, Any],
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    content = str(payload.get("content") or "")
+    return _guard(extras.import_csv, table_id, content, user)
+
+
+@router.get("/tables/{table_id}/export/excel")
+def api_export_excel(
+    table_id: int,
+    user: dict[str, Any] = Depends(require_user),
+) -> Response:
+    content = _guard(extras.export_excel, table_id, user)
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="labspace-table.xlsx"'},
+    )
+
+
+@router.post("/tables/{table_id}/import/excel", dependencies=[Depends(require_csrf)])
+async def api_import_excel(
+    table_id: int,
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    content = await file.read()
+    return _guard(extras.import_excel, table_id, content, user)
+
+
+@router.post("/tables/{table_id}/files", dependencies=[Depends(require_csrf)])
+async def api_upload_file(
+    table_id: int,
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    content = await file.read()
+    return _guard(
+        extras.upload_file,
+        table_id,
+        file.filename or "attachment.bin",
+        content,
+        file.content_type or "application/octet-stream",
+        user,
+    )
+
+
+# ------------------------------------------------------------------ 回收站
+
+
+@router.get("/trash")
+def api_list_trash(
+    user: dict[str, Any] = Depends(require_user),
+    workspace_id: int = Query(ge=1),
+) -> dict[str, Any]:
+    return {"items": _guard(extras.list_trash, workspace_id, user)}
+
+
+@router.post("/trash/restore", dependencies=[Depends(require_csrf)])
+def api_restore_trash(
+    payload: TrashRestore,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.restore_trash, payload.trash_item_id, user)
+
+
+# ------------------------------------------------------------------ 种子台账
+
+
+@router.get("/templates/seed")
+def api_seed_template(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    return _guard(extras.ensure_seed_template, user)
+
+
+@router.get("/seed/rows")
+def api_seed_rows(
+    user: dict[str, Any] = Depends(require_user),
+    page: int = Query(default=1, ge=1, le=10000),
+    size: int = Query(default=50, ge=1, le=500),
+) -> dict[str, Any]:
+    return _guard(extras.seed_rows, user, page, size)
+
+
+@router.post("/seed/rows", dependencies=[Depends(require_csrf)])
+def api_seed_create_row(
+    payload: RowValues,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.seed_create_row, payload.values, user)
+
+
+@router.patch("/seed/rows/{row_id}", dependencies=[Depends(require_csrf)])
+def api_seed_update_row(
+    row_id: int,
+    payload: RowValues,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(extras.seed_update_row, row_id, payload.values, user)
+
+
+# ------------------------------------------------------------------ 重命名
+
+
+@router.patch("/workspaces/{workspace_id}", dependencies=[Depends(require_csrf)])
+def api_rename_workspace(
+    workspace_id: int,
+    payload: WorkspaceCreate,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(service.rename_workspace, workspace_id, payload.name.strip(), user)
+
+
+@router.patch("/databases/{database_id}", dependencies=[Depends(require_csrf)])
+def api_rename_database(
+    database_id: int,
+    payload: DatabaseCreate,
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(service.rename_database, database_id, payload.name.strip(), user)

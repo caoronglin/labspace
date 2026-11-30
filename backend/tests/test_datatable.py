@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import copy
+import io
 from typing import Any
 
 import pytest
 
-from app.datatable import fields, filters, service
+from app.datatable import extras, fields, filters, service
 
 # ------------------------------------------------------------------ 字段类型
 
@@ -173,6 +174,7 @@ class FakeStore:
         self.rows: dict[int, dict[str, Any]] = {}
         self.views: dict[int, dict[str, Any]] = {}
         self.comments: dict[int, dict[str, Any]] = {}
+        self.trash: dict[int, dict[str, Any]] = {}
         self._seq = 0
 
     def _next(self) -> int:
@@ -342,13 +344,120 @@ class FakeStore:
         self.comments[comment["id"]] = comment
         return comment
 
+    # -- 成员
+    def list_members(self, workspace_id: int):
+        out = []
+        for (ws_id, user_id), role in self.members.items():
+            if ws_id == int(workspace_id):
+                out.append({"user_id": user_id, "role": role, "display_name": user_id, "email": f"{user_id}@lab.local"})
+        return out
+
+    def add_member(self, workspace_id: int, user_id: str, role: str) -> None:
+        self.members[(int(workspace_id), user_id)] = role
+
+    def remove_member(self, workspace_id: int, user_id: str) -> None:
+        self.members.pop((int(workspace_id), user_id), None)
+
+    # -- 回收站
+    def list_trash(self, workspace_id: int):
+        return [t for t in self.trash.values() if int(t["workspace_id"]) == int(workspace_id)]
+
+    def get_trash(self, trash_id: int):
+        return self.trash.get(int(trash_id))
+
+    def push_trash(self, workspace_id, item_type, item_id, name, parent_name, payload, user_id) -> int:
+        trash_id = self._next()
+        self.trash[trash_id] = {
+            "id": trash_id,
+            "workspace_id": int(workspace_id),
+            "item_type": item_type,
+            "item_id": int(item_id),
+            "name": name,
+            "parent_name": parent_name,
+            "payload": copy.deepcopy(payload),
+            "user_id": user_id,
+            "trashed_at": "2026-11-30T00:00:00",
+        }
+        return trash_id
+
+    def drop_trash(self, trash_id: int) -> None:
+        self.trash.pop(int(trash_id), None)
+
+    def soft_delete_row(self, table_id, row_id, workspace_id, name, parent_name, user_id) -> int:
+        row = self.get_row(row_id)
+        if row is None:
+            return 0
+        trash_id = self.push_trash(
+            workspace_id, "row", int(row_id), name, parent_name,
+            {"row": copy.deepcopy(row), "table_id": int(table_id)}, user_id,
+        )
+        self.delete_row(int(row_id))
+        return trash_id
+
+    def soft_delete_table(self, table_id, workspace_id, name, user_id) -> int:
+        table = self.get_table(table_id)
+        if table is None:
+            return 0
+        payload = {
+            "table": copy.deepcopy(table),
+            "fields": copy.deepcopy(self.list_fields(table_id)),
+            "rows": copy.deepcopy(self.list_rows(table_id)),
+            "views": copy.deepcopy(self.list_views(table_id)),
+        }
+        trash_id = self.push_trash(workspace_id, "table", int(table_id), name, "", payload, user_id)
+        self.delete_table(int(table_id))
+        return trash_id
+
+    def restore_trash(self, trash_id: int) -> bool:
+        item = self.get_trash(trash_id)
+        if item is None:
+            return False
+        payload = item["payload"]
+        if item["item_type"] == "row":
+            row = payload["row"]
+            self.rows[int(row["id"])] = copy.deepcopy(row)
+        elif item["item_type"] == "table":
+            table = payload["table"]
+            self.tables[int(table["id"])] = copy.deepcopy(table)
+            for field in payload["fields"]:
+                self.fields[int(field["id"])] = copy.deepcopy(field)
+            for row in payload["rows"]:
+                self.rows[int(row["id"])] = copy.deepcopy(row)
+            for view in payload["views"]:
+                self.views[int(view["id"])] = copy.deepcopy(view)
+        self.drop_trash(trash_id)
+        return True
+
+    # -- 共享模板
+    def ensure_workspace(self, name: str, owner_id: str, shared: bool = False) -> int:
+        for ws in self.workspaces.values():
+            if ws["name"] == name:
+                if self.member_role(ws["id"], owner_id) is None:
+                    self.members[(ws["id"], owner_id)] = "viewer" if shared else "admin"
+                return int(ws["id"])
+        return int(self.create_workspace(name, owner_id)["id"])
+
+    def ensure_database(self, workspace_id: int, name: str) -> int:
+        for db in self.databases.values():
+            if int(db["workspace_id"]) == int(workspace_id) and db["name"] == name:
+                return int(db["id"])
+        return int(self.create_database(workspace_id, name)["id"])
+
+    def ensure_table(self, database_id: int, name: str) -> int:
+        for table in self.tables.values():
+            if int(table["database_id"]) == int(database_id) and table["name"] == name:
+                return int(table["id"])
+        return int(self.create_table(database_id, name, 0)["id"])
+
 
 @pytest.fixture()
 def dt(monkeypatch):
-    """把 service 里的 store 换成内存实现，并清掉审计副作用。"""
+    """把 service / extras 里的 store 换成内存实现，并清掉审计副作用。"""
     fake = FakeStore()
     monkeypatch.setattr(service, "store", fake)
+    monkeypatch.setattr(extras, "store", fake)
     monkeypatch.setattr(service, "_audit", lambda *a, **k: None)
+    monkeypatch.setattr(extras, "_audit", lambda *a, **k: None)
     return fake
 
 
@@ -542,3 +651,137 @@ def test_overview_lists_workspaces_and_databases(dt):
 def test_table_workspace_id_lookup(dt):
     _, table_id = _seed_table(dt)
     assert service.table_workspace_id(table_id) > 0
+
+
+# ------------------------------------------------------------------ 导入导出
+
+
+def test_import_csv_appends_rows_by_field_name(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    dt.create_field(table_id, "备注", "text", {}, 1)
+    result = extras.import_csv(table_id, "名称,备注\n样品 A,第一行\n样品 B,第二行\n", user)
+    assert result["imported"] == 2
+    names = [r["名称"] for r in service.list_rows(table_id, user)["results"]]
+    assert names == ["样品 A", "样品 B"]
+
+
+def test_import_csv_rejects_unknown_header(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    with pytest.raises(fields.FieldError):
+        extras.import_csv(table_id, "名称,不存在的列\nx,y\n", user)
+
+
+def test_import_csv_skips_rows_with_invalid_values(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    dt.create_field(table_id, "数量", "number", {}, 1)
+    result = extras.import_csv(table_id, "名称,数量\n好,3\n坏,不是数字\n", user)
+    assert result["imported"] == 1
+
+
+def test_export_excel_produces_readable_workbook(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    service.create_row(table_id, {"名称": "样品 A"}, user)
+    blob = extras.export_excel(table_id, user)
+    assert blob[:2] == b"PK"  # xlsx 是 zip
+
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(io.BytesIO(blob)).active
+    assert sheet is not None
+    rows = list(sheet.iter_rows(values_only=True))
+    assert rows[0][0] == "名称"
+    assert rows[1][0] == "样品 A"
+
+
+def test_import_excel_roundtrip(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    service.create_row(table_id, {"名称": "样品 A"}, user)
+    blob = extras.export_excel(table_id, user)
+    result = extras.import_excel(table_id, blob, user)
+    assert result["imported"] == 1
+    assert service.list_rows(table_id, user)["count"] == 2
+
+
+def test_export_csv_resolves_select_labels(dt):
+    _, table_id = _seed_table(dt)
+    user = _user()
+    service.create_field(
+        table_id,
+        "状态",
+        "single_select",
+        {"select_options": [{"id": 1, "value": "进行中"}]},
+        user,
+    )
+    service.create_row(table_id, {"名称": "A", "状态": 1}, user)
+    csv_text = service.export_rows(table_id, user)
+    assert "进行中" in csv_text
+
+
+# ------------------------------------------------------------------ 回收站
+
+
+def test_delete_row_goes_to_trash_and_can_be_restored(dt):
+    ws_id, table_id = _seed_table(dt)
+    user = _user()
+    row = service.create_row(table_id, {"名称": "待删"}, user)
+    service.delete_row(table_id, row["id"], user)
+    assert service.list_rows(table_id, user)["count"] == 0
+
+    items = extras.list_trash(ws_id, user)
+    assert len(items) == 1
+    assert items[0]["trash_item_type"] == "row"
+
+    extras.restore_trash(items[0]["id"], user)
+    restored = service.list_rows(table_id, user)
+    assert restored["count"] == 1
+    assert restored["results"][0]["名称"] == "待删"
+
+
+def test_viewer_cannot_restore_trash(dt):
+    ws_id, table_id = _seed_table(dt, owner="owner")
+    dt.members[(ws_id, "viewer")] = "viewer"
+    with pytest.raises(service.PermissionError_):
+        extras.list_trash(ws_id, _user("viewer"))
+
+
+# ------------------------------------------------------------------ 成员
+
+
+def test_members_are_listed_with_roles(dt):
+    ws_id, _ = _seed_table(dt, owner="owner")
+    dt.members[(ws_id, "editor")] = "editor"
+    members = extras.list_members(ws_id, _user("owner"))
+    roles = sorted(m["permissions"] for m in members)
+    assert roles == ["admin", "editor"]
+
+
+def test_owner_cannot_be_removed(dt):
+    ws_id, _ = _seed_table(dt, owner="owner")
+    members = extras.list_members(ws_id, _user("owner"))
+    owner_entry = next(m for m in members if m["permissions"] == "admin")
+    with pytest.raises(fields.FieldError):
+        extras.remove_member(ws_id, owner_entry["id"], _user("owner"))
+
+
+def test_invite_rejects_unknown_email(dt):
+    ws_id, _ = _seed_table(dt, owner="owner")
+    with pytest.raises(fields.FieldError):
+        extras.invite_member(ws_id, "nobody@example.invalid", "viewer", _user("owner"))
+
+
+# ------------------------------------------------------------------ 关联行
+
+
+def test_link_rows_returns_candidates(dt):
+    _, table_id = _seed_table(dt)
+    _, other = _seed_table(dt, owner="u1")
+    user = _user()
+    service.create_row(other, {"名称": "候选一"}, user)
+    service.create_row(other, {"名称": "候选二"}, user)
+    candidates = extras.link_rows(table_id, other, "候选一", user)
+    assert [c["label"] for c in candidates] == ["候选一"]
