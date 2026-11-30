@@ -4,7 +4,7 @@
 
 ```bash
 cd /opt/labspace/deploy
-docker compose down                     # 移除 backend/casdoor/drawio/it-tools
+ops/labstack.sh down                 # 停止整个容器栈
 docker network rm labspace-net          # 若无其他使用者
 systemctl disable --now nginx            # 若实验室不需要统一入口
 systemctl disable --now dnsmasq

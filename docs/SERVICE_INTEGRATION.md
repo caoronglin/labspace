@@ -26,7 +26,7 @@
 
 ## SSH/SFTP 工作台（自研网关）
 
-- 入口：门户 `/ssh`；后端路径：同源 `/ssh-api/`；容器：`lab-ssh-gateway`，仅绑定 `127.0.0.1:8118`。
+- 入口：门户 `/ssh`；后端路径：同源 `/ssh-api/`；与门户后端**同容器**（第二个 uvicorn 进程），仅绑定 `127.0.0.1:8118`。
 - 身份：Nginx 先调用门户 `/api/auth/check`，再覆盖注入 `X-User-ID`；SSH 网关不提供第二套登录。
 - 隔离：连接、主机密钥、活动会话与审计都按门户 `user_id` 过滤；远端文件权限仍由目标 SSH 账号决定。
 - 凭据：SSH 口令/私钥用 Fernet 加密后写入 `ssh_gateway.connections`，API 永不返回明文或密文。
@@ -166,7 +166,7 @@ ChEBI、NCBI Taxonomy、HGNC、PRIDE、Enrichr、Brain Atlas。
 | 项 | 说明 |
 | --- | --- |
 | 镜像 | `snapotter/snapotter:latest`（GHCR `ghcr.io/snapotter-hq/snapotter` 拉取更快，镜像 12.3GB） |
-| 部署 | `/opt/lab-snapotter/compose.yaml`（compose name `lab-snapotter`）：app + postgres:17-alpine + redis:8-alpine |
+| 部署 | `/opt/labstack/services/snapotter/compose.yaml`（compose name `lab-snapotter`）：app + postgres:17-alpine + redis:8-alpine |
 | 入口 | `http://192.0.2.10:8092/`（官方界面），门户页 `/snapotter` |
 | 数据 | `/srv/labdata/snapotter/{data,workspace,pgdata,redisdata}` |
 | 容器网络 | `lab-tools`（external），门户后端按容器名 `lab-snapotter:1349` 直连，不经过宿主机端口 |

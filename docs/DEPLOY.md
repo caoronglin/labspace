@@ -1,6 +1,11 @@
 # DEPLOY.md — 部署手册
 
-前置：Debian 13、docker + compose v2、`/srv/labdata` 数据盘已挂载、既有组件（Open WebUI / Quantum / SearXNG / Tika / Docling / 科研 API / oikb）已就绪。
+前置：Debian 13、**Podman 5.4 + podman-compose**、`/srv/labdata` 数据盘已挂载、
+系统账号 `labstack` 已建（容器以该账号 rootless 运行）。
+
+> 运行形态详见 [AGENTS.md](../AGENTS.md)。要点：
+> 容器编排统一在 `/opt/labstack/compose/labstack.yaml`，
+> 日常操作走 `ops/labstack.sh {up|ps|logs|down}`；**不再使用 Docker**。
 
 ## -1. 两个访问入口（IP + 端口，无域名）
 
@@ -48,8 +53,8 @@ Docker 容器解析内网主机名：daemon.json 已设置 `"dns": ["192.0.2.10"
 ```bash
 cd /opt/labspace/deploy
 # 账号数据库沿用原 Casdoor PostgreSQL 库（容器已下线、数据保留）
-docker compose up -d lab-postgres
-docker compose build backend && docker compose up -d backend
+ops/labstack.sh up
+ops/labstack.sh up
 curl -fsS http://127.0.0.1:8088/api/health
 ```
 
@@ -63,7 +68,7 @@ curl -fsS http://127.0.0.1:8088/api/health
 ```bash
 cd /opt/labspace/deploy
 cp .env.example .env   # 若不存在，按需填写并 chmod 600
-docker compose build backend && docker compose up -d backend
+ops/labstack.sh up
 curl -fsS http://127.0.0.1:8088/api/health
 ```
 
@@ -83,7 +88,7 @@ npm run build           # 产物 dist/，由 Nginx 托管
 
 ```bash
 cd /opt/labspace/deploy
-docker compose up -d drawio it-tools
+ops/labstack.sh up
 # Linux Command：官方仓库静态构建（供独立站点 + 门户命令库数据源）
 cd /opt/labspace/frontend/linux-command/src && npm ci && npm run build && cp -r .deploy ../dist
 # 命令库数据源：src/dist/data.json + src/command/*.md（后端只读挂载）
@@ -97,10 +102,10 @@ docker pull ghcr.io/snapotter-hq/snapotter:latest
 docker tag ghcr.io/snapotter-hq/snapotter:latest snapotter/snapotter:latest
 docker pull postgres:17-alpine redis:8-alpine
 
-cd /opt/lab-snapotter
+cd /opt/labstack/services/snapotter
 # .env（0600）：POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_APP_PASSWORD /
 #               REDIS_PASSWORD / SNAPOTTER_ADMIN_USER / SNAPOTTER_ADMIN_PASSWORD
-docker compose up -d
+ops/labstack.sh up
 
 # 关键：应用角色 snapotter_app 不由镜像自动创建，必须自备 init 脚本
 #   /srv/labdata/snapotter/initdb/10-app-role.sh
@@ -118,7 +123,7 @@ curl -s -X POST http://127.0.0.1:8092/api/v1/api-keys -b /tmp/so.jar \
 # 门户后端需要的环境变量（/opt/labspace/deploy/.env）
 #   SNAPOTTER_BASE_URL=http://lab-snapotter:1349
 #   SNAPOTTER_API_KEY=si_xxxx
-cd /opt/labspace/deploy && docker compose up -d backend
+ops/labstack.sh up
 
 # 新增对外端口后必须同步 nftables 的 svc_ports 集合，否则外部客户端被 DROP
 grep -n svc_ports /etc/nftables.conf
@@ -129,8 +134,7 @@ grep -n svc_ports /etc/nftables.conf
 
 ```bash
 cd /opt/labspace/deploy
-docker compose build agentscope
-docker compose up -d agentscope
+ops/labstack.sh up
 curl -fsS http://127.0.0.1:8103/healthz
 ```
 
@@ -142,12 +146,14 @@ curl -fsS http://127.0.0.1:8103/healthz
 
 ## 4.3 自研 SSH/SFTP 网关
 
+网关代码在 `backend/app/sshgw/`，与门户后端**同镜像同依赖**（asyncssh/asyncpg 已并入
+`backend/requirements-lock.txt`），运行时是同一容器里的第二个 uvicorn 进程。
+
 ```bash
 cd /opt/labspace/deploy
 # 生成 Fernet 密钥并写入 deploy/.env（0600）；只保留在部署机
 ../backend/.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-docker compose build ssh-gateway
-docker compose up -d ssh-gateway
+ops/labstack.sh up
 curl -fsS http://127.0.0.1:8118/healthz
 nginx -t && systemctl reload nginx
 ```
@@ -223,8 +229,8 @@ done
 ## 7. 常用运维
 
 ```bash
-docker compose ps                     # LabSpace 栈
-docker compose logs -f backend
-docker compose restart backend
+ops/labstack.sh ps                   # LabStack 栈
+ops/labstack.sh logs backend
+ops/labstack.sh restart backend
 labctl health                         # 既有组件探活
 ```

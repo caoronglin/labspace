@@ -15,9 +15,9 @@ build() {
   local name="$1" dockerfile="$2" context="$3"
   local image="$REGISTRY/$SLUG/$name"
   echo "== $name"
-  docker build -f "$dockerfile" -t "$image:$TAG" -t "$image:latest" "$context"
-  docker push "$image:$TAG"
-  docker push "$image:latest"
+  podman build -f "$dockerfile" -t "$image:$TAG" -t "$image:latest" "$context"
+  podman push "$image:$TAG"
+  podman push "$image:latest"
   echo "   $image:$TAG"
   echo "$image:$TAG" >> "${IMAGES_FILE:-/tmp/labspace-images.txt}"
 }
@@ -25,7 +25,7 @@ build() {
 : > "${IMAGES_FILE:-/tmp/labspace-images.txt}"
 
 echo "== 登录制品库"
-docker login -u "${CNB_TOKEN_USER_NAME:-cnb}" -p "${CNB_TOKEN:?}" "$REGISTRY"
+podman login -u "${CNB_TOKEN_USER_NAME:-cnb}" -p "${CNB_TOKEN:?}" "$REGISTRY"
 
 # 三个镜像与三套现网进程一一对应，Dockerfile 全部在仓库里（不额外写一份）
 build frontend "$ROOT/labspace/deploy/images/frontend.Dockerfile" "$ROOT/labspace"

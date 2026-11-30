@@ -4,7 +4,7 @@
 只监听回环地址，由 Agent 网关（宿主机进程）调用。安全边界：
 - 无网络（--network none）、只读根文件系统、去 capabilities、no-new-privileges
 - 内存 256MB、CPU 0.5 核、PID 128、超时上限 60s；输出截断
-- 非 root 用户运行；容器 --rm，超时则 docker rm -f
+- 非 root 用户运行；容器 --rm，超时则 podman rm -f
 """
 from __future__ import annotations
 
@@ -26,12 +26,16 @@ DEFAULT_TIMEOUT = 20
 SLOTS = threading.BoundedSemaphore(2)
 STATUS_FILE = os.environ.get("LAB_SANDBOX_STATUS", "/srv/labdata/labgo/sandbox-status.json")
 STATE = {"runs": 0, "last_run": ""}
+# 容器运行时：容器栈已迁到 rootless Podman，沙箱也用同一引擎，
+# 但 sandbox-runner 以 root 运行，Podman 的 rootless 存储属于专用账号，
+# 因此这里显式指定走 labstack 账号的 Podman socket。
+PODMAN_SOCKET = os.environ.get("LAB_PODMAN_SOCKET", "unix:///run/podman/podman.sock")
 
 
 def _write_status() -> None:
     payload = {
         "ok": True,
-        "engine": "docker-ephemeral",
+        "engine": "podman-ephemeral",
         "runs": STATE["runs"],
         "lastRun": STATE["last_run"],
         "updatedAt": int(time.time()),
@@ -60,7 +64,7 @@ def _run(lang: str, code: str, timeout: int) -> dict:
     image, cmd = LANGUAGES[lang]
     name = f"lab-sbx-{uuid.uuid4().hex[:12]}"
     argv = [
-        "docker", "run", "--rm", "--name", name,
+        "podman", "--remote", "--url", PODMAN_SOCKET, "run", "--rm", "--name", name,
         "--network", "none", "--read-only",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
         "--memory", "256m", "--memory-swap", "256m",
@@ -84,7 +88,11 @@ def _run(lang: str, code: str, timeout: int) -> dict:
             "destroyed": True,
         }
     except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=20)
+        subprocess.run(
+            ["podman", "--remote", "--url", PODMAN_SOCKET, "rm", "-f", name],
+            capture_output=True,
+            timeout=20,
+        )
         return {
             "ok": False,
             "exitCode": -1,
@@ -94,13 +102,13 @@ def _run(lang: str, code: str, timeout: int) -> dict:
             "destroyed": True,
         }
     except FileNotFoundError:
-        return {"ok": False, "exitCode": -1, "stdout": "", "stderr": "宿主机缺少 docker 命令", "destroyed": True}
+        return {"ok": False, "exitCode": -1, "stdout": "", "stderr": "宿主机缺少 podman 命令", "destroyed": True}
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "lab-sandbox/1.0"
 
-    def log_message(self, *_args):  # 不记录请求体
+    def log_message(self, format: str, *args: object) -> None:  # 不记录请求体
         return
 
     def _send(self, status: int, payload: dict) -> None:
@@ -113,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self._send(200, {"ok": True, "sandbox": "docker-ephemeral"})
+            self._send(200, {"ok": True, "sandbox": "podman-ephemeral"})
         else:
             self._send(404, {"error": "not found"})
 

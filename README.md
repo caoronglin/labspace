@@ -52,7 +52,7 @@ React 19 + TypeScript + Vite + Ant Design 6 的内网统一门户，聚合实验
 > 门户服务目录（Go 核心唯一权威源）也不再收录这两个条目；文件相关能力由门户原生网盘 `/files`
 > 与文件工坊 SnapOtter（:8092）承担。
 
-> **端口对照**（与 `docker ps` 实际映射一致）：
+> **端口对照**（与 `podman ps` 实际映射一致）：
 > 门户 `:80`（宿主机 nginx）；draw.io `:8082`（`lab-drawio` 容器直出）、SnapOtter `:8092`（`lab-snapotter` 容器直出）；
 > Linux 命令、JBrowse、生信实训与 Primer3 的正式入口均走门户同源路径；旧直连端口只保留回环或已关闭；
 > Baserow `:8094`（宿主机 nginx → `lab-baserow` 127.0.0.1:8096，容器端口仅回环）；
@@ -75,11 +75,14 @@ open http://192.0.2.10/
 # 常用命令
 labctl status          # 既有栈状态
 labctl health          # 全部组件探活
-cd /opt/labspace/deploy && docker compose ps   # 门户自身栈
+ops/labstack.sh ps     # 容器栈状态（rootless Podman，专用账号 labstack）
 cd /opt/labspace/go-core && go test ./...      # Go 核心单测
 systemctl status labgo                        # Go 核心状态
 cd /opt/labspace/e2e && node e2e.mjs           # 浏览器端到端验收（需 LAB_PASS）
 ```
+
+> 容器栈已从 Docker 迁到 **rootless Podman**，由专用账号 `labstack` 运行，
+> 编排在 `/opt/labstack/compose/labstack.yaml`。详见 [AGENTS.md](AGENTS.md)。
 
 ## 账号
 

@@ -1,0 +1,108 @@
+# AGENTS.md — 实验室平台代理工作指南
+
+面向在本仓库执行开发、部署与运维的 AI 代理与工程师。记录**当前真实运行形态**，
+避免按过期假设操作。
+
+## 1. 运行形态
+
+| 维度 | 现状 |
+| --- | --- |
+| 容器引擎 | **当前 Docker**（生产在跑）；**Podman 迁移准备就绪但未切换**，见 §6 |
+| 运行身份 | Docker 时代容器以 `user: 1000:1000` 等非 root 用户运行 |
+| 存储 | `/srv/labdata/docker`（Docker data-root） |
+| 数据盘 | `/srv/labdata`（业务数据）、`/srv/lab`（实验室文件树） |
+| 入口 | Nginx（宿主机 `:80`），所有内部服务只绑回环 |
+| 源码 | `/opt/labspace`（门户）、`/opt/labstack/services/*`（其余服务） |
+
+### 目录结构
+
+```
+/opt/labspace/                  门户主仓（React + FastAPI + Go 核心）
+/opt/labstack/
+├── compose/labstack.yaml       全部容器的编排（唯一入口）
+├── compose/labstack.env        编排用环境变量（0600，labstack 所有）
+└── services/                    各独立服务源码与数据
+    ├── core/                   PostgreSQL(pgvector) + 初始化脚本
+    ├── search/                 SearXNG 配置
+    ├── snapotter/              文件工坊
+    ├── research-api/           科研 API / MCP
+    ├── docparse/              Tika 编排
+    ├── bioinfo-training/      生信实训平台
+    ├── primer/                引物设计
+    ├── rag/                   检索增强服务
+    ├── apptainer/             Apptainer 运行环境
+    └── oikb/                  课程包
+```
+
+## 2. 常用命令
+
+```bash
+# 栈管理（推荐入口，内部已切到专用账号）
+ops/labstack.sh up            # 启动
+ops/labstack.sh ps            # 状态
+ops/labstack.sh logs backend  # 日志
+ops/labstack.sh down          # 停止
+
+# 直接调用编排
+cd /opt/labstack/compose && podman-compose --env-file labstack.env -f labstack.yaml ps
+
+# 第三方镜像离线导入（Docker Hub 在本机不通）
+ops/labstack.sh pull <image>
+```
+
+## 3. 硬约束
+
+- **当前生产用 Docker**：`ops/labstack.sh` 等 Podman 脚本是切换准备，尚未接管生产。
+- **Podman 必须是 rootful**：`/srv/lab` 的 ACL 按宿主机 uid 授权，
+  rootless 会把容器内 uid 映射到 subuid（300000+），既有权限全部失效。
+- **不要在容器里改宿主机文件**：数据一律落到 `/srv/labdata` 或 `/srv/lab` 的 bind mount。
+- **不要把密钥写进仓库**：真实凭据只在 `deploy/.env`（0600）与 `compose/labstack.env`（0600）。
+- **端口只绑回环**：除 Nginx 外，任何服务不得监听 `0.0.0.0`。
+- **Go 核心零依赖**：保持 `GOPROXY=off`、无 `go.sum`、只用标准库。
+- **e2e 凭据**：运行前 `source /etc/labspace/e2e-accounts.env`，不要回显口令。
+
+## 4. 容器合并原则
+
+相同依赖的服务**共用同一个镜像与基础层**，能同容器跑两个进程的就不要开两个容器：
+
+| 合并项 | 说明 |
+| --- | --- |
+| 门户后端 + SSH/SFTP 网关 | 同一 `lab/labspace-backend` 镜像，两个 uvicorn 进程（8080 / 8081） |
+| 科研 API + 科研 MCP | 同一 `lab/research-api` 镜像，两个进程（8000 / 8001） |
+| SearXNG + Valkey | 同一容器，Valkey 只监听回环供限流器使用 |
+| SnapOtter + 内部 Postgres/Redis | 同一容器，数据库仅供其自身使用 |
+
+依赖差异大的（科学计算栈、TeX Live、LibreOffice）才单独成镜像。
+
+## 5. 验证顺序
+
+1. 单元/接口：`backend/.venv/bin/python -m pytest`、`go-core` 下 `GOPROXY=off go test ./...`
+2. 前端：`cd frontend && pnpm build` 与 `pnpm exec antd lint <file>`
+3. 部署后：容器健康、`curl` 回环健康端点、Nginx `nginx -t`
+4. 浏览器回归：`cd e2e && source /etc/labspace/e2e-accounts.env && ./run-regression.sh <script>`
+
+## 6. Podman 迁移状态（未完成）
+
+已完成：
+- Podman 5.4 + podman-compose 已安装；镜像已全部导入 rootful Podman 存储。
+- 编排 `/opt/labstack/compose/labstack.yaml` 已写好（17 个容器，含合并项）。
+- 运维脚本 `ops/labstack.sh`、`ops/podman-cutover.sh`、`ops/rollback-to-docker.sh` 已就绪。
+- 数据目录属主、`dnsmasq` 监听范围已调整为兼容 Podman。
+
+阻塞点（切换前必须先解决）：
+1. `podman-compose` 的 `--pod` 模式导致容器内服务名解析不稳定；
+   需要改成「每个容器独立加入 labstack 网络」或用 `network_mode: labstack` 显式声明。
+2. Postgres/Redis 官方镜像在 Podman 下 `gosu` 会 100% CPU 卡死；
+   已在编排中用 `user: "999:999"` 规避，但需全量回归确认。
+3. 容器内 `/etc/resolv.conf` 指向 `10.89.0.1`，而宿主机 `dnsmasq` 曾占用 `0.0.0.0:53`；
+   已把 dnsmasq 收窄到 `127.0.0.1`/内网 IP，但 aardvark-dns 的应用仍需在最终切换时验证。
+
+结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
+（`ops/rollback-to-docker.sh` 已验证可用）。
+
+## 7. 已知限制
+
+- Docker Hub 直连超时；新镜像需先在能联网的机器导出，或用 `ops/labstack.sh pull` 从本地 Docker 库导入。
+- Docker Hub 直连超时；镜像需从本地 Docker 库 `docker save | podman load` 导入。
+- `podman-compose` 不会自动读编排旁的 `.env`，必须显式 `--env-file`。
+- 沙箱执行器（`ops/sandbox-runner.py`）以 root 运行，通过 Podman socket 访问专用账号的镜像库。

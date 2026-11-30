@@ -99,8 +99,8 @@ mkdir -p "$STAGE/pg" "$STAGE/etc"
 log "导出数据库（pg_dump -Fc）"
 for spec in "labspace:postgres:labspace" "casdoor:postgres:casdoor"; do
   IFS=: read -r db user dbname <<<"$spec"
-  if docker ps --format '{{.Names}}' | grep -qx lab-postgres; then
-    if docker exec lab-postgres pg_dump -U "$user" -d "$dbname" -Fc >"$STAGE/pg/$db.dump" 2>/dev/null; then
+  if podman ps --format '{{.Names}}' | grep -qx lab-postgres; then
+    if podman exec lab-postgres pg_dump -U "$user" -d "$dbname" -Fc >"$STAGE/pg/$db.dump" 2>/dev/null; then
       log "  ✓ $db ($(du -h "$STAGE/pg/$db.dump" | cut -f1))"
     else
       log "  ! $db 导出失败"

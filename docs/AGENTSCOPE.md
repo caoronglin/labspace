@@ -60,8 +60,7 @@ AgentScope 原始流与门户翻译流路径不同，前端只依赖统一后的
 
 ```bash
 cd /opt/labspace/deploy
-docker compose build agentscope
-docker compose up -d agentscope
+ops/labstack.sh up
 curl -fsS http://127.0.0.1:8103/healthz
 docker exec lab-postgres psql -U labspace -d agentscope -c '\dt'
 ```

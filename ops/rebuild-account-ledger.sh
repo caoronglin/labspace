@@ -20,12 +20,12 @@ PG=${LAB_PG_CONTAINER:-lab-postgres}
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-docker inspect "$PG" >/dev/null 2>&1 || die "找不到 Postgres 容器 $PG"
+podman inspect "$PG" >/dev/null 2>&1 || die "找不到 Postgres 容器 $PG"
 
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
-docker exec "$PG" psql -U casdoor -d casdoor -t -A -F'|' -c \
+podman exec "$PG" psql -U casdoor -d casdoor -t -A -F'|' -c \
   "select name, display_name, email, groups, created_time
      from public.\"user\"
     where is_deleted = false

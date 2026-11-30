@@ -1,3 +1,3 @@
 /srv/labdata/primer-data:/data/primer-data
 # 前端构建产物：容器内应用在 /app/primer3，直接绑定 Vite 输出，避免提交哈希化 assets。
-/opt/primer/frontend/dist:/app/primer3/web_assets
+/opt/labstack/services/primer/frontend/dist:/app/primer3/web_assets

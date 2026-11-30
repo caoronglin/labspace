@@ -16,14 +16,14 @@ os.environ.setdefault("SSH_GATEWAY_DB_DSN", "postgresql://test:test@127.0.0.1/te
 os.environ.setdefault("SSH_GATEWAY_SECRET_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=")
 
 import asyncssh
-from asyncssh.sftp import FXF_CREAT, FXF_TRUNC, FXF_WRITE
+from asyncssh.constants import FXF_CREAT, FXF_TRUNC, FXF_WRITE
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
-from app.config import Settings
-from app.manager import HostKeyRequired, Manager
-from app.security import decrypt_secret, encrypt_secret, validate_target
-from app.store import Store
+from app.sshgw.config import Settings
+from app.sshgw.manager import HostKeyRequired, Manager
+from app.sshgw.security import decrypt_secret, encrypt_secret, validate_target
+from app.sshgw.store import Store
 
 TEST_PASSWORD = os.urandom(16).hex()
 
@@ -246,9 +246,11 @@ class GatewayIntegrationTest(unittest.IsolatedAsyncioTestCase):
             (2, 1, 6, "", ("127.0.0.1", self.port)),
             (2, 1, 6, "", ("8.8.8.8", self.port)),
         ]
-        with patch("app.security.socket.getaddrinfo", return_value=infos):
-            with self.assertRaises(HTTPException) as denied:
-                await validate_target(self.settings, "mixed.example", self.port)
+        with (
+            patch("app.sshgw.security.socket.getaddrinfo", return_value=infos),
+            self.assertRaises(HTTPException) as denied,
+        ):
+            await validate_target(self.settings, "mixed.example", self.port)
         self.assertEqual(denied.exception.status_code, 403)
 
 

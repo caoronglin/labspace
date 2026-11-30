@@ -119,9 +119,9 @@ LibreOffice。拆分后三个镜像分别是 1.32 / 1.54 / 1.51 GB，且各自�
 | D509 门户后端 | `/opt/labspace/backend` | Python · FastAPI · SQLAlchemy · psycopg | **7,954 行** (18 文件) | Docker `lab-labspace-backend` |
 | D509 Agent 网关 | `/opt/labspace/agent` | Node 26 · pi RPC | `gateway.mjs` + 插件 | systemd `lab-agent-gateway` |
 | D509 运维脚本 | `/opt/labspace/ops` | Python | `oidc-sync.py` | systemd `lab-oidc-sync` |
-| 生信平台前端 | `/opt/bioinfo-training/frontend` | React 19 · antd 6 · TanStack Query 5 · react-router 7 | **9,785 行** (33 文件) | 构建产物 `dist` → Nginx :8102 |
-| 生信平台后端 | `/opt/bioinfo-training/backend/app` | Python · FastAPI · SQLAlchemy 2 · Alembic | **5,105 行** (25 文件) | systemd `bioinfo-api` |
-| 科研 API / MCP | `/opt/lab-research-api/app` | Python · FastAPI | `main.py` `tools.py` `mcp_server.py` | Docker ×2 |
+| 生信平台前端 | `/opt/labstack/services/bioinfo-training/frontend` | React 19 · antd 6 · TanStack Query 5 · react-router 7 | **9,785 行** (33 文件) | 构建产物 `dist` → Nginx :8102 |
+| 生信平台后端 | `/opt/labstack/services/bioinfo-training/backend/app` | Python · FastAPI · SQLAlchemy 2 · Alembic | **5,105 行** (25 文件) | systemd `bioinfo-api` |
+| 科研 API / MCP | `/opt/labstack/services/research-api/app` | Python · FastAPI | `main.py` `tools.py` `mcp_server.py` | Docker ×2 |
 | e2e 测试 | `/opt/labspace/e2e` | Playwright (Node) | **50+ 脚本** | 本地执行 |
 | 运维脚本 | `/usr/local/bin/lab-*` | Bash / Python | **19 个** | 宿主机 |
 
@@ -201,7 +201,7 @@ backend/app/
 └── http.py            统一 HTTP 客户端封装
 ```
 
-### 4.3 生信平台前端 `/opt/bioinfo-training/frontend/src`
+### 4.3 生信平台前端 `/opt/labstack/services/bioinfo-training/frontend/src`
 
 ```
 src/
@@ -224,7 +224,7 @@ src/
                  TeachingDatasets/TeachingReviews/TeachingStudents
 ```
 
-### 4.4 生信平台后端 `/opt/bioinfo-training/backend/app`
+### 4.4 生信平台后端 `/opt/labstack/services/bioinfo-training/backend/app`
 
 ```
 backend/
@@ -298,9 +298,9 @@ lab-searxng-test  lab-oikb-sync  lab-pyproject-sync
   bioinfo-api-smoke.mjs（7）  bioinfo-terminal-test.mjs  post-reset-test.mjs
   fixtures/  package.json
 
-/opt/bioinfo-training/e2e/  生信平台专用 e2e
-/opt/bioinfo-training/backend/tests/  pytest（auth/oidc_state/workspace 等）
-/opt/lab-research-api/     科研 API 自测
+/opt/labstack/services/bioinfo-training/e2e/  生信平台专用 e2e
+/opt/labstack/services/bioinfo-training/backend/tests/  pytest（auth/oidc_state/workspace 等）
+/opt/labstack/services/research-api/     科研 API 自测
 ```
 
 ---
@@ -398,7 +398,7 @@ Casdoor 客户端 `quantum` 亦已停用。文件访问改由门户原生网盘 
 
 ### 5.5 MCP / 科研工具
 
-- 科研 API 与 MCP **共用同一实现** `/opt/lab-research-api/app/tools.py`（避免行为漂移）。
+- 科研 API 与 MCP **共用同一实现** `/opt/labstack/services/research-api/app/tools.py`（避免行为漂移）。
 - MCP Streamable HTTP 实测：initialize 200、session 正常、`tools/list` 返回 **9 个工具**。
 - Agent 插件工具（`lab-portal.js`）：`lab_services` / `lab_database_query` / `lab_web_search` / `lab_workbench_capture` / `lab_workbench_list`。
 
@@ -515,7 +515,7 @@ Open WebUI / Quantum 的 issuer 曾是**静态配置**，无法像 Casdoor 那�
                                    │  /srv/lab/users/<user> 个人文件  │
                                    └────────────────────────────────┘
   其它：/srv/labdata（jbrowse、bioinfo-training 用户区、备份）
-        （已下线服务的宿主目录 /opt/lab-core-stack、/opt/lab-quantum 已停用，保留待清理）
+        （已下线服务的宿主目录 /opt/labstack/services/core、/opt/lab-quantum 已停用，保留待清理）
 ```
 
 ### 8.1 门户原生网盘权限模型（当前生效）
@@ -566,7 +566,7 @@ Open WebUI / Quantum 的 issuer 曾是**静态配置**，无法像 Casdoor 那�
 | 备份 | `/usr/local/bin/lab-backup` | Casdoor+LabSpace、SnapOtter；保留 14 天 |
 | 恢复演练 | `/usr/local/bin/lab-restore-drill` | 恢复 → 临时库比对行数 → 删除 |
 | 账号工具 | `lab-sync-passwords` `lab-casdoor-init` `lab-oikb-sync` | 凭据在 `/etc/lab-*/credentials`(0600) |
-| e2e | `/opt/labspace/e2e/*.mjs`（50+）、`/opt/bioinfo-training/e2e/` | Playwright + 集成体检 |
+| e2e | `/opt/labspace/e2e/*.mjs`（50+）、`/opt/labstack/services/bioinfo-training/e2e/` | Playwright + 集成体检 |
 | 日志 | `journalctl -u <unit>`、`docker logs` | Nginx 记录各入口访问 |
 
 ### 10.1 防火墙
@@ -645,10 +645,10 @@ Open WebUI / Quantum 的 issuer 曾是**静态配置**，无法像 Casdoor 那�
 门户 Nginx 源   /opt/labspace/deploy/nginx/labspace.conf → /etc/nginx/sites-available/labspace.conf（软链）
 Agent 网关      /opt/labspace/agent/{gateway.mjs,extensions/lab-portal.js}
 OIDC 同步器     已下线服务的历史 issuer 同步器 /opt/labspace/ops/oidc-sync.py（已停用）
-生信平台        /opt/bioinfo-training/{frontend,backend,deploy,docs,e2e}
+生信平台        /opt/labstack/services/bioinfo-training/{frontend,backend,deploy,docs,e2e}
 生信 Nginx      /etc/nginx/sites-available/bioinfo.conf
 FQ              已下线：/opt/lab-quantum（容器、镜像与 lab-quantum_default 网络已于 2026-11-04 清理）
-Open WebUI      已下线：/opt/lab-core-stack（同上，:3000 入口与容器均已清理）
+Open WebUI      已下线：/opt/labstack/services/core（同上，:3000 入口与容器均已清理）
 生信平台 env    /etc/bioinfo-training/platform.env(root:bioinfo 0640)   资源档 /etc/bioinfo-training/resource-profiles.json
 Casdoor 用户表  /etc/labspace/casdoor-users.txt(0600)
 数据库          lab-postgres 容器（casdoor/labspace）；bioinfo 宿主 5433

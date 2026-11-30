@@ -27,6 +27,20 @@ services:
       LABSPACE_AGENTSCOPE_BASE: "http://agentscope:8100"
       # 生信工具独立服务（科学计算依赖太重，不塞进本镜像；/api/biotools 是代理）
       LABSPACE_BIOTOOLS_URL: "http://biotools:8133"
+      # 自研 SSH/SFTP 网关与门户后端**同容器同依赖**（asyncssh/asyncpg 已并入同一份锁文件），
+      # 用第二个 uvicorn 进程提供能力，不再单独维护一个镜像。
+      SSH_GATEWAY_DB_DSN: "${LABSPACE_DB_DSN:?deploy/.env 缺少 LABSPACE_DB_DSN}"
+      SSH_GATEWAY_SECRET_KEY: "${SSH_GATEWAY_SECRET_KEY:?deploy/.env 缺少 SSH_GATEWAY_SECRET_KEY}"
+      SSH_GATEWAY_ALLOWED_HOSTS: "${SSH_GATEWAY_ALLOWED_HOSTS:-}"
+      SSH_GATEWAY_ALLOWED_CIDRS: "${SSH_GATEWAY_ALLOWED_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10}"
+      SSH_GATEWAY_ALLOWED_PORTS: "${SSH_GATEWAY_ALLOWED_PORTS:-22}"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        uvicorn app.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips '*' &
+        uvicorn app.sshgw.main:app --host 0.0.0.0 --port 8081 --proxy-headers --forwarded-allow-ips '*' &
+        wait -n
     volumes:
       # 受控保存个人绘图：只挂载用户目录根，后端再做路径与内容校验
       - /srv/lab/users:/srv/lab/users
@@ -48,6 +62,8 @@ services:
     ports:
       # 仅回环，统一由宿主机 Nginx 内网入口对外
       - "127.0.0.1:8088:8080"
+      # SSH/SFTP 网关（同一容器的第二个进程）
+      - "127.0.0.1:8118:8081"
     depends_on:
       - biotools
     networks:
@@ -61,46 +77,6 @@ services:
     mem_limit: 1g
     cpus: 4.0
     pids_limit: 512
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # ---------------------------------------------------------------- 自研 SSH/SFTP 网关
-  # 只绑定宿主机回环，对外统一走 Nginx /ssh-api/ 的门户会话鉴权。
-  # 单 worker 保留 WebSocket 会话；数据库按门户 user_id 隔离连接、主机密钥与审计。
-  ssh-gateway:
-    build: ./ssh-gateway
-    image: lab/ssh-gateway:1.0.0
-    container_name: lab-ssh-gateway
-    restart: unless-stopped
-    init: true
-    environment:
-      TZ: Asia/Shanghai
-      SSH_GATEWAY_DB_DSN: "${LABSPACE_DB_DSN:?deploy/.env 缺少 LABSPACE_DB_DSN}"
-      SSH_GATEWAY_SECRET_KEY: "${SSH_GATEWAY_SECRET_KEY:?deploy/.env 缺少 SSH_GATEWAY_SECRET_KEY}"
-      SSH_GATEWAY_ALLOWED_HOSTS: "${SSH_GATEWAY_ALLOWED_HOSTS:-}"
-      SSH_GATEWAY_ALLOWED_CIDRS: "${SSH_GATEWAY_ALLOWED_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10}"
-      SSH_GATEWAY_ALLOWED_PORTS: "${SSH_GATEWAY_ALLOWED_PORTS:-22}"
-    ports:
-      - "127.0.0.1:8118:8080"
-    networks:
-      - labspace
-      - lab-tools
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: 1g
-    cpus: 2.0
-    pids_limit: 256
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=4).read(1)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
     logging:
       driver: json-file
       options:

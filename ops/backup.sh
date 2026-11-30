@@ -116,11 +116,11 @@ trap 'find "$STAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || tru
 
 dump_pg() {
   local container="$1" user="$2" db="$3" out="$4"
-  if ! docker inspect "$container" >/dev/null 2>&1; then
+  if ! podman inspect "$container" >/dev/null 2>&1; then
     log "跳过数据库 $db：容器 $container 不存在"
     return 0
   fi
-  if ! docker exec "$container" pg_dump -U "$user" -d "$db" -Fc >"$STAGE/$out" 2>"$STAGE/$out.err"; then
+  if ! podman exec "$container" pg_dump -U "$user" -d "$db" -Fc >"$STAGE/$out" 2>"$STAGE/$out.err"; then
     log "WARN: $db 备份失败：$(tr '\n' ' ' <"$STAGE/$out.err")"
     rm -f "$STAGE/$out" "$STAGE/$out.err"
     return 1
@@ -138,8 +138,8 @@ dump_pg lab-snapotter-postgres snapotter snapotter snapotter.dump || PG_FAIL=1
 
 # Baserow 的 PostgreSQL 跑在容器内部，用容器内的 peer 认证做逻辑备份，
 # 避免直接拷贝正在写入的 PGDATA 得到不一致快照。
-if docker inspect lab-baserow >/dev/null 2>&1; then
-  if docker exec -u postgres lab-baserow pg_dump -Fc baserow >"$STAGE/baserow.dump" 2>"$STAGE/baserow.dump.err"; then
+if podman inspect lab-baserow >/dev/null 2>&1; then
+  if podman exec -u postgres lab-baserow pg_dump -Fc baserow >"$STAGE/baserow.dump" 2>"$STAGE/baserow.dump.err"; then
     rm -f "$STAGE/baserow.dump.err"
     log "数据库已导出：baserow ($(du -h "$STAGE/baserow.dump" | cut -f1))"
   else
@@ -241,15 +241,15 @@ else
     /srv/labdata/plot
     /srv/labdata/snapotter
     /opt/labspace
-    /opt/bioinfo-training
-    /opt/lab-core-stack
+    /opt/labstack/services/bioinfo-training
+    /opt/labstack/services/core
     /opt/lab-quantum
     /opt/lab-terminal
-    /opt/lab-snapotter
-    /opt/lab-docparse
-    /opt/lab-oikb
-    /opt/lab-research-api
-    /opt/lab-search
+    /opt/labstack/services/snapotter
+    /opt/labstack/services/docparse
+    /opt/labstack/services/oikb
+    /opt/labstack/services/research-api
+    /opt/labstack/services/search
     /etc/labspace
     /etc/lab-go
     /etc/systemd/system/lab-oidc-sync.service

@@ -161,3 +161,24 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8133/health',timeout=4)"
 
 CMD ["uvicorn", "app.biotools_service:app", "--host", "0.0.0.0", "--port", "8133", "--proxy-headers", "--forwarded-allow-ips", "*"]
+
+# ---------------------------------------------------------------------------
+# 阶段 3d：自研 SSH/SFTP 网关
+#
+# 依赖与门户后端完全相同（asyncssh/asyncpg 已并入 requirements-lock.txt），
+# 因此直接继承 python-deps 基础层：**不再单独维护一份镜像与依赖树**。
+# 与门户后端同容器部署时，用同一个 target 跑两个 uvicorn 进程即可。
+# ---------------------------------------------------------------------------
+FROM python-deps AS ssh-gateway
+
+COPY app /srv/app/app
+
+RUN useradd -u 10002 -m -s /usr/sbin/nologin labspace
+USER 10002
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=4)"
+
+CMD ["uvicorn", "app.sshgw.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips", "*"]

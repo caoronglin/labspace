@@ -75,7 +75,7 @@ fi
 
 # ---- 3. 清理与名册对不上的成员目录 ------------------------------------------
 # 名册（admin01 名下）里的成员目录名集合
-ROSTER_DIRS=$(docker exec lab-postgres psql -U labspace -d labspace -tAc \
+ROSTER_DIRS=$(podman exec lab-postgres psql -U labspace -d labspace -tAc \
   "SELECT code || '_' || name FROM labspace.lab_roster WHERE advisor='$NEW_USER'" 2>/dev/null || true)
 log "名册里的成员目录：$(echo "$ROSTER_DIRS" | grep -c . ) 个"
 

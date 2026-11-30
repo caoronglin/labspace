@@ -229,7 +229,7 @@ sed -i '/location = \/api\/corpus {/,/^    }$/d; /location = \/api\/search {/,/^
 /usr/sbin/nginx -t && systemctl reload nginx
 
 # 2) 后端回到替换前的镜像（镜像标签保留在 docker 中）
-cd /opt/labspace/deploy && docker compose up -d --force-recreate backend
+ops/labstack.sh restart backend       # 重建并重启后端
 ```
 
 Go 核心可以继续运行而不影响 Python 路径（两者互不依赖，只有 Python 的

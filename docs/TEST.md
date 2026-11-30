@@ -15,7 +15,7 @@ drawio、docling、admin、dark、mobile-home、app-*）。
 | `http://portal.lab.internal/` | ✅ 200 |
 | auth / ai / files / draw / commands / tools 六个主机名 | ✅ 全部 200 |
 | Nginx `nginx -t` | ✅ syntax is ok / test is successful |
-| `docker compose config`（labspace / lab-core） | ✅ 均通过 |
+| `podman-compose config`（labstack 编排） | ✅ 均通过 |
 
 ## 2. 认证与权限（Playwright 实测）
 

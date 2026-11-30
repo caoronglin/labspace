@@ -5,14 +5,14 @@
 #   1. 前置检查（磁盘、关键服务）——磁盘不够就别做后面的事。
 #   2. 备份：跑一次 core 快照（失败不阻断，但要记进日报）。
 #   3. 清理（GC）：
-#      * Docker：悬空镜像、停止的容器、构建缓存；
+#      * Podman：悬空镜像、停止的容器、构建缓存；
 #      * 数据库：Postgres VACUUM ANALYZE（真正的 GC）、日志轮转；
 #      * 主机：journal 保留 7 天、/tmp 过期文件、Go/pip/npm 缓存；
 #      * 备份仓库：按保留策略 forget --prune。
 #   4. 更新与重启：拉取新镜像/代码，**只重建变化的容器**，随后重启 Go 核心。
 #   5. 健康检查：门户、文件核心、后端、AgentScope 都要通。
 #
-# 失败原则：任何一步失败都**保留现有服务继续跑**（不 docker compose down），
+# 失败原则：任何一步失败都**保留现有服务继续跑**（不 podman-compose down），
 # 出问题只记日志，第二天同一时间再试。
 set -uo pipefail
 
@@ -52,7 +52,7 @@ if [ "${ROOT_FREE:-0}" -lt 2097152 ]; then
 else
   SKIP_UPDATE=0
 fi
-if ! docker info >/dev/null 2>&1; then
+if ! podman info >/dev/null 2>&1; then
   log "  ! Docker 不可用，跳过容器相关步骤"
   SKIP_DOCKER=1
 else
@@ -90,17 +90,17 @@ log "[3/5] 清理"
 
 if [ "${SKIP_DOCKER}" = "0" ]; then
   # Docker GC：只删**没有容器在用**的悬空镜像与停止容器。
-  run "清理悬空镜像" docker image prune -f
-  run "清理停止的容器" docker container prune -f
-  run "清理构建缓存" docker builder prune -f
+  run "清理悬空镜像" podman image prune -f
+  run "清理停止的容器" podman container prune -f
+  run "清理构建缓存" podman builder prune -f
   # 网络与卷：默认不动（可能被别的 compose 项目引用）。
-  run "清理过期网络" docker network prune -f --filter "until=72h"
+  run "清理过期网络" podman network prune -f --filter "until=72h"
 fi
 
 # Postgres：统计信息与膨胀回收（数据库的 GC）。
 for db in labspace casdoor; do
-  if docker ps --format '{{.Names}}' | grep -qx "lab-postgres"; then
-    run "VACUUM ANALYZE $db" docker exec lab-postgres psql -U postgres -d "$db" -c "VACUUM (ANALYZE)"
+  if podman ps --format '{{.Names}}' | grep -qx "lab-postgres"; then
+    run "VACUUM ANALYZE $db" podman exec lab-postgres psql -U postgres -d "$db" -c "VACUUM (ANALYZE)"
   fi
 done
 
@@ -137,8 +137,8 @@ run "清理孤立文件（无属主）" find /srv/labdata/labgo -xdev -nouser -t
 # 论文抓取要打外网文献源，可能较慢；失败不影响备份与清理。
 log "[3.5/5] 每日论文订阅"
 if python3 -c "import sys; sys.exit(0 if __import__('os').path.exists('/opt/labspace/backend/app/dailypapers.py') else 1)" 2>/dev/null; then
-  if docker ps --format '{{.Names}}' | grep -qx lab-labspace-backend; then
-    if docker exec lab-labspace-backend python -c "
+  if podman ps --format '{{.Names}}' | grep -qx lab-portal; then
+    if podman exec lab-portal python -c "
 import asyncio, sys
 sys.path.insert(0, '/srv/app')
 from app import dailypapers
@@ -166,13 +166,13 @@ elif [ "${SKIP_DOCKER}" = "1" ]; then
 else
   cd "$DEPLOY_DIR" || { log "  ! 找不到部署目录"; exit 1; }
   # 拉取新镜像：拉不到不是致命错误（离线镜像也能跑）。
-  if docker compose pull --quiet >/dev/null 2>&1; then
+  if /opt/labspace/ops/labstack.sh pull >/dev/null 2>&1; then
     log "  ✓ 镜像已更新"
   else
     log "  - 镜像拉取失败，沿用本地镜像"
   fi
   # 只重建变化的容器，不整体 down。
-  if docker compose up -d --remove-orphans >/dev/null 2>&1; then
+  if /opt/labspace/ops/labstack.sh up >/dev/null 2>&1; then
     log "  ✓ 容器已按新镜像重建"
   else
     log "  ✗ 容器重建失败，保持现有容器继续服务"
@@ -222,7 +222,7 @@ check_http "命令速查" "http://127.0.0.1:8086/"
 check_http "Tika 解析" "http://127.0.0.1:9998/"
 # docling 的 5001 只开在 Docker 网络里、没映射到宿主机，宿主机 curl 不到。
 # 要查应用层健康只能进容器里查（容器在跑 ≠ 应用在服务）。
-if docker exec lab-docling curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:5001/health 2>/dev/null; then
+if podman exec lab-docling curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:5001/health 2>/dev/null; then
   log "  ✓ 文档解析(docling) (health 200)"
 else
   log "  ✗ 文档解析(docling) health 不可达"
@@ -256,8 +256,8 @@ fi
 # —— 容器层 —— 基础组件的容器挂了，上面几个 URL 也会连着报错，
 #    这里单独列出来，日志里一眼能看出是容器问题还是应用问题。
 log "  ── 容器 ──"
-for c in lab-labspace-backend lab-postgres lab-qdrant lab-agentscope lab-docling lab-tika lab-drawio lab-pdf2zh; do
-  if docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null | grep -q true; then
+for c in lab-portal lab-postgres lab-qdrant lab-agentscope lab-docling lab-tika lab-drawio lab-pdf2zh; do
+  if podman inspect -f '{{.State.Running}}' "$c" 2>/dev/null | grep -q true; then
     log "  ✓ $c"
   else
     log "  ✗ $c 未运行"

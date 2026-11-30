@@ -21,7 +21,7 @@
         │  ┌──────────── Docker 网络 ───────────┐ │
         │  │ labspace-net                       │ │
         │  │  lab-labspace-backend (8080)       │ │
-        │  │  lab-ssh-gateway (8080 → :8118)    │ │
+        │  │  lab-portal (8080+8081 → :8118)    │ │
         │  │  lab-drawio (8080)                 │ │
         │  │  lab-it-tools (80)                 │ │
         │  │  lab-postgres（既有，PG17）        │ │
