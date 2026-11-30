@@ -51,6 +51,28 @@ as_stack() {
   esac
 }
 
+# 构建镜像必须走 host 网络：buildah 的构建容器默认走 Podman 网桥，
+# 而 nftables 的 forward 策略只放行了已知网段，构建容器解析不了
+# pypi.org，pip 会以 "Temporary failure in name resolution" 失败。
+build_image() {
+  local service="$1"
+  local spec context dockerfile target
+  spec=$(python3 /opt/labspace/ops/_build_spec.py "$COMPOSE_FILE" "$service")
+  context=$(printf '%s\n' "$spec" | sed -n 1p)
+  dockerfile=$(printf '%s\n' "$spec" | sed -n 2p)
+  target=$(printf '%s\n' "$spec" | sed -n 3p)
+  if [[ -z "$context" ]]; then
+    echo "服务 $service 没有 build 段" >&2
+    return 2
+  fi
+  echo "构建 $service（host 网络）：context=$context target=${target:-默认}"
+  podman build --network=host \
+    -f "$context/$dockerfile" \
+    ${target:+--target "$target"} \
+    -t "localhost/lab/labspace-backend:1.0.0" \
+    "$context"
+}
+
 case "${1:-ps}" in
   up)      as_stack up -d --remove-orphans ;;
   down)    as_stack down ;;
@@ -59,6 +81,12 @@ case "${1:-ps}" in
   logs)    shift || true; as_stack logs --tail=100 "$@" ;;
   config)  as_stack config ;;
   # Docker Hub 在本机不通：第三方镜像从本地 Docker 库导出后导入 Podman。
+  build)
+    shift || true
+    for svc in "$@"; do
+      build_image "$svc"
+    done
+    ;;
   pull)
     shift || true
     for image in "$@"; do
@@ -67,7 +95,7 @@ case "${1:-ps}" in
     done
     ;;
   *)
-    echo "用法: $0 {up|down|restart|ps|logs|config|pull <image...>}" >&2
+    echo "用法: $0 {up|down|restart|ps|logs|config|build <service...>|pull <image...>}" >&2
     exit 2
     ;;
 esac
