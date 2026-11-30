@@ -89,13 +89,16 @@ ops/labstack.sh pull <image>
 - 运维脚本 `ops/labstack.sh`、`ops/podman-cutover.sh`、`ops/rollback-to-docker.sh` 已就绪。
 - 数据目录属主、`dnsmasq` 监听范围已调整为兼容 Podman。
 
-阻塞点（切换前必须先解决）：
-1. `podman-compose` 的 `--pod` 模式导致容器内服务名解析不稳定；
-   需要改成「每个容器独立加入 labstack 网络」或用 `network_mode: labstack` 显式声明。
-2. Postgres/Redis 官方镜像在 Podman 下 `gosu` 会 100% CPU 卡死；
-   已在编排中用 `user: "999:999"` 规避，但需全量回归确认。
-3. 容器内 `/etc/resolv.conf` 指向 `10.89.0.1`，而宿主机 `dnsmasq` 曾占用 `0.0.0.0:53`；
-   已把 dnsmasq 收窄到 `127.0.0.1`/内网 IP，但 aardvark-dns 的应用仍需在最终切换时验证。
+已解决的阻塞点：
+1. **容器 DNS**：根因是 nftables `labfilter` 只放行 `br-*`/`veth*`，
+   Podman 的网桥叫 `podman1`，容器到网关的 DNS 被丢弃。
+   已在 `/etc/nftables.conf` 与 `ops/nftables/*.nft` 增加 `iifname "podman*" accept`。
+2. **dnsmasq 端口冲突**：曾占用 `0.0.0.0:53`，已收窄到 `127.0.0.1` 与内网 IP，
+   让出 `10.89.0.1:53` 给 aardvark-dns。
+3. **gosu 卡死**：Postgres/Redis 官方镜像在 Podman 下 `gosu` 100% CPU 不返回；
+   编排里用 `user: "999:999"` 规避（entrypoint 检测到已是目标用户即跳过切换）。
+
+仍待验证：完整栈在 Podman 下的全量回归（所有服务健康 + 门户功能）。
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。

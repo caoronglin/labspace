@@ -19,6 +19,8 @@ table ip labfilter {
         iifname "lo" accept
         iifname "br-*" accept
         iifname "veth*" accept
+        # Podman 的网桥叫 podman1（不是 br-*），不放行时容器到网关的 DNS 会被丢
+        iifname "podman*" accept
 
         # DNS 必须留（否则解析不了域名）
         ip saddr 192.0.2.0/24 udp dport 53 accept
