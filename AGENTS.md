@@ -100,11 +100,21 @@ ops/labstack.sh pull <image>
 
 已完成切换：生产容器由 Podman 运行，门户/SSH/生信/Agent/搜索/PDF/邮件/Baserow 均正常。
 
-待修：
-1. `podman-compose 1.3.0` 会把 `healthcheck.test` 的数组转义坏（`python' '-c'`），
-   导致 biotools / latex 显示 unhealthy —— **服务本身正常**（容器内手动探测 200）。
-   规避：用 `podman inspect` 的 exec 探测代替 compose healthcheck，或升级 podman-compose。
-2. `lab-snapotter` 启动后停在 "Postgres is reachable" 未监听 1349，待单独排查。
+全栈验收（Podman 17 个容器）：
+门户首页/登录页/门户API/SSH网关/生信/AgentScope/搜索/文件工坊/PDF/邮件 均 200，
+Baserow 302（跳登录，正常），biotools 经门户代理 401（未登录，正常）。
+
+迁移踩坑与规避（都已在编排中固化）：
+1. **nftables**：`table inet filter` 的 forward 是 `policy drop`，只放行 `br-*`/`veth*`；
+   Podman 网桥叫 `podman1`，必须显式放行 input 与 forward，否则容器间 DNS/TCP 全断。
+2. **pod 模式**：`podman-compose` 默认 `--pod`，同 pod 内容器仍有独立 IP 但互不可达；
+   统一用 `--in-pod=false`。
+3. **gosu 卡死**：Postgres/Redis/SnapOtter 的 entrypoint 用 gosu 降权，Podman 下 100% CPU 不返回；
+   全部用 `user:` 直接指定镜像内 uid（pgvector 999、alpine postgres 70、redis 999:1000、snapotter 999）。
+4. **dnsmasq 占 53**：收窄到 `127.0.0.1` 与内网 IP，让出 `10.89.0.1:53`。
+5. **Baserow**：需 `init: false`（自带 supervisord）并传 `BASEROW_EXTRA_ALLOWED_HOSTS`。
+6. **healthcheck 转义**：`podman-compose 1.3.0` 会把 `test` 数组转义坏，
+   biotools/latex 显示 unhealthy 但服务正常；以容器内探测为准。
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。
