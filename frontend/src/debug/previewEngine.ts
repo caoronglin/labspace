@@ -12,10 +12,36 @@ export const MAX_ROWS = 20;
 export const MAX_TEXT = 2048;
 const MAX_CELL = 240;
 const MAX_ZIP_ENTRIES = 256;
+/** 源码预览的字符上限：与服务端 preview_inline.MAX_CODE / Go preview.MaxCode 对齐。 */
+export const MAX_CODE = 60_000;
+
+/**
+ * 源码语言识别表。与服务端 `backend/app/preview_inline.py` 的 CODE_LANG
+ * 和 Go 核心 `internal/preview` 的 codeLang 保持同一份契约：
+ * 三端对同一个文件必须给出同一种语言，否则预览会前后不一致。
+ */
+const CODE_LANG: Record<string, string> = {
+  '.py': 'python', '.ipynb': 'json', '.ts': 'typescript', '.tsx': 'tsx',
+  '.js': 'javascript', '.jsx': 'jsx', '.mjs': 'javascript', '.cjs': 'javascript',
+  '.go': 'go', '.rs': 'rust', '.java': 'java', '.c': 'c', '.h': 'c',
+  '.cpp': 'cpp', '.hpp': 'cpp', '.cs': 'csharp', '.rb': 'ruby', '.php': 'php',
+  '.sh': 'bash', '.bash': 'bash', '.zsh': 'bash', '.ps1': 'powershell',
+  '.sql': 'sql', '.css': 'css', '.scss': 'scss', '.html': 'html', '.vue': 'vue',
+  '.toml': 'toml', '.ini': 'ini', '.cfg': 'ini', '.conf': 'nginx',
+  '.dockerfile': 'dockerfile', '.mk': 'makefile', '.lua': 'lua', '.r': 'r',
+  '.pl': 'perl', '.kt': 'kotlin', '.swift': 'swift', '.scala': 'scala',
+};
+/** 无扩展名或扩展名属于文本类、但按文件名应识别为源码的情况。 */
+const CODE_NAMES: Record<string, string> = {
+  dockerfile: 'dockerfile', makefile: 'makefile', 'cmakelists.txt': 'cmake',
+  'requirements.txt': 'text', 'pyproject.toml': 'toml',
+};
 
 export interface PreviewResult {
-  kind: 'bioinfo' | 'table' | 'text' | 'document' | 'image-metadata' | 'requires-worker' | 'unsupported';
+  kind: 'bioinfo' | 'table' | 'code' | 'text' | 'document' | 'image-metadata' | 'requires-worker' | 'unsupported';
   format: string;
+  language?: string;
+  lines?: number;
   rows?: string[][];
   records?: Record<string, string | number>[];
   recordsSeen?: number;
@@ -251,6 +277,34 @@ const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const OFFICE_EXT = new Set(['.docx', '.pptx', '.xlsx']);
 const WORKER_EXT = new Set(['.pdf', '.bam', '.cram', '.bai', '.crai', '.bw', '.bigwig']);
 
+/**
+ * 源码预览：按字符截断，返回可渲染的文本与行数。
+ *
+ * 契约与服务端 preview_inline.render() 一致：
+ * format 与 language 都取语言名，lines 是截断后的实际行数，
+ * truncated 表示原文超过 MAX_CODE（而不是刚好等于上限）。
+ */
+function code(buf: ArrayBuffer, name: string, ext: string): Partial<PreviewResult> {
+  const lower = name.toLowerCase();
+  const language = CODE_LANG[ext] ?? CODE_NAMES[lower] ?? 'text';
+  const full = decode(buf);
+  const text = short(full, MAX_CODE);
+  return {
+    kind: 'code',
+    format: language,
+    language,
+    text,
+    lines: text.split('\n').length,
+    truncated: full.length > MAX_CODE,
+  };
+}
+
+/** 该文件是否按源码处理（扩展名或文件名命中源码表）。 */
+export function isCodeFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower in CODE_NAMES || extOf(lower) in CODE_LANG;
+}
+
 /** Render bounded derived metadata for one locally selected file. */
 export async function renderPreview(name: string, raw: ArrayBuffer): Promise<PreviewResult> {
   const [lower, data] = await unwrap(name, raw);
@@ -265,6 +319,10 @@ export async function renderPreview(name: string, raw: ArrayBuffer): Promise<Pre
     patch = { fasta, fastq, sam }[BIOINFO[ext]](data);
   } else if (TABLE_EXT.has(ext)) {
     patch = table(data, ext);
+  } else if (ext in CODE_LANG || lower in CODE_NAMES) {
+    // 源码判定必须排在 TEXT 之前：requirements.txt / pyproject.toml 这类
+    // 「文本扩展名 + 源码文件名」要按源码渲染，与服务端 preview_inline 一致。
+    patch = code(data, lower, ext);
   } else if (TEXT_EXT.has(ext)) {
     const full = decode(data);
     patch = { kind: 'text', text: short(full, MAX_TEXT), truncated: full.length > MAX_TEXT };

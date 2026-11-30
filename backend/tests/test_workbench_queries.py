@@ -166,6 +166,11 @@ def test_summary_goes_through_one_batched_connection(
     single: list[str] = []
     original = client.calls  # type: ignore[attr-defined]
     monkeypatch.setattr(db, "query", lambda sql, params=(): single.append(sql) or [])
+    # 会话吊销检查（db.revoked_before）也会走 db.query，但它属于鉴权路径、
+    # 不属于工作台查询，而且带 15s 缓存 —— 缓存冷了就会多出一条调用，
+    # 让本用例的时序依赖变成“取决于测试跑到第几秒”。这里显式旁路，
+    # 让断言只盯着工作台自己的查询路径。
+    monkeypatch.setattr(db, "revoked_before", lambda subject: None)
 
     assert client.get("/api/workbench/summary", cookies=cookies).status_code == 200
     assert single == [], "summary 不应该逐条 db.query"

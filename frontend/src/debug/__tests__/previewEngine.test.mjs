@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync, deflateRawSync } from 'node:zlib';
 import {
-  renderPreview, unwrap, MAX_INPUT, MAX_ROWS, MAX_TEXT, PreviewError,
+  renderPreview, unwrap, isCodeFile, MAX_INPUT, MAX_ROWS, MAX_TEXT, MAX_CODE, PreviewError,
 } from '../previewEngine.ts';
 
 const enc = (s) => new TextEncoder().encode(s).buffer;
@@ -84,6 +84,47 @@ test('表格最多 20 行、每行最多 16 列', async () => {
   assert.equal(r.rows.length, MAX_ROWS);
   assert.equal(r.rows[0].length, 16);
   assert.equal(r.truncated, true);
+});
+
+// ---------------------------------------------------------------- 源码
+test('源码：按扩展名识别语言并给出行数', async () => {
+  const r = await renderPreview('main.py', enc('import os\n\ndef main():\n    return os.getcwd()\n'));
+  assert.equal(r.kind, 'code');
+  assert.equal(r.language, 'python');
+  assert.equal(r.format, 'python');
+  assert.equal(r.lines, 5);
+  assert.equal(r.truncated, false);
+  assert.match(r.text, /def main/);
+});
+
+test('源码：无扩展名文件按文件名识别（Dockerfile）', async () => {
+  const r = await renderPreview('Dockerfile', enc('FROM alpine:3.20\nRUN apk add --no-cache bash\n'));
+  assert.equal(r.kind, 'code');
+  assert.equal(r.language, 'dockerfile');
+});
+
+test('源码：文本扩展名 + 源码文件名按源码处理（requirements.txt）', async () => {
+  const r = await renderPreview('requirements.txt', enc('fastapi==0.115.0\nasyncssh==2.21.0\n'));
+  assert.equal(r.kind, 'code');
+  assert.equal(r.language, 'text');
+  // 行数口径与 Go preview / Python preview_inline 一致：换行符个数 + 1，
+  // 因此末尾换行会多计一行，前端不得自行改成去空 split。
+  assert.equal(r.lines, 3);
+});
+
+test('源码：超过 60k 字符截断并标记 truncated', async () => {
+  const raw = enc('x'.repeat(MAX_CODE + 500));
+  const r = await renderPreview('big.ts', raw);
+  assert.equal(r.kind, 'code');
+  assert.equal(r.truncated, true);
+  assert.equal(r.text.length, MAX_CODE);
+});
+
+test('源码判定辅助函数与渲染分派一致', () => {
+  assert.equal(isCodeFile('a.go'), true);
+  assert.equal(isCodeFile('Makefile'), true);
+  assert.equal(isCodeFile('notes.md'), false);
+  assert.equal(isCodeFile('data.csv'), false);
 });
 
 // ---------------------------------------------------------------- 图片元数据

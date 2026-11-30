@@ -52,6 +52,9 @@ from . import (
     corpus as corpus_mod,
 )
 from . import (
+    datatable as datatable_mod,
+)
+from . import (
     debug_api as debug_api_mod,
 )
 from . import (
@@ -200,6 +203,8 @@ app.include_router(sso_mod.router)
 app.include_router(wecom_mod.router)
 app.include_router(debug_api_mod.router)
 app.include_router(baserow_mod.router)
+# 自研多维表格（PostgreSQL 原生实现）：取代外部 Baserow 实例
+app.include_router(datatable_mod.router)
 # 统一生信工具（Biopython + scikit-bio）：取代已废弃的 CropGenome 序列工具，纯计算只读
 # 生信工具跑在独立的 biotools 容器里，这里只挂代理（鉴权在代理层）
 app.include_router(biotools_proxy_mod.router)
