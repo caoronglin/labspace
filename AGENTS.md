@@ -115,6 +115,12 @@ Baserow 302（跳登录，正常），biotools 经门户代理 401（未登录�
 5. **Baserow**：需 `init: false`（自带 supervisord）并传 `BASEROW_EXTRA_ALLOWED_HOSTS`。
 6. **healthcheck 转义**：`podman-compose 1.3.0` 会把 `test` 数组转义坏，
    biotools/latex 显示 unhealthy 但服务正常；以容器内探测为准。
+7. **宿主机服务地址**：容器访问宿主机服务要用 Podman 网关 `10.89.0.1`（不是 Docker 的 `10.88.0.1`）；
+   LabGo / RAG 已改为监听 `0.0.0.0`（外部访问由 nftables labfilter 限制）。
+8. **容器出站到内网**：`table inet filter` 的 forward 白名单必须包含 Podman 网段
+   （`lan_net` 已加 `10.89.0.0/16`），否则容器访问模型网关等内网服务会超时。
+9. **挂载目录属主**：`/srv/labdata/translate` 必须属主 1000（pdf2zh worker 要写
+   `worker.heartbeat`），否则 worker 反复退出。
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。
