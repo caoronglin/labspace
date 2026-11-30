@@ -45,6 +45,10 @@ systemctl enable --now dnsmasq
 ```
 未配置 DNS 时可用 `http://192.0.2.10/`（Nginx default_server 即门户）。
 
+> **dnsmasq 必须显式 listen-address**（`/etc/dnsmasq.d/10-listen.conf`）：
+> 默认绑定 `0.0.0.0:53` 会与 Podman 的 `aardvark-dns`（`10.89.0.1:53`）冲突，
+> 导致**容器名解析全部失效**。列出 `127.0.0.1`、内网 IP、Tailscale IP 并启用 `bind-interfaces`。
+
 Docker 容器解析内网主机名：daemon.json 已设置 `"dns": ["192.0.2.10","192.0.2.1"]`，
 **新建**的容器会自动生效；早于该设置创建的容器需重建或手工写 `/etc/hosts`。
 
