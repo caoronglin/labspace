@@ -63,6 +63,13 @@ func main() {
 			if n, _ := strconv.Atoi(env("LABGO_PG_MAX_CONNS", "8")); n > 0 {
 				db.SetMaxOpenConns(n)
 			}
+			// 连接池里的空闲连接会被 Postgres 或中间的端口转发悄悄掐断
+			// （容器重启、Podman 端口代理重连）。给连接一个有限寿命并限制
+			// 空闲时长，让死连接在下次取用前就被换掉，而不是等到真正
+			// 查询时才发现连接已经坏了。
+			db.SetConnMaxLifetime(30 * time.Minute)
+			db.SetMaxIdleConns(4)
+			db.SetConnMaxIdleTime(5 * time.Minute)
 			if err := db.Ping(); err == nil {
 				labDB = db
 			} else {

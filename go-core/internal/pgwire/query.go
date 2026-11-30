@@ -28,20 +28,46 @@ func (c *pgconn) query(ctx context.Context, sql string, args []driver.NamedValue
 
 	params := encodeParams(args)
 	if err := c.sendParse(sql); err != nil {
-		return nil, err
+		return nil, c.failIfBroken(err)
 	}
 	if err := c.sendBindDescribeExecute(params); err != nil {
-		return nil, err
+		return nil, c.failIfBroken(err)
 	}
 	if err := c.writeMessage('S', nil); err != nil { // Sync
-		return nil, err
+		return nil, c.failIfBroken(err)
 	}
 
 	cols, rows, err := c.collectResult()
 	if err != nil {
-		return nil, err
+		return nil, c.failIfBroken(err)
 	}
 	return &pgRows{cols: cols, rows: rows}, nil
+}
+
+// failIfBroken 把「连接已经死了」的网络错误翻译成 driver.ErrBadConn。
+//
+// 背景：database/sql 只有在驱动返回 ErrBadConn 时才会丢弃这条连接并
+// 用新连接重试。若把 broken pipe 这类原始错误直接抛出去，池里那条死连接
+// 会被反复复用，于是**每次查询都失败**（Postgres 重启后尤其明显：
+// 容器重启 → 旧 socket 失效 → 池里全是死连接）。
+//
+// 只翻译网络层错误；SQL 语义错误（pgError）必须原样返回给调用方。
+func (c *pgconn) failIfBroken(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgError
+	if errors.As(err, &pgErr) {
+		return err
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	// 网络层错误（broken pipe / connection reset / unexpected EOF 等）：
+	// 这条连接已经不可用，标记关闭并让 database/sql 换一条新连接。
+	c.closed = true
+	_ = c.conn.Close()
+	return driver.ErrBadConn
 }
 
 func (c *pgconn) exec(ctx context.Context, sql string, args []driver.NamedValue) (driver.Result, error) {
