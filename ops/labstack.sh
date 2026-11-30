@@ -19,9 +19,36 @@ COMPOSE_DIR=/opt/labstack/compose
 COMPOSE_FILE="$COMPOSE_DIR/labstack.yaml"
 ENV_FILE="$COMPOSE_DIR/labstack.env"
 
+# podman-compose 不实现 depends_on 的健康等待：postgres 在 crash recovery 期间
+# 会拒绝连接（CannotConnectNowError），后端容器若此时启动会直接退出。
+# 因此 up 之后必须等 postgres 真正 accept connections，再补起依赖它的服务。
+wait_for_postgres() {
+  local svc="$1" user="$2" tries="${3:-40}"
+  for _ in $(seq 1 "$tries"); do
+    podman exec "$svc" pg_isready -U "$user" >/dev/null 2>&1 && return 0
+    sleep 3
+  done
+  return 1
+}
+
 as_stack() {
   cd "$COMPOSE_DIR"
-  podman-compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+  # 必须 --in-pod=false：podman-compose 1.3.0 默认把服务放进同一个 pod，
+  # 同 pod 容器共享网络命名空间会导致容器名解析与端口映射互相冲突（实测断网）。
+  podman-compose --in-pod=false --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+
+  case "$1" in
+    up)
+      # 等两个 Postgres 实例就绪，再重建依赖它们的应用容器
+      wait_for_postgres lab-postgres labspace || true
+      wait_for_postgres lab-snapotter-postgres postgres || true
+      for svc in lab-portal lab-agentscope lab-snapotter; do
+        if [[ "$(podman inspect -f '{{.State.Status}}' "$svc" 2>/dev/null)" != "running" ]]; then
+          podman start "$svc" >/dev/null 2>&1 || true
+        fi
+      done
+      ;;
+  esac
 }
 
 case "${1:-ps}" in

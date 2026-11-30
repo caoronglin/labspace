@@ -121,6 +121,24 @@ Baserow 302（跳登录，正常），biotools 经门户代理 401（未登录�
    （`lan_net` 已加 `10.89.0.0/16`），否则容器访问模型网关等内网服务会超时。
 9. **挂载目录属主**：`/srv/labdata/translate` 必须属主 1000（pdf2zh worker 要写
    `worker.heartbeat`），否则 worker 反复退出。
+10. **`podman-compose` 必须 `--in-pod=false`**：1.3.0 默认把服务放进同一 pod，
+    同 pod 容器共享网络命名空间会让容器名解析和端口映射互相冲突，**实测整栈断网**。
+    `ops/labstack.sh` 已固化该参数，手工执行时也必须带上。
+11. **`down` 会中断 Postgres 恢复**：`podman-compose down` 超时后 SIGKILL 掉 postgres，
+    下次启动会进 crash recovery 并拒绝连接（`CannotConnectNowError`），
+    后端容器此时启动会直接退出。`ops/labstack.sh up` 已内置 `pg_isready` 等待。
+
+## 开机自启
+
+`labstack.service`（oneshot + RemainAfterExit）已 enable，`WantedBy=multi-user.target`，
+`ExecStart=/opt/labspace/ops/labstack.sh up`。系统启动后自动拉起全部 17 个容器。
+
+**不要**同时启用 `podman-restart.service`：它只处理 `restart: always`，
+本栈用的是 `unless-stopped`，两者并存反而会造成启动顺序竞争。
+
+健康巡检 `lab-health` 不再依赖 compose 的 healthcheck 状态判定
+biotools / latex（`podman-compose` 转义 bug 会让它恒为 unhealthy），
+改为在容器内请求 `127.0.0.1:8133/health` 与 `:8131/health`。
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。
