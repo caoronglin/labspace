@@ -7,9 +7,9 @@
 
 | 维度 | 现状 |
 | --- | --- |
-| 容器引擎 | **当前 Docker**（生产在跑）；**Podman 迁移准备就绪但未切换**，见 §6 |
-| 运行身份 | Docker 时代容器以 `user: 1000:1000` 等非 root 用户运行 |
-| 存储 | `/srv/labdata/docker`（Docker data-root） |
+| 容器引擎 | **Podman 5.4 rootful**（生产已切换），编排 `podman-compose` |
+| 运行身份 | `labstack` 账号负责编排；容器内进程以 `user:` 指定的非 root 用户运行 |
+| 存储 | `/var/lib/containers/storage`（rootful）；数据 bind mount 到 `/srv` |
 | 数据盘 | `/srv/labdata`（业务数据）、`/srv/lab`（实验室文件树） |
 | 入口 | Nginx（宿主机 `:80`），所有内部服务只绑回环 |
 | 源码 | `/opt/labspace`（门户）、`/opt/labstack/services/*`（其余服务） |
@@ -52,7 +52,7 @@ ops/labstack.sh pull <image>
 
 ## 3. 硬约束
 
-- **当前生产用 Docker**：`ops/labstack.sh` 等 Podman 脚本是切换准备，尚未接管生产。
+- **生产用 Podman**：日常操作走 `ops/labstack.sh`；Docker 仅剩另一项目的测试容器。
 - **Podman 必须是 rootful**：`/srv/lab` 的 ACL 按宿主机 uid 授权，
   rootless 会把容器内 uid 映射到 subuid（300000+），既有权限全部失效。
 - **不要在容器里改宿主机文件**：数据一律落到 `/srv/labdata` 或 `/srv/lab` 的 bind mount。
@@ -81,7 +81,7 @@ ops/labstack.sh pull <image>
 3. 部署后：容器健康、`curl` 回环健康端点、Nginx `nginx -t`
 4. 浏览器回归：`cd e2e && source /etc/labspace/e2e-accounts.env && ./run-regression.sh <script>`
 
-## 6. Podman 迁移状态（未完成）
+## 6. Podman 迁移状态（已完成主体，剩两处待修）
 
 已完成：
 - Podman 5.4 + podman-compose 已安装；镜像已全部导入 rootful Podman 存储。
@@ -98,7 +98,13 @@ ops/labstack.sh pull <image>
 3. **gosu 卡死**：Postgres/Redis 官方镜像在 Podman 下 `gosu` 100% CPU 不返回；
    编排里用 `user: "999:999"` 规避（entrypoint 检测到已是目标用户即跳过切换）。
 
-仍待验证：完整栈在 Podman 下的全量回归（所有服务健康 + 门户功能）。
+已完成切换：生产容器由 Podman 运行，门户/SSH/生信/Agent/搜索/PDF/邮件/Baserow 均正常。
+
+待修：
+1. `podman-compose 1.3.0` 会把 `healthcheck.test` 的数组转义坏（`python' '-c'`），
+   导致 biotools / latex 显示 unhealthy —— **服务本身正常**（容器内手动探测 200）。
+   规避：用 `podman inspect` 的 exec 探测代替 compose healthcheck，或升级 podman-compose。
+2. `lab-snapotter` 启动后停在 "Postgres is reachable" 未监听 1349，待单独排查。
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。
@@ -106,6 +112,6 @@ ops/labstack.sh pull <image>
 ## 7. 已知限制
 
 - Docker Hub 直连超时；新镜像需先在能联网的机器导出，或用 `ops/labstack.sh pull` 从本地 Docker 库导入。
-- Docker Hub 直连超时；镜像需从本地 Docker 库 `docker save | podman load` 导入。
+- Docker Hub 直连超时；新镜像需 `docker save | podman load` 或配置 registry 镜像。
 - `podman-compose` 不会自动读编排旁的 `.env`，必须显式 `--env-file`。
 - 沙箱执行器（`ops/sandbox-runner.py`）以 root 运行，通过 Podman socket 访问专用账号的镜像库。
