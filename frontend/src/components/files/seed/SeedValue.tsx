@@ -1,18 +1,18 @@
 /**
- * 种子台账的取值渲染：按 Baserow 字段类型把一行里的值显示成人话。
+ * 种子台账的取值渲染：按 Table 字段类型把一行里的值显示成人话。
  *
  * 表格单元格、行内编辑、详情抽屉三处共用同一套渲染，
  * 免得同一列在表格里是「3」在抽屉里变成「3.0」。
  */
 import { Rate, Space, Tag, Tooltip, Typography } from 'antd';
 import { FileImageOutlined, PaperClipOutlined } from '@ant-design/icons';
-import type { BaserowField, BaserowFile } from '../../../services/api';
+import type { TableField, TableFile } from '../../../services/api';
 import { selectLabel } from './seedMeta';
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp']);
 
-/** 附件值统一成 BaserowFile 列表。 */
-export function toFileList(value: unknown): BaserowFile[] {
+/** 附件值统一成 TableFile 列表。 */
+export function toFileList(value: unknown): TableFile[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter((v) => v && typeof v === 'object')
@@ -36,14 +36,14 @@ export function formatBytes(bytes?: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function fileIsImage(file: BaserowFile): boolean {
+function fileIsImage(file: TableFile): boolean {
   if (file.mime?.startsWith('image/')) return true;
   const ext = (file.visible_name || file.name).split('.').pop()?.toLowerCase() ?? '';
   return IMAGE_EXT.has(ext);
 }
 
 /** 附件单元格里显示缩略图 + 数量（详情抽屉里再展开完整列表）。 */
-export function FileCell({ files }: { files: BaserowFile[] }) {
+export function FileCell({ files }: { files: TableFile[] }) {
   if (!files.length) return <Typography.Text type="secondary">—</Typography.Text>;
   const images = files.filter(fileIsImage);
   return (
@@ -74,7 +74,7 @@ export function FileCell({ files }: { files: BaserowFile[] }) {
 }
 
 /** 详情抽屉里的附件列表：文件名 + 大小，可直接下载。 */
-export function FileList({ files }: { files: BaserowFile[] }) {
+export function FileList({ files }: { files: TableFile[] }) {
   if (!files.length) return <Typography.Text type="secondary">暂无附件</Typography.Text>;
   return (
     <Space orientation="vertical" size={6} style={{ width: '100%' }}>
@@ -95,7 +95,7 @@ export function FileList({ files }: { files: BaserowFile[] }) {
 }
 
 /** 按字段类型渲染单元格内容。 */
-export function renderSeedValue(field: BaserowField, value: unknown) {
+export function renderSeedValue(field: TableField, value: unknown) {
   if (value === null || value === undefined || value === '') {
     return <Typography.Text type="secondary">—</Typography.Text>;
   }

@@ -1,8 +1,8 @@
 /**
  * 种子管理页（/seeds）。
  *
- * 页面自己向 Baserow 代理要「种子台账」模板（GET/POST /api/baserow/templates/seed），
- * 拿到 tableId 后用 baserowApi 直接读写行与字段：
+ * 页面自己向多维表格后端要「种子台账」模板（GET/POST /api/datatable/templates/seed），
+ * 拿到 tableId 后用 datatableApi 直接读写行与字段：
  * - 顶部：总数 / 在库数量 / 低活力数 / 待备份数 + 刷新 + 新建记录
  * - 主区：多维表格（按字段类型渲染、行内编辑、分页排序、搜索）
  * - 填写：抽屉 + 表单，按语义分组
@@ -46,10 +46,10 @@ import {
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  baserowApi,
-  type BaserowField,
-  type BaserowRow,
-  type BaserowSeedTemplate,
+  datatableApi,
+  type TableField,
+  type TableRow,
+  type TableSeedTemplate,
 } from "../services/api";
 import { errText } from "../utils/err";
 import { handoffToAgent } from '../utils/agentHandoff';
@@ -94,7 +94,7 @@ function readColumnPref(): string[] {
  *
  * 只带当前页（最多 30 条）：避免把整库塞进提示词，也和页面上的统计口径一致。
  */
-function buildSeedAnalysisPrompt(rows: BaserowRow[], tagFilter: string[]): string {
+function buildSeedAnalysisPrompt(rows: TableRow[], tagFilter: string[]): string {
   const keys = ['名称', '编号', '物种', '突变类型', '突变基因', '数量', '单位', '存放位置', '标签', '备注'];
   const lines = [
     '请分析下面这批种子台账记录，用中文回答：总体构成、值得关注的材料、可能的风险或待办（如备份、活力、存放）。不要编造未给出的字段。',
@@ -130,11 +130,11 @@ export default function SeedStore() {
   const [keyword, setKeyword] = useState("");
   const [orderBy, setOrderBy] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<BaserowRow | null>(null);
+  const [editing, setEditing] = useState<TableRow | null>(null);
   // 扫码录入：识别结果先落在 prefill，由抽屉消费。
   const [scanOpen, setScanOpen] = useState(false);
   const [prefill, setPrefill] = useState<Record<string, string> | null>(null);
-  const [detail, setDetail] = useState<BaserowRow | null>(null);
+  const [detail, setDetail] = useState<TableRow | null>(null);
   /** 列设置：空数组 = 用默认列；用户勾选后存到 localStorage。 */
   const [visibleNames, setVisibleNames] = useState<string[]>(readColumnPref);
   /** 只看还没备份的记录（台账里最容易漏的就是备份）。 */
@@ -154,15 +154,15 @@ export default function SeedStore() {
   const [importing, setImporting] = useState(false);
 
   // 模板：GET 拿已存在的模板；没有就 POST 建一份（幂等）。
-  const template = useQuery<BaserowSeedTemplate>({
+  const template = useQuery<TableSeedTemplate>({
     queryKey: ["seed", "template"],
     queryFn: async () => {
       try {
-        return await baserowApi.seedTemplate();
+        return await datatableApi.seedTemplate();
       } catch (e) {
         // GET 失败就试建模板；两条路都失败才算"服务未就绪"。
         try {
-          return await baserowApi.ensureSeedTemplate();
+          return await datatableApi.ensureSeedTemplate();
         } catch {
           throw e;
         }
@@ -177,7 +177,7 @@ export default function SeedStore() {
   const rowsQuery = useQuery({
     queryKey: ["seed", "rows", tableId, page, size, keyword, orderBy],
     queryFn: () =>
-      baserowApi.seedRows({
+      datatableApi.seedRows({
         page,
         size,
         search: keyword || undefined,
@@ -195,7 +195,7 @@ export default function SeedStore() {
    * 404 一次、再靠兜底渲染——选项与主字段信息也一起丢了。
    * 模板接口现在由后端用管理员身份读（只读），字段、选项、主字段一次给全。
    */
-  const fields: BaserowField[] = useMemo(
+  const fields: TableField[] = useMemo(
     () =>
       (template.data?.fields ?? []).map((tf) => ({
         id: tf.id,
@@ -211,7 +211,7 @@ export default function SeedStore() {
       })),
     [template.data],
   );
-  const rows: BaserowRow[] = useMemo(
+  const rows: TableRow[] = useMemo(
     () => rowsQuery.data?.results ?? [],
     [rowsQuery.data],
   );
@@ -239,7 +239,7 @@ export default function SeedStore() {
   );
 
   /** 把某行的标签字段拆成数组（逗号可能是中英文、分号）。 */
-  const tagsOf = useCallback((row: BaserowRow): string[] => {
+  const tagsOf = useCallback((row: TableRow): string[] => {
     if (!tagFieldName) return [];
     return String(row[tagFieldName] ?? '')
       .split(/[,，;；]/)
@@ -283,8 +283,8 @@ export default function SeedStore() {
 
   const deleteMutation = useMutation({
     // 删除成功后把**原行**带出来（撤销要靠它重建），和 Workbench 的做法一致。
-    mutationFn: (row: BaserowRow) =>
-      baserowApi.deleteRow(tableId as number, row.id).then(() => row),
+    mutationFn: (row: TableRow) =>
+      datatableApi.deleteRow(tableId as number, row.id).then(() => row),
     onSuccess: async (row) => {
       // 删除后给一个**撤销**入口（6 秒），照 Workbench 的成熟做法。
       // 台账是长期数据，误删一行（尤其是整批导入后手滑删一条）很难靠记忆补回来，
@@ -318,10 +318,10 @@ export default function SeedStore() {
     onError: (e) => message.error(`删除失败：${errText(e)}`),
   });
 
-  // 撤销 = 用同一份字段值重建一行（Baserow 没有"恢复单行"接口）。
+  // 撤销 = 用同一份字段值重建一行（Table 没有"恢复单行"接口）。
   // 只带**用户可见的业务字段**，避免把 id / order 之类的系统字段写回去。
   const undoDeleteMutation = useMutation({
-    mutationFn: async (row: BaserowRow) => {
+    mutationFn: async (row: TableRow) => {
       if (!tableId) throw new Error("未就绪");
       const values: Record<string, unknown> = {};
       for (const f of fields) {
@@ -330,7 +330,7 @@ export default function SeedStore() {
         if (v === null || v === undefined || v === "") continue;
         values[f.name] = v;
       }
-      return baserowApi.seedCreateRow(values);
+      return datatableApi.seedCreateRow(values);
     },
     onSuccess: async () => {
       message.success("已恢复该条记录");
@@ -341,11 +341,11 @@ export default function SeedStore() {
 
   const cellMutation = useMutation({
     mutationFn: (vars: {
-      row: BaserowRow;
-      field: BaserowField;
+      row: TableRow;
+      field: TableField;
       value: SeedCellValue;
     }) =>
-      baserowApi.seedUpdateRow(vars.row.id, {
+      datatableApi.seedUpdateRow(vars.row.id, {
         [vars.field.name]: vars.value,
       }),
     onSuccess: async () => {
@@ -361,7 +361,7 @@ export default function SeedStore() {
     setFormOpen(true);
   };
 
-  const openEdit = (row: BaserowRow) => {
+  const openEdit = (row: TableRow) => {
     setEditing(row);
     setPrefill(null);
     setFormOpen(true);
@@ -373,7 +373,7 @@ export default function SeedStore() {
     if (!tableId) return;
     setImporting(true);
     try {
-      const r = await baserowApi.importExcel(tableId, file);
+      const r = await datatableApi.importExcel(tableId, file);
       const added = r.fields_added.length
         ? `，新建字段 ${r.fields_added.join("、")}`
         : "";
@@ -389,7 +389,7 @@ export default function SeedStore() {
   const handleExportExcel = async () => {
     if (!tableId) return;
     try {
-      const blob = await baserowApi.exportExcel(tableId);
+      const blob = await datatableApi.exportExcel(tableId);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

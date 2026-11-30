@@ -1,13 +1,13 @@
 import { Button, Flex, Input, Select, Segmented, Switch, Tag, Typography } from "antd";
 import { DeleteOutlined, PlusOutlined, SortAscendingOutlined, UndoOutlined } from "@ant-design/icons";
 import { FILTER_TYPE_OPTIONS } from "./fieldComponents";
-import type { BaserowPageState } from "./useBaserowPage";
+import type { TablePageState } from "./useTablePage";
 
 /**
  * 筛选与排序面板：贴在视图栏上的 Popover 内容。
- * 从 BaserowPageState 取依赖，闭包语义与拆分前一致。
+ * 从 TablePageState 取依赖，闭包语义与拆分前一致。
  */
-export function renderFilterPanelFn(st: BaserowPageState) {
+export function renderFilterPanelFn(st: TablePageState) {
   const {
     newFilterValue,
     setNewFilterType,

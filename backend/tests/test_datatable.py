@@ -783,5 +783,6 @@ def test_link_rows_returns_candidates(dt):
     user = _user()
     service.create_row(other, {"名称": "候选一"}, user)
     service.create_row(other, {"名称": "候选二"}, user)
-    candidates = extras.link_rows(table_id, other, "候选一", user)
+    candidates, primary = extras.link_rows(table_id, other, "候选一", user)
     assert [c["label"] for c in candidates] == ["候选一"]
+    assert primary == "名称"

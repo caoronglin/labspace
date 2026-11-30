@@ -154,8 +154,16 @@ def list_people(table_id: int, user: dict[str, Any]) -> dict[str, Any]:
 # ------------------------------------------------------------------ 关联行
 
 
-def link_rows(table_id: int, linked_table_id: int, search: str, user: dict[str, Any]) -> list[dict[str, Any]]:
-    """关联行的候选项：被关联表的主字段文本 + 行 id。"""
+def link_rows(
+    table_id: int,
+    linked_table_id: int,
+    search: str,
+    user: dict[str, Any],
+) -> tuple[list[dict[str, Any]], str]:
+    """关联行的候选项：被关联表的主字段文本 + 行 id。
+
+    第二个返回值是被关联表的主字段名，前端用它做显示标签。
+    """
     workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user["user_id"], "viewer")
     linked_workspace = workspace_of(linked_table_id)
@@ -163,7 +171,7 @@ def link_rows(table_id: int, linked_table_id: int, search: str, user: dict[str, 
 
     linked_fields = store.list_fields(linked_table_id)
     if not linked_fields:
-        return []
+        return [], ""
     primary = linked_fields[0]
     payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(linked_fields)]
     needle = (search or "").strip().lower()
@@ -177,7 +185,7 @@ def link_rows(table_id: int, linked_table_id: int, search: str, user: dict[str, 
         out.append({"id": int(row["id"]), "label": label})
         if len(out) >= 50:
             break
-    return out
+    return out, str(primary["name"])
 
 
 # ------------------------------------------------------------------ 视图字段选项
@@ -349,7 +357,7 @@ def import_excel(table_id: int, content: bytes, user: dict[str, Any]) -> dict[st
         imported += 1
     workbook.close()
     _audit(user, "datatable.row.import_excel", f"table:{table_id}", {"count": imported})
-    return {"imported": imported}
+    return {"imported": imported, "fields_added": [], "skipped": 0}
 
 
 # ------------------------------------------------------------------ 附件

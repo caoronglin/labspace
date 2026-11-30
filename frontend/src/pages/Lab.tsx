@@ -6,7 +6,7 @@ import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import { useAuth } from '../app/AuthContext';
 import { api } from '../services/api';
-import BaserowPage from './BaserowPage';
+import TablePage from './TablePage';
 
 /**
  * 多维表格空间。
@@ -76,9 +76,9 @@ export default function Lab() {
             description="库存台账不再单独作为页签，请在多维表格里打开工作区「实验室物资」。"
           />
         ) : null}
-        {/* 不用 iframe 嵌 Baserow：这里是我们自己调 Baserow API 渲染的原生页面
+        {/* 不用 iframe 嵌 Table：这里是我们自己调 Table API 渲染的原生页面
             （字段类型、视图、附件、成员等都在门户内完成，不需要二次登录）。 */}
-        <BaserowPage embedded />
+        <TablePage embedded />
       </Space>
     </PageShell>
   );

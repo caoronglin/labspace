@@ -14,7 +14,7 @@ import {
 import type { UploadProps } from 'antd';
 import { CameraOutlined, InboxOutlined, ScanOutlined } from '@ant-design/icons';
 
-import { baserowApi, type SeedOcrResult } from '../../../services/api';
+import { datatableApi, type SeedOcrResult } from '../../../services/api';
 
 /**
  * 扫码录入：手机拍标签 → 本地 OCR → 预填字段 → 人工确认后入库。
@@ -80,7 +80,7 @@ export default function SeedScanModal({ open, fieldNames, onClose, onPrefill }: 
     setBusy(true);
     setResult(null);
     try {
-      const r = await baserowApi.seedOcr(file);
+      const r = await datatableApi.seedOcr(file);
       setResult(r);
       if (!r.ok) {
         // 认不出来不是故障：拍照环境本来就常常认不出，给个可执行的提示就行。

@@ -98,11 +98,11 @@ ops/labstack.sh pull <image>
 3. **gosu 卡死**：Postgres/Redis 官方镜像在 Podman 下 `gosu` 100% CPU 不返回；
    编排里用 `user: "999:999"` 规避（entrypoint 检测到已是目标用户即跳过切换）。
 
-已完成切换：生产容器由 Podman 运行，门户/SSH/生信/Agent/搜索/PDF/邮件/Baserow 均正常。
+已完成切换：生产容器由 Podman 运行，门户/SSH/生信/Agent/搜索/PDF/邮件/多维表格 均正常。
 
 全栈验收（Podman 17 个容器）：
 门户首页/登录页/门户API/SSH网关/生信/AgentScope/搜索/文件工坊/PDF/邮件 均 200，
-Baserow 302（跳登录，正常），biotools 经门户代理 401（未登录，正常）。
+多维表格 200，biotools 经门户代理 401（未登录，正常）。
 
 迁移踩坑与规避（都已在编排中固化）：
 1. **nftables**：`table inet filter` 的 forward 是 `policy drop`，只放行 `br-*`/`veth*`；
@@ -142,6 +142,28 @@ biotools / latex（`podman-compose` 转义 bug 会让它恒为 unhealthy），
 
 结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
 （`ops/rollback-to-docker.sh` 已验证可用）。
+
+## 多维表格
+
+**自研引擎，不依赖任何外部表格服务。** 数据在平台自己的 PostgreSQL
+（`labspace` 库的 `dt_*` 表），走门户同源 `/api/datatable/*`。
+
+- 代码：`backend/app/datatable/`（fields / filters / store / service / extras / router）
+- 迁移：`backend/migrations/0003_datatable.sql`、`0004_datatable_trash.sql`
+- 前端：`frontend/src/services/api-datatable.ts`、`frontend/src/pages/datatable/`、
+  `frontend/src/pages/TablePage.tsx`
+- 文档：`docs/DATATABLE.md`
+
+硬约束：
+
+1. **取值规范化只能走 `fields.coerce`**。库里不允许出现 "是" / 1 / "true"
+   这类同义不同形的值，否则筛选与排序口径立刻失真。
+2. **行数据按字段 ID 存，按字段名对外**。改字段名不丢历史数据。
+3. **密码字段只存 PBKDF2 摘要**，明文不落库。
+4. **权限按工作区成员角色**（admin / editor / viewer）；非成员一律 404，
+   不区分「无权限」与「不存在」。
+5. **写操作必须进审计**（`service._audit` → `labspace.account_audit`）。
+6. **筛选/排序是纯函数**（`filters.py`），不碰数据库，可脱离数据库单测。
 
 ## 7. 已知限制
 

@@ -7,7 +7,7 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 
-import type { BaserowField, BaserowRow } from "../../../services/api";
+import type { TableField, TableRow } from "../../../services/api";
 import { selectLabel } from "./seedMeta";
 
 /**
@@ -20,7 +20,7 @@ import { selectLabel } from "./seedMeta";
  * - 「这个编号对应的是谁、放在哪？」→ **卡片**把一行摊开成一张卡
  *
  * 三种视图都复用同一份行数据（不额外请求），切换不花时间。
- * 颜色来自 Baserow 的 select_options —— 突变类型的每个选项本来就带颜色，
+ * 颜色来自 Table 的 select_options —— 突变类型的每个选项本来就带颜色，
  * 视图直接沿用，不在前端另定一套色板（避免两处颜色对不上）。
  */
 
@@ -38,8 +38,8 @@ export const SEED_VIEWS: {
 ];
 
 function fieldValue(
-  fields: BaserowField[],
-  row: BaserowRow,
+  fields: TableField[],
+  row: TableRow,
   names: string[],
 ): string {
   for (const n of names) {
@@ -57,16 +57,16 @@ function fieldValue(
 }
 
 function fieldOf(
-  fields: BaserowField[],
+  fields: TableField[],
   names: string[],
-): BaserowField | undefined {
+): TableField | undefined {
   return fields.find((f) => names.includes(f.name));
 }
 
 /** 取某字段的显示色（single_select 的选项色）。 */
 function colorOf(
-  fields: BaserowField[],
-  row: BaserowRow,
+  fields: TableField[],
+  row: TableRow,
   names: string[],
 ): string | undefined {
   const f = fieldOf(fields, names);
@@ -77,9 +77,9 @@ function colorOf(
 
 export interface SeedViewsProps {
   view: SeedViewKey;
-  fields: BaserowField[];
-  rows: BaserowRow[];
-  onOpenRow: (row: BaserowRow) => void;
+  fields: TableField[];
+  rows: TableRow[];
+  onOpenRow: (row: TableRow) => void;
 }
 
 /** 卡片视图：一行一张卡，把关键信息摊开。 */
@@ -239,7 +239,7 @@ function MutationView({
   onOpenRow,
 }: Omit<SeedViewsProps, "view">) {
   if (!rows.length) return <Empty description="没有匹配的记录" />;
-  const buckets = new Map<string, { rows: BaserowRow[]; color?: string }>();
+  const buckets = new Map<string, { rows: TableRow[]; color?: string }>();
   for (const row of rows) {
     const key = fieldValue(fields, row, ["突变类型"]) || "未标注";
     const bucket = buckets.get(key) ?? {

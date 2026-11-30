@@ -51,6 +51,8 @@ class FieldOptions(BaseModel):
 
 
 class RowValues(BaseModel):
+    """行取值。前端直接发「字段名 → 值」的字典，这里保留 values 包装以兼容旧调用。"""
+
     values: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -93,11 +95,14 @@ class CommentCreate(BaseModel):
 
 class MemberInvite(BaseModel):
     email: str = Field(min_length=3, max_length=200)
+    #: 角色。前端历史上用 permissions 这个名字，两边都收。
     role: str = Field(default="viewer", max_length=16)
+    permissions: str | None = Field(default=None, max_length=16)
 
 
 class MemberUpdate(BaseModel):
-    role: str = Field(min_length=1, max_length=16)
+    role: str | None = Field(default=None, max_length=16)
+    permissions: str | None = Field(default=None, max_length=16)
 
 
 class TrashRestore(BaseModel):
@@ -109,6 +114,16 @@ class FieldOptionsUpdate(BaseModel):
 
 
 # ------------------------------------------------------------------ 错误翻译
+
+
+def _row_values(payload: dict[str, Any]) -> dict[str, Any]:
+    """行取值：既接受直接给的字段字典，也接受 {values: {...}} 包装。"""
+    if not isinstance(payload, dict):
+        return {}
+    inner = payload.get("values")
+    if isinstance(inner, dict):
+        return inner
+    return {k: v for k, v in payload.items() if k != "id"}
 
 
 def _guard(fn, *args, **kwargs):
@@ -270,20 +285,20 @@ def api_list_rows(
 @router.post("/tables/{table_id}/rows", dependencies=[Depends(require_csrf)])
 def api_create_row(
     table_id: int,
-    payload: RowValues,
+    payload: dict[str, Any],
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(service.create_row, table_id, payload.values, user)
+    return _guard(service.create_row, table_id, _row_values(payload), user)
 
 
 @router.patch("/tables/{table_id}/rows/{row_id}", dependencies=[Depends(require_csrf)])
 def api_update_row(
     table_id: int,
     row_id: int,
-    payload: RowValues,
+    payload: dict[str, Any],
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(service.update_row, table_id, row_id, payload.values, user)
+    return _guard(service.update_row, table_id, row_id, _row_values(payload), user)
 
 
 @router.delete("/tables/{table_id}/rows/{row_id}", dependencies=[Depends(require_csrf)])
@@ -383,6 +398,28 @@ def api_delete_view_filter(
     return _guard(service.delete_view_filter, view_id, filter_id, user)
 
 
+@router.patch("/tables/{table_id}/views/{view_id}/filters/{filter_id}", dependencies=[Depends(require_csrf)])
+def api_update_view_filter(
+    table_id: int,
+    view_id: int,
+    filter_id: int,
+    payload: dict[str, Any],
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(service.update_view_filter, view_id, filter_id, payload, user)
+
+
+@router.patch("/tables/{table_id}/views/{view_id}/sortings/{sorting_id}", dependencies=[Depends(require_csrf)])
+def api_update_view_sorting(
+    table_id: int,
+    view_id: int,
+    sorting_id: int,
+    payload: dict[str, Any],
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    return _guard(service.update_view_sorting, view_id, sorting_id, payload, user)
+
+
 @router.post("/tables/{table_id}/views/{view_id}/sortings", dependencies=[Depends(require_csrf)])
 def api_add_view_sorting(
     table_id: int,
@@ -442,7 +479,8 @@ def api_invite_member(
     payload: MemberInvite,
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.invite_member, workspace_id, payload.email, payload.role, user)
+    role = payload.role if payload.permissions is None else payload.permissions
+    return _guard(extras.invite_member, workspace_id, payload.email, role, user)
 
 
 @router.patch("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf)])
@@ -452,7 +490,8 @@ def api_update_member(
     payload: MemberUpdate,
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.update_member, workspace_id, member_id, payload.role, user)
+    role = payload.role if payload.permissions is None else payload.permissions
+    return _guard(extras.update_member, workspace_id, member_id, role or "viewer", user)
 
 
 @router.delete("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf)])
@@ -483,7 +522,8 @@ def api_link_rows(
     user: dict[str, Any] = Depends(require_user),
     search: str = Query(default="", max_length=200),
 ) -> dict[str, Any]:
-    return {"rows": _guard(extras.link_rows, table_id, linked_table_id, search, user)}
+    rows, primary = _guard(extras.link_rows, table_id, linked_table_id, search, user)
+    return {"primary_field": primary, "rows": rows}
 
 
 # ------------------------------------------------------------------ 视图字段选项
@@ -495,7 +535,7 @@ def api_view_field_options(
     view_id: int,
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.view_field_options, table_id, view_id, user)
+    return {"field_options": _guard(extras.view_field_options, table_id, view_id, user)}
 
 
 @router.patch("/tables/{table_id}/views/{view_id}/field-options", dependencies=[Depends(require_csrf)])
@@ -505,20 +545,30 @@ def api_update_view_field_options(
     payload: FieldOptionsUpdate,
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.update_view_field_options, table_id, view_id, payload.options, user)
+    options = payload.options.get("field_options")
+    if not isinstance(options, dict):
+        options = payload.options
+    return {"field_options": _guard(extras.update_view_field_options, table_id, view_id, options, user)}
 
 
 # ------------------------------------------------------------------ 导入导出
 
 
 @router.post("/tables/{table_id}/import", dependencies=[Depends(require_csrf)])
-def api_import_csv(
+async def api_import_table(
     table_id: int,
-    payload: dict[str, Any],
+    file: UploadFile = File(...),
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    content = str(payload.get("content") or "")
-    return _guard(extras.import_csv, table_id, content, user)
+    """从 CSV 文件导入行。"""
+    raw = await file.read()
+    content = raw.decode("utf-8-sig", errors="replace")
+    result = _guard(extras.import_csv, table_id, content, user)
+    return {
+        "created": int(result.get("imported", 0)),
+        "fields_added": [],
+        "skipped": 0,
+    }
 
 
 @router.get("/tables/{table_id}/export/excel")
@@ -541,7 +591,8 @@ async def api_import_excel(
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     content = await file.read()
-    return _guard(extras.import_excel, table_id, content, user)
+    result = _guard(extras.import_excel, table_id, content, user)
+    return {"created": int(result.get("imported", 0)), "fields_added": [], "skipped": 0}
 
 
 @router.post("/tables/{table_id}/files", dependencies=[Depends(require_csrf)])
@@ -569,7 +620,8 @@ def api_list_trash(
     user: dict[str, Any] = Depends(require_user),
     workspace_id: int = Query(ge=1),
 ) -> dict[str, Any]:
-    return {"items": _guard(extras.list_trash, workspace_id, user)}
+    items = _guard(extras.list_trash, workspace_id, user)
+    return {"count": len(items), "items": items}
 
 
 @router.post("/trash/restore", dependencies=[Depends(require_csrf)])
@@ -583,8 +635,34 @@ def api_restore_trash(
 # ------------------------------------------------------------------ 种子台账
 
 
+@router.post("/seed/ocr", dependencies=[Depends(require_csrf)])
+async def api_seed_ocr(
+    image: UploadFile = File(...),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """识别种子标签照片，返回**预填字段**。
+
+    只做预填：前端把 ``fields`` 填进新建表单，由人确认后再提交。
+    识别不出内容时返回 ``ok=false`` 与空字段，不抛错——拍照环境
+    （反光、曲面、手写）本来就常常认不出来，那不是故障。
+    """
+    if image.content_type and not image.content_type.startswith("image/"):
+        raise HTTPException(status_code=415, detail="只接受图片文件")
+    data = await image.read()
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="图片过大（上限 12MB），请压缩后重试")
+    from .. import seed_ocr
+
+    return await seed_ocr.recognize(data)
+
+
 @router.get("/templates/seed")
 def api_seed_template(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    return _guard(extras.ensure_seed_template, user)
+
+
+@router.post("/templates/seed", dependencies=[Depends(require_csrf)])
+def api_ensure_seed_template(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     return _guard(extras.ensure_seed_template, user)
 
 
@@ -599,19 +677,19 @@ def api_seed_rows(
 
 @router.post("/seed/rows", dependencies=[Depends(require_csrf)])
 def api_seed_create_row(
-    payload: RowValues,
+    payload: dict[str, Any],
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.seed_create_row, payload.values, user)
+    return _guard(extras.seed_create_row, _row_values(payload), user)
 
 
 @router.patch("/seed/rows/{row_id}", dependencies=[Depends(require_csrf)])
 def api_seed_update_row(
     row_id: int,
-    payload: RowValues,
+    payload: dict[str, Any],
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
-    return _guard(extras.seed_update_row, row_id, payload.values, user)
+    return _guard(extras.seed_update_row, row_id, _row_values(payload), user)
 
 
 # ------------------------------------------------------------------ 重命名

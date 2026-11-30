@@ -2,15 +2,15 @@ import { Button, Card, Drawer, Empty, Flex, Form, Input, Modal, Select, Space, S
 import { DeleteOutlined, EditOutlined, PlusOutlined, ShareAltOutlined, UndoOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import PageShell from "../components/PageShell";
-import { READ_ONLY_HINTS, FIELD_TYPES, FIELD_TYPE_LABELS, ROLE_OPTIONS, VIEW_TYPE_OPTIONS, renderValue, FieldControl, CommentTimeline } from "./baserow/fieldComponents";
-import { useBaserowPage } from "./baserow/useBaserowPage";
-import { renderViewRenderers } from "./baserow/viewRenderers";
-import { renderContentViews } from "./baserow/contentViews";
+import { READ_ONLY_HINTS, FIELD_TYPES, FIELD_TYPE_LABELS, ROLE_OPTIONS, VIEW_TYPE_OPTIONS, renderValue, FieldControl, CommentTimeline } from "./datatable/fieldComponents";
+import { useTablePage } from "./datatable/useTablePage";
+import { renderViewRenderers } from "./datatable/viewRenderers";
+import { renderContentViews } from "./datatable/contentViews";
 
-export default function BaserowPage({
+export default function TablePage({
   embedded = false,
 }: { embedded?: boolean } = {}) {
-  const st = useBaserowPage();
+  const st = useTablePage();
   const vr = renderViewRenderers(st);
   const cv = renderContentViews(st, vr);
   const {
@@ -446,7 +446,7 @@ export default function BaserowPage({
           {readOnlyFields.length ? (
             <div style={{ marginTop: 12 }}>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                只读字段（由 Baserow 自动计算或从其他表同步）
+                只读字段（由 Table 自动计算或从其他表同步）
               </Typography.Text>
               <div
                 style={{

@@ -25,7 +25,7 @@ import {
 } from 'antd';
 import { PaperClipOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { baserowApi, type BaserowField, type BaserowFile, type BaserowRow } from '../../../services/api';
+import { datatableApi, type TableField, type TableFile, type TableRow } from '../../../services/api';
 import { errText } from '../../../utils/err';
 import {
   defaultDateFieldNames,
@@ -37,15 +37,15 @@ import {
 } from './seedMeta';
 import { toFileList } from './SeedValue';
 
-/** 表单值的形状：Baserow 字段能接受的几种。 */
-type FormValue = string | number | boolean | Dayjs | BaserowFile[] | null | undefined;
+/** 表单值的形状：Table 字段能接受的几种。 */
+type FormValue = string | number | boolean | Dayjs | TableFile[] | null | undefined;
 
 export interface SeedFormDrawerProps {
   open: boolean;
   tableId: number | null;
-  fields: BaserowField[];
+  fields: TableField[];
   /** 编辑时传入原记录；新建时为 null。 */
-  row: BaserowRow | null;
+  row: TableRow | null;
   /**
    * 新建时的预填值（扫码录入的识别结果）。
    * 只覆盖同名且类型对得上的字段；其余字段保持模板默认值。
@@ -55,26 +55,26 @@ export interface SeedFormDrawerProps {
   onSaved: () => void;
 }
 
-/** 附件字段的表单控件：上传走 Baserow 的 user-files，提交时只写 {url, name}。 */
+/** 附件字段的表单控件：上传走 Table 的 user-files，提交时只写 {url, name}。 */
 function FileFieldInput({
   value,
   onChange,
   tableId,
 }: {
-  value?: BaserowFile[];
-  onChange?: (next: BaserowFile[]) => void;
+  value?: TableFile[];
+  onChange?: (next: TableFile[]) => void;
   tableId: number;
 }) {
   const { message } = App.useApp();
   const [uploading, setUploading] = useState(false);
   const files = Array.isArray(value) ? value : [];
-  const filesRef = useRef<BaserowFile[]>(files);
+  const filesRef = useRef<TableFile[]>(files);
   filesRef.current = files;
 
   const upload = async (file: File) => {
     setUploading(true);
     try {
-      const uploaded = await baserowApi.uploadFile(tableId, file);
+      const uploaded = await datatableApi.uploadFile(tableId, file);
       onChange?.([...filesRef.current, uploaded]);
       message.success(`已上传 ${file.name}`);
     } catch (e) {
@@ -153,7 +153,7 @@ export default function SeedFormDrawer({
       for (const name of defaultDateFieldNames(fields)) defaults[name] = dayjs();
       // 扫码预填：只填**确实存在**且类型对得上的字段。
       // OCR 可能把「数量」认成 "250 粒"，数量字段是 number 类型，
-      // 直接塞字符串会让 Baserow 拒绝整行写入，所以这里做一次类型收敛。
+      // 直接塞字符串会让 Table 拒绝整行写入，所以这里做一次类型收敛。
       if (prefill) {
         for (const f of fields) {
           const raw = prefill[f.name];
@@ -207,7 +207,7 @@ export default function SeedFormDrawer({
         continue;
       }
       if (f.type === 'file') {
-        const files = Array.isArray(value) ? (value as BaserowFile[]) : [];
+        const files = Array.isArray(value) ? (value as TableFile[]) : [];
         payload[f.name] = files.map((f2) => ({ url: f2.url, name: f2.name }));
         continue;
       }
@@ -216,10 +216,10 @@ export default function SeedFormDrawer({
     setSaving(true);
     try {
       if (row) {
-        await baserowApi.seedUpdateRow(row.id, payload);
+        await datatableApi.seedUpdateRow(row.id, payload);
         message.success('已保存');
       } else {
-        await baserowApi.seedCreateRow(payload);
+        await datatableApi.seedCreateRow(payload);
         message.success('已新建记录');
       }
       onSaved();

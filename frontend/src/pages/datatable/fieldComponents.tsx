@@ -3,10 +3,10 @@ import { App, Button, Card, DatePicker, Flex, Input, InputNumber, Rate, Select, 
 import { AppstoreOutlined, BarsOutlined, CalendarOutlined, CommentOutlined, DeleteOutlined, FormOutlined, PaperClipOutlined, ProfileOutlined, TableOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { baserowApi, type BaserowField, type BaserowFile, type BaserowLinkRow, type BaserowPerson, type BaserowRowComment } from "../../services/api";
+import { datatableApi, type TableField, type TableFile, type TableLinkRow, type TablePerson, type TableRowComment } from "../../services/api";
 import { errText } from "../../utils/err";
 
-/** 可编辑字段类型：其余类型（公式/查找/汇总/自动编号等）由 Baserow 计算，只读置灰。 */
+/** 可编辑字段类型：其余类型（公式/查找/汇总/自动编号等）由 Table 计算，只读置灰。 */
 export const EDITABLE = new Set([
   "text",
   "long_text",
@@ -27,16 +27,16 @@ export const EDITABLE = new Set([
 ]);
 /** 只读字段类型 → 置灰提示文案。 */
 export const READ_ONLY_HINTS: Record<string, string> = {
-  formula: "公式字段由 Baserow 自动计算，不可编辑",
+  formula: "公式字段由 Table 自动计算，不可编辑",
   lookup: "查找字段的值来自关联表，不可编辑",
-  rollup: "汇总字段由 Baserow 自动统计，不可编辑",
-  autonumber: "自动编号由 Baserow 生成，不可编辑",
-  uuid: "UUID 由 Baserow 生成，不可编辑",
-  created_on: "创建时间由 Baserow 记录，不可编辑",
-  last_modified_on: "最后修改时间由 Baserow 记录，不可编辑",
-  created_by: "创建人由 Baserow 记录，不可编辑",
-  last_modified_by: "最后修改人由 Baserow 记录，不可编辑",
-  count: "计数字段由 Baserow 自动统计，不可编辑",
+  rollup: "汇总字段由 Table 自动统计，不可编辑",
+  autonumber: "自动编号由 Table 生成，不可编辑",
+  uuid: "UUID 由 Table 生成，不可编辑",
+  created_on: "创建时间由 Table 记录，不可编辑",
+  last_modified_on: "最后修改时间由 Table 记录，不可编辑",
+  created_by: "创建人由 Table 记录，不可编辑",
+  last_modified_by: "最后修改人由 Table 记录，不可编辑",
+  count: "计数字段由 Table 自动统计，不可编辑",
   button: "按钮字段不支持直接编辑",
   multiple_collaborators: "多协作者字段暂不支持编辑",
 };
@@ -86,7 +86,7 @@ export const ROLE_OPTIONS = [
   { value: "MEMBER", label: "成员" },
   { value: "VIEWER", label: "只读" },
 ];
-/** 视图类型 → 展示图标与中文名（Baserow 支持 grid/gallery/kanban/calendar/form）。 */
+/** 视图类型 → 展示图标与中文名（Table 支持 grid/gallery/kanban/calendar/form）。 */
 export const VIEW_TYPE_META: Record<string, { label: string; icon: React.ReactNode }> =
   {
     grid: { label: "表格", icon: <TableOutlined /> },
@@ -102,7 +102,7 @@ export const VIEW_TYPE_OPTIONS = Object.entries(VIEW_TYPE_META).map(
     label: meta.label,
   }),
 );
-/** 视图筛选条件类型（Baserow 的 view filter type）。 */
+/** 视图筛选条件类型（Table 的 view filter type）。 */
 export const FILTER_TYPE_OPTIONS = [
   { value: "equal", label: "等于" },
   { value: "not_equal", label: "不等于" },
@@ -117,7 +117,7 @@ export const FILTER_TYPE_OPTIONS = [
   { value: "date_is_before", label: "日期早于" },
   { value: "date_is_after", label: "日期晚于" },
 ];
-/** 附件上传的扩展名白名单（与后端 /api/baserow/tables/{id}/files 保持一致）。 */
+/** 附件上传的扩展名白名单（与后端 /api/datatable/tables/{id}/files 保持一致）。 */
 const FILE_ACCEPT = [
   "pdf",
   "png",
@@ -156,7 +156,7 @@ export function optionId(value: unknown): number | string | undefined {
 }
 
 function selectLabel(
-  field: BaserowField,
+  field: TableField,
   value: unknown,
 ): { label: string; color?: string } {
   const id = optionId(value);
@@ -164,18 +164,22 @@ function selectLabel(
   return { label: hit?.value ?? String(id ?? ""), color: hit?.color };
 }
 
-function personRowId(value: unknown): number | undefined {
+/**
+ * 人员字段的取值就是**门户账号 user_id**（自研引擎不再用镜像表的行号）。
+ * 兼容两种形态：裸 id 字符串，或 `{id: ...}` 对象。
+ */
+function personRowId(value: unknown): string | undefined {
   const raw =
     value && typeof value === "object"
       ? (value as Record<string, unknown>).id
       : value;
-  const id = Number(raw);
-  return Number.isFinite(id) ? id : undefined;
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  return String(raw);
 }
 
 function personLabel(
   value: unknown,
-  peopleByRow?: Map<number, BaserowPerson>,
+  peopleByRow?: Map<string, TablePerson>,
 ): string {
   const id = personRowId(value);
   if (id === undefined) return "";
@@ -185,15 +189,18 @@ function personLabel(
     const raw = (value as Record<string, unknown>).value;
     if (raw !== undefined && raw !== null && raw !== "") return String(raw);
   }
-  return peopleByRow ? `#${id}` : String(id);
+  return peopleByRow ? id : String(id);
 }
 
 function linkRowIds(value: unknown): number[] {
-  const list = Array.isArray(value)
-    ? value
-    : value === null || value === undefined
-      ? []
-      : [value];
+  let list: unknown[];
+  if (Array.isArray(value)) {
+    list = value;
+  } else if (value === null || value === undefined) {
+    list = [];
+  } else {
+    list = [value];
+  }
   return list
     .map((v) =>
       v && typeof v === "object" ? (v as Record<string, unknown>).id : v,
@@ -203,9 +210,9 @@ function linkRowIds(value: unknown): number[] {
 }
 
 export function plainText(
-  field: BaserowField | undefined,
+  field: TableField | undefined,
   value: unknown,
-  peopleByRow?: Map<number, BaserowPerson>,
+  peopleByRow?: Map<string, TablePerson>,
 ): string {
   if (value === null || value === undefined || value === "") return "";
   if (field?.type === "people") {
@@ -253,9 +260,9 @@ export function dateKey(value: unknown): string {
 }
 
 export function renderValue(
-  field: BaserowField,
+  field: TableField,
   value: unknown,
-  peopleByRow?: Map<number, BaserowPerson>,
+  peopleByRow?: Map<string, TablePerson>,
 ) {
   if (value === null || value === undefined || value === "")
     return <Typography.Text type="secondary">—</Typography.Text>;
@@ -334,12 +341,12 @@ export type FormValue =
   | number
   | boolean
   | Array<string | number>
-  | BaserowFile[]
+  | TableFile[]
   | null
   | undefined;
 
-/** 附件字段的值统一成 BaserowFile 列表（Baserow 返回的是对象数组）。 */
-function toFileList(value: unknown): BaserowFile[] {
+/** 附件字段的值统一成 TableFile 列表（Table 返回的是对象数组）。 */
+function toFileList(value: unknown): TableFile[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter((v) => v && typeof v === "object")
@@ -376,7 +383,7 @@ function formatDuration(value: unknown): string {
   return String(value);
 }
 
-export function toFormValue(field: BaserowField, value: unknown): FormValue {
+export function toFormValue(field: TableField, value: unknown): FormValue {
   if (value === null || value === undefined)
     return field.type === "boolean" ? false : undefined;
   if (field.type === "single_select") return optionId(value);
@@ -387,10 +394,10 @@ export function toFormValue(field: BaserowField, value: unknown): FormValue {
   }
   if (field.type === "people") {
     const list = Array.isArray(value) ? value : [value];
-    return list.map(personRowId).filter((v): v is number => v !== undefined);
+    return list.map(personRowId).filter((v): v is string => v !== undefined);
   }
   if (field.type === "link_row") {
-    // Baserow 的关联行返回 [{id, value, order}]，保存时只写行 id 列表
+    // Table 的关联行返回 [{id, value, order}]，保存时只写行 id 列表
     const list = Array.isArray(value) ? value : [value];
     return list
       .map((v) =>
@@ -402,7 +409,7 @@ export function toFormValue(field: BaserowField, value: unknown): FormValue {
   if (field.type === "file") return toFileList(value);
   if (field.type === "duration") return formatDuration(value);
   if (field.type === "password") {
-    // Baserow 不回传密码明文（已设置时返回 true），所以编辑时留空表示不修改
+    // Table 不回传密码明文（已设置时返回 true），所以编辑时留空表示不修改
     return typeof value === "string" ? value : "";
   }
   // 其余类型（文本/数字/日期/评分/时长等）按原值交给 Form；对象/数组不在白名单内，落到 undefined
@@ -424,7 +431,7 @@ export function downloadCsv(filename: string, content: string) {
 }
 
 /** 附件链接列表：文件名 + 大小，点击可直接下载。 */
-function FileLinks({ files }: { files: BaserowFile[] }) {
+function FileLinks({ files }: { files: TableFile[] }) {
   if (!files.length)
     return <Typography.Text type="secondary">—</Typography.Text>;
   return (
@@ -448,29 +455,29 @@ function FileLinks({ files }: { files: BaserowFile[] }) {
 /**
  * 文件字段的表单控件：自建上传 + 已有附件列表（可下载、可单个移除）。
  *
- * 上传走门户自己的接口（Baserow 的 user-files），成功后拿到带 url/name 的对象，
- * 提交时只写回 {url, name} —— Baserow 校验文件字段时认的是这个 name。
+ * 上传走门户自己的接口（Table 的 user-files），成功后拿到带 url/name 的对象，
+ * 提交时只写回 {url, name} —— Table 校验文件字段时认的是这个 name。
  */
 function FileFieldInput({
   value,
   onChange,
   tableId,
 }: {
-  value?: BaserowFile[];
-  onChange?: (next: BaserowFile[]) => void;
+  value?: TableFile[];
+  onChange?: (next: TableFile[]) => void;
   tableId: number;
 }) {
   const { message } = App.useApp();
   const [uploading, setUploading] = useState(false);
   const files = Array.isArray(value) ? value : [];
   // 连续上传时用 ref 取最新列表，避免两次请求同时返回时后一个覆盖前一个
-  const filesRef = useRef<BaserowFile[]>(files);
+  const filesRef = useRef<TableFile[]>(files);
   filesRef.current = files;
 
   const upload = async (file: File) => {
     setUploading(true);
     try {
-      const uploaded = await baserowApi.uploadFile(tableId, file);
+      const uploaded = await datatableApi.uploadFile(tableId, file);
       onChange?.([...filesRef.current, uploaded]);
       message.success(`已上传 ${file.name}`);
     } catch (e) {
@@ -530,7 +537,7 @@ function FileFieldInput({
 }
 
 /**
- * 关联行选择器：搜索被关联表的行，保存值为 [rowId, ...]（Baserow 的 link_row 格式）。
+ * 关联行选择器：搜索被关联表的行，保存值为 [rowId, ...]（Table 的 link_row 格式）。
  */
 function LinkRowField({
   tableId,
@@ -545,8 +552,8 @@ function LinkRowField({
 }) {
   const [keyword, setKeyword] = useState("");
   const query = useQuery({
-    queryKey: ["baserow", "link-rows", linkedTableId, keyword],
-    queryFn: () => baserowApi.linkRows(tableId, linkedTableId, keyword),
+    queryKey: ["datatable", "link-rows", linkedTableId, keyword],
+    queryFn: () => datatableApi.linkRows(tableId, linkedTableId, keyword),
     enabled: Boolean(linkedTableId),
     staleTime: 30_000,
   });
@@ -583,19 +590,19 @@ export function LinkRowCell({
   value,
 }: {
   tableId: number;
-  field: BaserowField;
+  field: TableField;
   value: unknown;
 }) {
   const ids = linkRowIds(value);
   const linkedTableId = field.link_row_table_id ?? 0;
   const query = useQuery({
-    queryKey: ["baserow", "link-rows", linkedTableId, ""],
-    queryFn: () => baserowApi.linkRows(tableId, linkedTableId, ""),
+    queryKey: ["datatable", "link-rows", linkedTableId, ""],
+    queryFn: () => datatableApi.linkRows(tableId, linkedTableId, ""),
     enabled: Boolean(linkedTableId) && ids.length > 0,
     staleTime: 30_000,
   });
   const labels = new Map(
-    (query.data?.rows ?? []).map((r: BaserowLinkRow) => [r.id, r.label]),
+    (query.data?.rows ?? []).map((r: TableLinkRow) => [r.id, r.label]),
   );
   if (!ids.length) return <Typography.Text type="secondary">—</Typography.Text>;
   return (
@@ -622,12 +629,12 @@ export function FieldControl({
   people,
   peopleByRow,
 }: {
-  field: BaserowField;
+  field: TableField;
   value?: unknown;
   onChange?: (next: unknown) => void;
   tableId: number;
-  people: BaserowPerson[];
-  peopleByRow: Map<number, BaserowPerson>;
+  people: TablePerson[];
+  peopleByRow: Map<string, TablePerson>;
 }) {
   const text = value === null || value === undefined ? "" : String(value);
   switch (field.type) {
@@ -751,7 +758,7 @@ export function FieldControl({
           allowClear
           showSearch={{
             filterOption: (input, option) => {
-              const p = peopleByRow.get(Number(option?.value));
+              const p = peopleByRow.get(String(option?.value));
               const haystack = [
                 p?.displayName,
                 p?.name,
@@ -773,7 +780,7 @@ export function FieldControl({
             label: p.displayName || p.name,
           }))}
           optionRender={(option) => {
-            const p = peopleByRow.get(Number(option.value));
+            const p = peopleByRow.get(String(option.value));
             const meta = [p?.email, (p?.groups ?? []).join(" / ")]
               .filter(Boolean)
               .join(" · ");
@@ -804,7 +811,7 @@ export function FieldControl({
       return (
         <FileFieldInput
           tableId={tableId}
-          value={Array.isArray(value) ? (value as BaserowFile[]) : []}
+          value={Array.isArray(value) ? (value as TableFile[]) : []}
           onChange={(next) => onChange?.(next)}
         />
       );
@@ -818,7 +825,7 @@ export function FieldControl({
 /**
  * 行评论时间线。
  *
- * Baserow 的 row_comments 是商业版能力，未开启时上游返回 402，这里降级为提示。
+ * Table 的 row_comments 是商业版能力，未开启时上游返回 402，这里降级为提示。
  */
 export function CommentTimeline({
   tableId,
@@ -831,17 +838,17 @@ export function CommentTimeline({
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const query = useQuery({
-    queryKey: ["baserow", "comments", tableId, rowId],
-    queryFn: () => baserowApi.comments(tableId, rowId),
+    queryKey: ["datatable", "comments", tableId, rowId],
+    queryFn: () => datatableApi.comments(tableId, rowId),
     retry: false,
   });
-  const comments: BaserowRowComment[] = query.data?.comments ?? [];
+  const comments: TableRowComment[] = query.data?.comments ?? [];
   const addMutation = useMutation({
-    mutationFn: (msg: string) => baserowApi.addComment(tableId, rowId, msg),
+    mutationFn: (msg: string) => datatableApi.addComment(tableId, rowId, msg),
     onSuccess: async () => {
       setText("");
       await qc.invalidateQueries({
-        queryKey: ["baserow", "comments", tableId, rowId],
+        queryKey: ["datatable", "comments", tableId, rowId],
       });
     },
     onError: (e) => message.error(errText(e)),

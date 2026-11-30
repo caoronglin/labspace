@@ -1,16 +1,16 @@
 import { Button, Flex } from "antd";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { baserowApi, type BaserowField, type BaserowFile, type BaserowRow, type BaserowTrashItem } from "../../services/api";
+import { datatableApi, type TableField, type TableFile, type TableRow, type TableTrashItem } from "../../services/api";
 import { errText } from "../../utils/err";
 import type { FormValue } from "./fieldComponents";
 
-import type { BaserowBase } from "./useBaserowPage";
+import type { TableBase } from "./useTablePage";
 
 /**
- * 集中放 BaserowPage 的全部 useMutation：条目/字段/视图/批量/回收站。
+ * 集中放 TablePage 的全部 useMutation：条目/字段/视图/批量/回收站。
  * 依赖（qc、invalidate、字段列表等）从 base 传入，类型由 ReturnType 推断。
  */
-export function useBaserowMutations(base: BaserowBase) {
+export function useTableMutations(base: TableBase) {
   const {
     message,
     qc,
@@ -49,11 +49,11 @@ export function useBaserowMutations(base: BaserowBase) {
     kind: "overview" | "tables" | "fields" | "rows" | "view-rows",
   ) => {
     if (kind === "rows") {
-      qc.invalidateQueries({ queryKey: ["baserow", "rows"] });
-      qc.invalidateQueries({ queryKey: ["baserow", "view-rows"] });
+      qc.invalidateQueries({ queryKey: ["datatable", "rows"] });
+      qc.invalidateQueries({ queryKey: ["datatable", "view-rows"] });
       return;
     }
-    qc.invalidateQueries({ queryKey: ["baserow", kind] });
+    qc.invalidateQueries({ queryKey: ["datatable", kind] });
   };
 
   const createMutation = useMutation({
@@ -62,13 +62,13 @@ export function useBaserowMutations(base: BaserowBase) {
       name: string;
     }) => {
       if (vars.kind === "workspace")
-        return baserowApi.createWorkspace(vars.name);
+        return datatableApi.createWorkspace(vars.name);
       if (vars.kind === "database") {
         if (!selectedWorkspace?.id) throw new Error("请先选择工作区");
-        return baserowApi.createDatabase(selectedWorkspace.id, vars.name);
+        return datatableApi.createDatabase(selectedWorkspace.id, vars.name);
       }
       if (!databaseId) throw new Error("请先选择数据表");
-      return baserowApi.createTable(databaseId, vars.name);
+      return datatableApi.createTable(databaseId, vars.name);
     },
     onSuccess: async (data, vars) => {
       message.success("已创建");
@@ -92,7 +92,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   const fieldMutation = useMutation({
     mutationFn: (vars: { name: string; type: string }) =>
-      baserowApi.createField(tableId as number, vars.name, vars.type),
+      datatableApi.createField(tableId as number, vars.name, vars.type),
     onSuccess: async () => {
       message.success("已新增字段");
       setFieldFormKey((k) => k + 1);
@@ -102,8 +102,8 @@ export function useBaserowMutations(base: BaserowBase) {
   });
 
   const renameMutation = useMutation({
-    mutationFn: (vars: { field: BaserowField; name: string }) =>
-      baserowApi.renameField(tableId as number, vars.field.id, vars.name),
+    mutationFn: (vars: { field: TableField; name: string }) =>
+      datatableApi.renameField(tableId as number, vars.field.id, vars.name),
     onSuccess: async () => {
       message.success("字段已重命名");
       setRenameTarget(null);
@@ -115,7 +115,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   const deleteFieldMutation = useMutation({
     mutationFn: (fieldId: number) =>
-      baserowApi.deleteField(tableId as number, fieldId),
+      datatableApi.deleteField(tableId as number, fieldId),
     onSuccess: async () => {
       message.success("字段已删除");
       await invalidate("fields");
@@ -127,11 +127,11 @@ export function useBaserowMutations(base: BaserowBase) {
   const rowMutation = useMutation({
     mutationFn: (vars: {
       values: Record<string, unknown>;
-      row?: BaserowRow;
+      row?: TableRow;
     }) =>
       vars.row
-        ? baserowApi.updateRow(tableId as number, vars.row.id, vars.values)
-        : baserowApi.createRow(tableId as number, vars.values),
+        ? datatableApi.updateRow(tableId as number, vars.row.id, vars.values)
+        : datatableApi.createRow(tableId as number, vars.values),
     onSuccess: async (_result, vars) => {
       message.success(vars.row ? "已保存" : "已新增");
       // 压入撤销栈：保存**之前**的整行，Ctrl+Z 时原样写回。
@@ -148,9 +148,9 @@ export function useBaserowMutations(base: BaserowBase) {
   });
 
   const deleteMutation = useMutation({
-    // 删除成功后把**原行**带出来：撤销要靠它重建（Baserow 没有单行恢复接口）。
-    mutationFn: (row: BaserowRow) =>
-      baserowApi.deleteRow(tableId as number, row.id).then(() => row),
+    // 删除成功后把**原行**带出来：撤销要靠它重建（Table 没有单行恢复接口）。
+    mutationFn: (row: TableRow) =>
+      datatableApi.deleteRow(tableId as number, row.id).then(() => row),
     onSuccess: async (row) => {
       const key = `br-undo-${row.id}`;
       message.open({
@@ -181,7 +181,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   // 撤销 = 用同一份字段值重建一行。
   const undoDeleteMutation = useMutation({
-    mutationFn: async (row: BaserowRow) => {
+    mutationFn: async (row: TableRow) => {
       if (!tableId) throw new Error("未就绪");
       const values: Record<string, unknown> = {};
       for (const f of fields) {
@@ -190,7 +190,7 @@ export function useBaserowMutations(base: BaserowBase) {
         if (v === null || v === undefined || v === "") continue;
         values[f.name] = v;
       }
-      return baserowApi.createRow(tableId, values);
+      return datatableApi.createRow(tableId, values);
     },
     onSuccess: async () => {
       message.success("已恢复该行");
@@ -202,13 +202,13 @@ export function useBaserowMutations(base: BaserowBase) {
   // ------------------------------------------------------------ 视图管理
 
   const invalidateViews = async () => {
-    await qc.invalidateQueries({ queryKey: ["baserow", "views"] });
+    await qc.invalidateQueries({ queryKey: ["datatable", "views"] });
     await invalidate("rows");
   };
 
   const createViewMutation = useMutation({
     mutationFn: (vars: { name: string; type: string }) =>
-      baserowApi.createView(tableId as number, vars.name, vars.type),
+      datatableApi.createView(tableId as number, vars.name, vars.type),
     onSuccess: async (data) => {
       message.success("已创建视图");
       setViewModal(null);
@@ -228,7 +228,7 @@ export function useBaserowMutations(base: BaserowBase) {
         filter_type?: string;
         filters_disabled?: boolean;
       };
-    }) => baserowApi.updateView(tableId as number, vars.id, vars.patch),
+    }) => datatableApi.updateView(tableId as number, vars.id, vars.patch),
     onSuccess: async () => {
       message.success("视图已更新");
       setViewModal(null);
@@ -239,7 +239,7 @@ export function useBaserowMutations(base: BaserowBase) {
   });
 
   const deleteViewMutation = useMutation({
-    mutationFn: (id: number) => baserowApi.deleteView(tableId as number, id),
+    mutationFn: (id: number) => datatableApi.deleteView(tableId as number, id),
     onSuccess: async () => {
       message.success("视图已删除");
       await invalidateViews();
@@ -257,14 +257,14 @@ export function useBaserowMutations(base: BaserowBase) {
     }) => {
       if (!viewId) throw new Error("请先选择视图");
       if (vars.action === "create") {
-        return baserowApi.createViewFilter(tableId as number, viewId, {
+        return datatableApi.createViewFilter(tableId as number, viewId, {
           field: vars.field as number,
           type: vars.type as string,
           value: vars.value ?? "",
         });
       }
       if (vars.action === "update") {
-        return baserowApi.updateViewFilter(
+        return datatableApi.updateViewFilter(
           tableId as number,
           viewId,
           vars.id as number,
@@ -274,7 +274,7 @@ export function useBaserowMutations(base: BaserowBase) {
           },
         );
       }
-      return baserowApi.deleteViewFilter(
+      return datatableApi.deleteViewFilter(
         tableId as number,
         viewId,
         vars.id as number,
@@ -295,13 +295,13 @@ export function useBaserowMutations(base: BaserowBase) {
     }) => {
       if (!viewId) throw new Error("请先选择视图");
       if (vars.action === "create") {
-        return baserowApi.createViewSort(tableId as number, viewId, {
+        return datatableApi.createViewSort(tableId as number, viewId, {
           field: vars.field as number,
           order: vars.order ?? "ASC",
         });
       }
       if (vars.action === "update") {
-        return baserowApi.updateViewSort(
+        return datatableApi.updateViewSort(
           tableId as number,
           viewId,
           vars.id as number,
@@ -310,7 +310,7 @@ export function useBaserowMutations(base: BaserowBase) {
           },
         );
       }
-      return baserowApi.deleteViewSort(
+      return datatableApi.deleteViewSort(
         tableId as number,
         viewId,
         vars.id as number,
@@ -340,7 +340,7 @@ export function useBaserowMutations(base: BaserowBase) {
       const ids: number[] = [];
       const pageSize = 200;
       for (let p = 1; p <= Math.ceil(all / pageSize); p += 1) {
-        const res = await baserowApi.rows(tableId, {
+        const res = await datatableApi.rows(tableId, {
           page: p,
           size: pageSize,
           search,
@@ -361,7 +361,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   const batchDeleteMutation = useMutation({
     mutationFn: (ids: number[]) =>
-      baserowApi.batchDeleteRows(tableId as number, ids),
+      datatableApi.batchDeleteRows(tableId as number, ids),
     onSuccess: async (data) => {
       message.success(`已删除 ${data.deleted} 条记录`);
       setSelectedRowKeys([]);
@@ -372,7 +372,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   const batchUpdateMutation = useMutation({
     mutationFn: (vars: { field: string; value: unknown }) =>
-      baserowApi.batchUpdateRows(
+      datatableApi.batchUpdateRows(
         tableId as number,
         selectedRowKeys.map((key) => ({
           id: Number(key),
@@ -388,7 +388,7 @@ export function useBaserowMutations(base: BaserowBase) {
     onError: (e) => message.error(errText(e)),
   });
 
-  /** 批量修改时把表单值转成 Baserow 认的格式（日期字符串、附件 {url,name}）。 */
+  /** 批量修改时把表单值转成 Table 认的格式（日期字符串、附件 {url,name}）。 */
   const normalizeFieldValue = (value: unknown): FormValue => {
     if (
       value &&
@@ -402,8 +402,8 @@ export function useBaserowMutations(base: BaserowBase) {
       value.every((v) => v && typeof v === "object" && "url" in (v as object))
     ) {
       return value.map((f) => ({
-        url: (f as BaserowFile).url,
-        name: (f as BaserowFile).name,
+        url: (f as TableFile).url,
+        name: (f as TableFile).name,
       }));
     }
     if (value === null || value === undefined) return null;
@@ -423,15 +423,15 @@ export function useBaserowMutations(base: BaserowBase) {
   // ------------------------------------------------------------ 回收站
 
   const trashQuery = useQuery({
-    queryKey: ["baserow", "trash", selectedWorkspace?.id],
-    queryFn: () => baserowApi.trash(selectedWorkspace?.id as number),
+    queryKey: ["datatable", "trash", selectedWorkspace?.id],
+    queryFn: () => datatableApi.trash(selectedWorkspace?.id as number),
     enabled: trashOpen && Boolean(selectedWorkspace?.id),
   });
-  const trashItems: BaserowTrashItem[] = trashQuery.data?.items ?? [];
+  const trashItems: TableTrashItem[] = trashQuery.data?.items ?? [];
 
   const restoreMutation = useMutation({
-    mutationFn: (item: BaserowTrashItem) =>
-      baserowApi.restoreTrash({
+    mutationFn: (item: TableTrashItem) =>
+      datatableApi.restoreTrash({
         trash_item_id: item.trash_item_id,
         trash_item_type: item.trash_item_type,
         parent_trash_item_id: item.parent_trash_item_id,
@@ -445,7 +445,7 @@ export function useBaserowMutations(base: BaserowBase) {
   });
 
   const deleteTableMutation = useMutation({
-    mutationFn: () => baserowApi.deleteTable(tableId as number),
+    mutationFn: () => datatableApi.deleteTable(tableId as number),
     onSuccess: async () => {
       message.success("工作表已删除");
       setTableId(null);
@@ -461,8 +461,8 @@ export function useBaserowMutations(base: BaserowBase) {
       name: string;
     }) =>
       vars.kind === "workspace"
-        ? baserowApi.renameWorkspace(vars.id, vars.name)
-        : baserowApi.renameDatabase(vars.id, vars.name),
+        ? datatableApi.renameWorkspace(vars.id, vars.name)
+        : datatableApi.renameDatabase(vars.id, vars.name),
     onSuccess: async (_data, vars) => {
       message.success(
         vars.kind === "workspace" ? "工作区已重命名" : "数据表已重命名",
@@ -474,7 +474,7 @@ export function useBaserowMutations(base: BaserowBase) {
   });
 
   const deleteDatabaseMutation = useMutation({
-    mutationFn: (databaseId: number) => baserowApi.deleteDatabase(databaseId),
+    mutationFn: (databaseId: number) => datatableApi.deleteDatabase(databaseId),
     onSuccess: async () => {
       message.success("数据表已删除");
       await invalidate("overview");
@@ -486,7 +486,7 @@ export function useBaserowMutations(base: BaserowBase) {
 
   const deleteWorkspaceMutation = useMutation({
     mutationFn: (workspaceId: number) =>
-      baserowApi.deleteWorkspace(workspaceId),
+      datatableApi.deleteWorkspace(workspaceId),
     onSuccess: async () => {
       message.success("工作区已删除");
       await invalidate("overview");

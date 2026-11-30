@@ -1,9 +1,9 @@
 /**
  * 种子台账的轻量多维表格。
  *
- * 与 BaserowPage 的完整视图不同，这里只做「种子管理」需要的四件事：
+ * 与 TablePage 的完整视图不同，这里只做「种子管理」需要的四件事：
  * 按字段类型渲染、行内编辑、分页排序、搜索。
- * 字段顺序与类型都来自 Baserow 模板，前端不写死列。
+ * 字段顺序与类型都来自 Table 模板，前端不写死列。
  */
 import { useState } from 'react';
 import {
@@ -26,19 +26,19 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import type { BaserowField, BaserowRow } from '../../../services/api';
+import type { TableField, TableRow } from '../../../services/api';
 import { renderSeedValue } from './SeedValue';
 import { isPendingBackup, optionId } from './seedMeta';
 
-/** 单元格写回 Baserow 的值形状。 */
+/** 单元格写回 Table 的值形状。 */
 export type SeedCellValue = string | number | boolean | null;
 
 /** 行内编辑支持的字段类型：其余类型只能进抽屉整体编辑。 */
 const INLINE_TYPES = new Set(['text', 'long_text', 'number', 'date', 'single_select', 'boolean']);
 
 export interface SeedTableProps {
-  fields: BaserowField[];
-  rows: BaserowRow[];
+  fields: TableField[];
+  rows: TableRow[];
   total: number;
   loading: boolean;
   page: number;
@@ -49,16 +49,16 @@ export interface SeedTableProps {
   visibleFieldNames?: string[];
   onOrder: (orderBy: string) => void;
   onPage: (page: number, size: number) => void;
-  onOpenRow: (row: BaserowRow) => void;
-  onEditRow: (row: BaserowRow) => void;
-  /** 行内保存：把单元格的新值写回 Baserow。 */
-  onSaveCell: (row: BaserowRow, field: BaserowField, value: SeedCellValue) => void;
+  onOpenRow: (row: TableRow) => void;
+  onEditRow: (row: TableRow) => void;
+  /** 行内保存：把单元格的新值写回 Table。 */
+  onSaveCell: (row: TableRow, field: TableField, value: SeedCellValue) => void;
   /** 删除一行（台账里作废的记录）。 */
-  onDeleteRow?: (row: BaserowRow) => void;
+  onDeleteRow?: (row: TableRow) => void;
 }
 
-/** 把 Baserow 值转成编辑器需要的形状。 */
-function toEditorValue(field: BaserowField, value: unknown): string | number | boolean | Dayjs | undefined {
+/** 把 Table 值转成编辑器需要的形状。 */
+function toEditorValue(field: TableField, value: unknown): string | number | boolean | Dayjs | undefined {
   if (value === null || value === undefined || value === '') {
     if (field.type === 'boolean') return false;
     return undefined;
@@ -76,9 +76,9 @@ function toEditorValue(field: BaserowField, value: unknown): string | number | b
   return String(value);
 }
 
-/** 编辑器值转回 Baserow 能接受的形状。 */
+/** 编辑器值转回 Table 能接受的形状。 */
 function fromEditorValue(
-  field: BaserowField,
+  field: TableField,
   value: string | number | boolean | Dayjs | undefined,
 ): SeedCellValue {
   if (field.type === 'date') {
@@ -99,9 +99,9 @@ function InlineCell({
   row,
   onSave,
 }: {
-  field: BaserowField;
-  row: BaserowRow;
-  onSave: (row: BaserowRow, field: BaserowField, value: SeedCellValue) => void;
+  field: TableField;
+  row: TableRow;
+  onSave: (row: TableRow, field: TableField, value: SeedCellValue) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string | number | boolean | Dayjs | undefined>(undefined);
@@ -234,14 +234,14 @@ export default function SeedTable({
 }: SeedTableProps) {
   // 操作列的无障碍文案用主字段（种子名称）指代记录。
   const primaryName = fields.find((f) => f.primary)?.name ?? fields[0]?.name;
-  const rowLabel = (row: BaserowRow) => String(row[primaryName ?? ''] ?? '记录');
+  const rowLabel = (row: TableRow) => String(row[primaryName ?? ''] ?? '记录');
 
   // 列设置：只渲染选中的字段，顺序仍按模板给���的来。
   const shown = visibleFieldNames?.length
     ? fields.filter((f) => visibleFieldNames.includes(f.name))
     : fields;
 
-  const columns: ColumnsType<BaserowRow> = shown.map((f) => {
+  const columns: ColumnsType<TableRow> = shown.map((f) => {
     const sortOrder: 'ascend' | 'descend' | null = orderBy === `-${f.name}`
       ? 'descend'
       : orderBy === f.name
@@ -252,13 +252,13 @@ export default function SeedTable({
       dataIndex: f.name,
       key: f.name,
       ellipsis: true,
-      // 文件字段不能排序（Baserow 会对 order_by 报错）
+      // 文件字段不能排序（Table 会对 order_by 报错）
       sorter: f.type !== 'file',
       sortOrder,
       // 名称列固定在左侧，行多了也认得出是哪一条。
       fixed: f.name === primaryName && shown.length > 6 ? 'left' : undefined,
       width: f.name === primaryName ? 160 : undefined,
-      render: (_: unknown, row: BaserowRow) => (
+      render: (_: unknown, row: TableRow) => (
         <Space size={6}>
           {INLINE_TYPES.has(f.type) ? (
             <InlineCell field={f} row={row} onSave={onSaveCell} />
@@ -280,7 +280,7 @@ export default function SeedTable({
     key: '__actions',
     width: onDeleteRow ? 128 : 88,
     fixed: 'right',
-    render: (_: unknown, row: BaserowRow) => (
+    render: (_: unknown, row: TableRow) => (
       <Space size={2}>
         <Tooltip title="详情">
           <Button
@@ -325,7 +325,7 @@ export default function SeedTable({
   });
 
   return (
-    <Table<BaserowRow>
+    <Table<TableRow>
       rowKey="id"
       size="small"
       loading={loading}

@@ -1,10 +1,10 @@
 import { Badge, Button, Card, Dropdown, Empty, Flex, Input, Popconfirm, Popover, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload } from "antd";
 import { CloudUploadOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined, FieldStringOutlined, FilterOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SearchOutlined, TableOutlined, TeamOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { Prompts, Welcome } from "@ant-design/x";
-import type { BaserowRow } from "../../services/api";
+import type { TableRow } from "../../services/api";
 import { tokens } from "../../theme/tokens";
 import { VIEW_TYPE_META } from "./fieldComponents";
-import type { BaserowPageState } from "./useBaserowPage";
+import type { TablePageState } from "./useTablePage";
 import type { renderViewRenderers } from "./viewRenderers";
 import { renderFilterPanelFn } from "./filterPanel";
 
@@ -13,7 +13,7 @@ import { renderFilterPanelFn } from "./filterPanel";
  * 视图渲染器（画廊/看板等）经 vr 传入，content 按视图类型调用。
  */
 export function renderContentViews(
-  st: BaserowPageState,
+  st: TablePageState,
   vr: ReturnType<typeof renderViewRenderers>,
 ) {
   const {
@@ -521,7 +521,7 @@ export function renderContentViews(
                 if (tableId) {
                   invalidate("fields");
                   invalidate("rows");
-                  qc.invalidateQueries({ queryKey: ["baserow", "views"] });
+                  qc.invalidateQueries({ queryKey: ["datatable", "views"] });
                 }
               }}
             >
@@ -683,7 +683,7 @@ export function renderContentViews(
         }
       >
         {viewType === "grid" ? (
-          <Table<BaserowRow>
+          <Table<TableRow>
             size="middle"
             rowKey="id"
             loading={loading || rowsQuery.isFetching}
@@ -748,7 +748,7 @@ export function renderContentViews(
                 setOrderBy("");
                 return;
               }
-              // 视图生效时排序写回视图（Baserow 的 view sortings），否则用临时 order_by
+              // 视图生效时排序写回视图（Table 的 view sortings），否则用临时 order_by
               const target = fields.find((f) => f.name === String(field));
               if (activeView && target) {
                 const order = s.order === "descend" ? "DESC" : "ASC";

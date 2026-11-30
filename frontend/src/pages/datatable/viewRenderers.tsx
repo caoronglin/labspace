@@ -1,16 +1,16 @@
 import { Badge, Button, Calendar, Card, Dropdown, Empty, Flex, Space, Spin, Tag, Typography } from "antd";
 import { DeleteOutlined, EditOutlined, EllipsisOutlined, PlusOutlined } from "@ant-design/icons";
-import type { BaserowRow } from "../../services/api";
+import type { TableRow } from "../../services/api";
 import { tokens } from "../../theme/tokens";
 import { palette } from "../../theme/palette";
 import { optionId, plainText, dateKey, renderValue, LinkRowCell } from "./fieldComponents";
-import type { BaserowPageState } from "./useBaserowPage";
+import type { TablePageState } from "./useTablePage";
 
 /**
  * 视图渲染器：画廊卡片 / 看板 / 日历 / 表单 / 行卡片。
- * 全部数据与回调从 BaserowPageState 取，闭包语义与拆分前一致。
+ * 全部数据与回调从 TablePageState 取，闭包语义与拆分前一致。
  */
-export function renderViewRenderers(st: BaserowPageState) {
+export function renderViewRenderers(st: TablePageState) {
   const {
     fields,
     viewRows,
@@ -26,11 +26,11 @@ export function renderViewRenderers(st: BaserowPageState) {
     narrow,
     tableId,
   } = st;
-  const rowCard = (row: BaserowRow) => (
+  const rowCard = (row: TableRow) => (
     <Card
       key={row.id}
       size="small"
-      className="baserow-card"
+      className="table-card"
       title={
         <Typography.Text strong ellipsis style={{ maxWidth: 220 }}>
           {primaryField
@@ -118,9 +118,9 @@ export function renderViewRenderers(st: BaserowPageState) {
       ...groupField.select_options.map((o) => ({
         key: String(o.id),
         label: o.value,
-        rows: [] as BaserowRow[],
+        rows: [] as TableRow[],
       })),
-      { key: "__none", label: "未分组", rows: [] as BaserowRow[] },
+      { key: "__none", label: "未分组", rows: [] as TableRow[] },
     ];
     viewRows.forEach((row) => {
       const id = String(optionId(row[groupField.name]) ?? "");
@@ -181,7 +181,7 @@ export function renderViewRenderers(st: BaserowPageState) {
         />
       );
     }
-    const byDay = new Map<string, BaserowRow[]>();
+    const byDay = new Map<string, TableRow[]>();
     viewRows.forEach((row) => {
       const key = dateKey(row[dateField.name]);
       if (!key) return;

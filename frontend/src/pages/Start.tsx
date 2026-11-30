@@ -79,7 +79,7 @@ const QUICK = [
   { key: 'literature', name: '文献检索', url: '/literature', icon: <GlobalOutlined /> },
   { key: 'databases', name: '植物数据库', url: '/databases', icon: <DatabaseOutlined /> },
   { key: 'translate', name: '翻译中心', url: '/translate', icon: <TranslationOutlined /> },
-  { key: 'baserow', name: '数据表格', url: '/baserow', icon: <TableOutlined /> },
+  { key: 'table', name: '数据表格', url: '/lab?tab=tables', icon: <TableOutlined /> },
 ];
 
 export default function Start() {

@@ -3,20 +3,20 @@
  */
 import { Alert, Button, Descriptions, Drawer, Flex, Grid, Space, Typography } from 'antd';
 import { EditOutlined } from '@ant-design/icons';
-import type { BaserowField, BaserowRow } from '../../../services/api';
+import type { TableField, TableRow } from '../../../services/api';
 import { FileList, renderSeedValue, toFileList } from './SeedValue';
 import { findField, selectLabel } from './seedMeta';
 
 export interface SeedDetailDrawerProps {
   open: boolean;
-  fields: BaserowField[];
-  row: BaserowRow | null;
+  fields: TableField[];
+  row: TableRow | null;
   onClose: () => void;
-  onEdit: (row: BaserowRow) => void;
+  onEdit: (row: TableRow) => void;
 }
 
 /** 备份状态：字段里的文本/选项决定这条记录是不是还欠一份备份。 */
-function backupHint(fields: BaserowField[], row: BaserowRow): { text: string; done: boolean } | null {
+function backupHint(fields: TableField[], row: TableRow): { text: string; done: boolean } | null {
   const field = findField(fields, ['备份状态', '备份']);
   if (!field) return null;
   const raw = row[field.name];

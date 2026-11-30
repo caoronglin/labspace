@@ -667,6 +667,62 @@ def delete_view_filter(view_id: int, filter_id: int, user: dict[str, Any]) -> di
     return view_payload(store.get_view(view_id) or view)
 
 
+def update_view_filter(
+    view_id: int,
+    filter_id: int,
+    changes: dict[str, Any],
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """改一条筛选条件的取值或类型。"""
+    view = store.get_view(view_id)
+    if view is None:
+        raise NotFoundError("视图不存在")
+    workspace = workspace_of(int(view["table_id"]))
+    require_role(int(workspace["id"]), user["user_id"], "editor")
+    filters = []
+    for cond in view.get("filters") or []:
+        if int(cond.get("id", 0)) != int(filter_id):
+            filters.append(cond)
+            continue
+        updated = dict(cond)
+        if changes.get("value") is not None:
+            updated["value"] = changes["value"]
+        if changes.get("type"):
+            updated["type"] = str(changes["type"])
+        filters.append(updated)
+    store.update_view(view_id, filters=filters)
+    _audit(user, "datatable.view.filter.update", f"view:{view_id}", {"filter": filter_id})
+    return view_payload(store.get_view(view_id) or view)
+
+
+def update_view_sorting(
+    view_id: int,
+    sorting_id: int,
+    changes: dict[str, Any],
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """改一条排序的方向。"""
+    view = store.get_view(view_id)
+    if view is None:
+        raise NotFoundError("视图不存在")
+    workspace = workspace_of(int(view["table_id"]))
+    require_role(int(workspace["id"]), user["user_id"], "editor")
+    sortings = []
+    for sorting in view.get("sortings") or []:
+        if int(sorting.get("id", 0)) != int(sorting_id):
+            sortings.append(sorting)
+            continue
+        updated = dict(sorting)
+        order = str(changes.get("order") or sorting.get("order") or "ASC").upper()
+        if order not in ("ASC", "DESC"):
+            raise FieldError("排序方向只能是 ASC 或 DESC")
+        updated["order"] = order
+        sortings.append(updated)
+    store.update_view(view_id, sortings=sortings)
+    _audit(user, "datatable.view.sort.update", f"view:{view_id}", {"sorting": sorting_id})
+    return view_payload(store.get_view(view_id) or view)
+
+
 def add_view_sorting(view_id: int, payload: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     view = store.get_view(view_id)
     if view is None:

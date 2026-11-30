@@ -6,18 +6,18 @@ import type { MenuProps } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useNavigate } from "react-router-dom";
-import { api, baserowApi, type BaserowField, type BaserowFile, type BaserowMember, type BaserowRow, type BaserowTableRef, type BaserowView, type BaserowWorkspace, type WorkbenchItem } from "../../services/api";
+import { api, datatableApi, type TableField, type TableFile, type TableMember, type TableRow, type TableTableRef, type TableView, type TableWorkspace, type WorkbenchItem } from "../../services/api";
 import { errText } from "../../utils/err";
 import { handoffToAgent } from "../../utils/agentHandoff";
 import { EDITABLE, plainText, dateKey, renderValue, toFormValue, downloadCsv, LinkRowCell } from "./fieldComponents";
-import { useBaserowMutations } from "./useBaserowMutations";
+import { useTableMutations } from "./useTableMutations";
 
 /**
- * BaserowPage 的状态层：全部 state / useQuery / 处理函数。
- * useBaserowBase 持有 state 与查询；useBaserowMutations 组装写操作；
+ * TablePage 的状态层：全部 state / useQuery / 处理函数。
+ * useTableBase 持有 state 与查询；useTableMutations 组装写操作；
  * 本函数再接剩余处理函数并汇总返回。类型全由 ReturnType 推断。
  */
-function useBaserowBase() {
+function useTableBase() {
   const { message, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const qc = useQueryClient();
@@ -30,7 +30,7 @@ function useBaserowBase() {
   const [viewId, setViewId] = useState<number | null>(null);
   const [viewModal, setViewModal] = useState<null | {
     mode: "create" | "rename";
-    view: BaserowView | null;
+    view: TableView | null;
   }>(null);
   const [viewForm] = Form.useForm<{ name: string; type: string }>();
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
@@ -54,7 +54,7 @@ function useBaserowBase() {
   >(null);
   const [fieldOpen, setFieldOpen] = useState(false);
   const [rowOpen, setRowOpen] = useState(false);
-  const [editingRow, setEditingRow] = useState<BaserowRow | null>(null);
+  const [editingRow, setEditingRow] = useState<TableRow | null>(null);
   /**
    * 键盘操作 + 撤销栈。
    *
@@ -67,12 +67,12 @@ function useBaserowBase() {
   const [activeRowId, setActiveRowId] = useState<number | null>(null);
   // 撤销栈：每次保存行编辑前，把**改之前的整行**压进来；Ctrl+Z 取回并写回。
   const editUndoStack = useRef<
-    { row: BaserowRow; values: Record<string, unknown> }[]
+    { row: TableRow; values: Record<string, unknown> }[]
   >([]);
   const [shareOpen, setShareOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("MEMBER");
-  const [renameTarget, setRenameTarget] = useState<BaserowField | null>(null);
+  const [renameTarget, setRenameTarget] = useState<TableField | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [renameObject, setRenameObject] = useState<null | {
     kind: "workspace" | "database";
@@ -87,12 +87,12 @@ function useBaserowBase() {
   const [rowForm] = Form.useForm<Record<string, unknown>>();
 
   const overview = useQuery({
-    queryKey: ["baserow", "overview"],
-    queryFn: baserowApi.overview,
+    queryKey: ["datatable", "overview"],
+    queryFn: datatableApi.overview,
   });
   const workspaces = overview.data?.workspaces ?? [];
 
-  const selectedWorkspace: BaserowWorkspace | undefined = useMemo(
+  const selectedWorkspace: TableWorkspace | undefined = useMemo(
     () =>
       workspaces.find((w) => w.id === workspaceId) ??
       workspaces.find((w) => w.databases.some((d) => d.id === databaseId)),
@@ -100,22 +100,22 @@ function useBaserowBase() {
   );
 
   const tablesQuery = useQuery({
-    queryKey: ["baserow", "tables", databaseId],
-    queryFn: () => baserowApi.tables(databaseId as number),
+    queryKey: ["datatable", "tables", databaseId],
+    queryFn: () => datatableApi.tables(databaseId as number),
     enabled: databaseId !== null,
   });
   const tables = tablesQuery.data?.tables ?? [];
 
   const fieldsQuery = useQuery({
-    queryKey: ["baserow", "fields", tableId],
-    queryFn: () => baserowApi.fields(tableId as number),
+    queryKey: ["datatable", "fields", tableId],
+    queryFn: () => datatableApi.fields(tableId as number),
     enabled: tableId !== null,
   });
   const fields = fieldsQuery.data?.fields ?? [];
 
   const viewsQuery = useQuery({
-    queryKey: ["baserow", "views", tableId],
-    queryFn: () => baserowApi.views(tableId as number),
+    queryKey: ["datatable", "views", tableId],
+    queryFn: () => datatableApi.views(tableId as number),
     enabled: tableId !== null,
   });
   const views = viewsQuery.data?.views ?? [];
@@ -127,9 +127,9 @@ function useBaserowBase() {
   const viewType = activeView?.type ?? "grid";
 
   const fieldOptionsQuery = useQuery({
-    queryKey: ["baserow", "view-field-options", tableId, viewId],
+    queryKey: ["datatable", "view-field-options", tableId, viewId],
     queryFn: () =>
-      baserowApi.viewFieldOptions(tableId as number, viewId as number),
+      datatableApi.viewFieldOptions(tableId as number, viewId as number),
     enabled: tableId !== null && viewId !== null && viewType === "grid",
     staleTime: 30_000,
   });
@@ -144,7 +144,7 @@ function useBaserowBase() {
       const key = String(vars.field);
       const prev = current[key] ?? {};
       current[key] = { ...prev, hidden: vars.hidden };
-      return baserowApi.updateViewFieldOptions(
+      return datatableApi.updateViewFieldOptions(
         tableId as number,
         viewId as number,
         current,
@@ -152,16 +152,16 @@ function useBaserowBase() {
     },
     onSuccess: async () => {
       await qc.invalidateQueries({
-        queryKey: ["baserow", "view-field-options"],
+        queryKey: ["datatable", "view-field-options"],
       });
     },
     onError: (e) => message.error(errText(e)),
   });
 
   const rowsQuery = useQuery({
-    queryKey: ["baserow", "rows", tableId, page, size, search, orderBy, viewId],
+    queryKey: ["datatable", "rows", tableId, page, size, search, orderBy, viewId],
     queryFn: () =>
-      baserowApi.rows(tableId as number, {
+      datatableApi.rows(tableId as number, {
         page,
         size,
         search,
@@ -173,9 +173,9 @@ function useBaserowBase() {
   });
 
   const viewRowsQuery = useQuery({
-    queryKey: ["baserow", "view-rows", tableId, search, viewId],
+    queryKey: ["datatable", "view-rows", tableId, search, viewId],
     queryFn: () =>
-      baserowApi.rows(tableId as number, {
+      datatableApi.rows(tableId as number, {
         page: 1,
         size: 200,
         search,
@@ -187,16 +187,16 @@ function useBaserowBase() {
   const viewRows = viewRowsQuery.data?.results ?? [];
 
   const membersQuery = useQuery({
-    queryKey: ["baserow", "members", selectedWorkspace?.id],
-    queryFn: () => baserowApi.members(selectedWorkspace?.id as number),
+    queryKey: ["datatable", "members", selectedWorkspace?.id],
+    queryFn: () => datatableApi.members(selectedWorkspace?.id as number),
     enabled: shareOpen && Boolean(selectedWorkspace?.id),
   });
-  const members: BaserowMember[] = membersQuery.data?.members ?? [];
+  const members: TableMember[] = membersQuery.data?.members ?? [];
 
   const hasPeopleField = fields.some((f) => f.people);
   const peopleQuery = useQuery({
-    queryKey: ["baserow", "people", tableId],
-    queryFn: () => baserowApi.people(tableId as number),
+    queryKey: ["datatable", "people", tableId],
+    queryFn: () => datatableApi.people(tableId as number),
     enabled: tableId !== null && hasPeopleField,
     staleTime: 60_000,
   });
@@ -365,11 +365,11 @@ function useBaserowBase() {
   };
 }
 
-export type BaserowBase = ReturnType<typeof useBaserowBase>;
+export type TableBase = ReturnType<typeof useTableBase>;
 
-export function useBaserowPage() {
-  const base = useBaserowBase();
-  const mut = useBaserowMutations(base);
+export function useTablePage() {
+  const base = useTableBase();
+  const mut = useTableMutations(base);
   const {
     invalidate,
     rowMutation,
@@ -423,7 +423,7 @@ export function useBaserowPage() {
 
   const inviteMutation = useMutation({
     mutationFn: () =>
-      baserowApi.inviteMember(
+      datatableApi.inviteMember(
         selectedWorkspace?.id as number,
         inviteEmail.trim(),
         inviteRole,
@@ -431,31 +431,31 @@ export function useBaserowPage() {
     onSuccess: async () => {
       message.success("邀请已发送");
       setInviteEmail("");
-      await qc.invalidateQueries({ queryKey: ["baserow", "members"] });
+      await qc.invalidateQueries({ queryKey: ["datatable", "members"] });
     },
     onError: (e) => message.error(errText(e)),
   });
 
   const updateMemberMutation = useMutation({
     mutationFn: (vars: { id: number; permissions: string }) =>
-      baserowApi.updateMember(
+      datatableApi.updateMember(
         selectedWorkspace?.id as number,
         vars.id,
         vars.permissions,
       ),
     onSuccess: async () => {
       message.success("权限已更新");
-      await qc.invalidateQueries({ queryKey: ["baserow", "members"] });
+      await qc.invalidateQueries({ queryKey: ["datatable", "members"] });
     },
     onError: (e) => message.error(errText(e)),
   });
 
   const removeMemberMutation = useMutation({
     mutationFn: (id: number) =>
-      baserowApi.removeMember(selectedWorkspace?.id as number, id),
+      datatableApi.removeMember(selectedWorkspace?.id as number, id),
     onSuccess: async () => {
       message.success("已移除成员");
-      await qc.invalidateQueries({ queryKey: ["baserow", "members"] });
+      await qc.invalidateQueries({ queryKey: ["datatable", "members"] });
     },
     onError: (e) => message.error(errText(e)),
   });
@@ -476,7 +476,7 @@ export function useBaserowPage() {
     .filter((f) => f.id !== primaryField?.id && f.type !== "file")
     .slice(0, 4);
 
-  const columns: ColumnsType<BaserowRow> = useMemo(() => {
+  const columns: ColumnsType<TableRow> = useMemo(() => {
     // 视图字段选项里的 hidden / order 控制列的显示与顺序
     const visibleFields = fields
       .filter((f) => !fieldOptions[String(f.id)]?.hidden)
@@ -488,7 +488,7 @@ export function useBaserowPage() {
           return oa - ob;
         return fields.indexOf(a) - fields.indexOf(b);
       });
-    const dataCols: ColumnsType<BaserowRow> = visibleFields.map((f) => {
+    const dataCols: ColumnsType<TableRow> = visibleFields.map((f) => {
       // 视图生效时，表头的排序箭头直接反映视图的 sortings
       const viewSort = activeView?.sortings.find((s) => s.field === f.id);
       const sortOrder: "ascend" | "descend" | null = viewSort
@@ -510,10 +510,10 @@ export function useBaserowPage() {
         dataIndex: f.name,
         key: f.name,
         ellipsis: true,
-        // 文件字段无法排序（Baserow 会对 order_by 报错）
+        // 文件字段无法排序（Table 会对 order_by 报错）
         sorter: f.type !== "file",
         sortOrder,
-        render: (_: unknown, row: BaserowRow) =>
+        render: (_: unknown, row: TableRow) =>
           f.type === "link_row" ? (
             <LinkRowCell
               tableId={tableId as number}
@@ -530,7 +530,7 @@ export function useBaserowPage() {
       key: "__actions",
       width: 96,
       fixed: "right",
-      render: (_: unknown, row: BaserowRow) => (
+      render: (_: unknown, row: TableRow) => (
         <Space size={4}>
           <Tooltip title="建为任务">
             <Button
@@ -564,7 +564,7 @@ export function useBaserowPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields, editableFields, peopleByRow, fieldOptions, activeView, orderBy]);
 
-  const confirmDeleteRow = (row: BaserowRow) =>
+  const confirmDeleteRow = (row: TableRow) =>
     modal.confirm({
       title: "删除这一行？",
       content: "删掉后下方提示里可以「撤销」。",
@@ -601,7 +601,7 @@ export function useBaserowPage() {
         if (before === null || before === undefined) continue;
         restore[f.name] = before;
       }
-      await baserowApi.updateRow(tableId as number, last.row.id, restore);
+      await datatableApi.updateRow(tableId as number, last.row.id, restore);
       message.success("已撤销上一次编辑");
       await invalidate("rows");
     } catch (e) {
@@ -634,7 +634,7 @@ export function useBaserowPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [undoLastEdit, selectedRowKeys.length]);
 
-  const openRowEdit = (row: BaserowRow) => {
+  const openRowEdit = (row: TableRow) => {
     setEditingRow(row);
     rowForm.setFieldsValue(
       Object.fromEntries(
@@ -667,8 +667,8 @@ export function useBaserowPage() {
         return;
       }
       if (f.type === "file") {
-        // Baserow 校验文件字段认的是 user-files 的 name（哈希），只写 url + name
-        const files = Array.isArray(value) ? (value as BaserowFile[]) : [];
+        // Table 校验文件字段认的是 user-files 的 name（哈希），只写 url + name
+        const files = Array.isArray(value) ? (value as TableFile[]) : [];
         values[f.name] = files.map((f2) => ({ url: f2.url, name: f2.name }));
         return;
       }
@@ -693,9 +693,9 @@ export function useBaserowPage() {
   const exportCsv = async () => {
     if (!tableId) return;
     try {
-      const all: BaserowRow[] = [];
+      const all: TableRow[] = [];
       for (let p = 1; p <= 50; p += 1) {
-        const res = await baserowApi.rows(tableId, {
+        const res = await datatableApi.rows(tableId, {
           page: p,
           size: 200,
           search,
@@ -728,7 +728,7 @@ export function useBaserowPage() {
     if (!tableId) return;
     setImporting(true);
     try {
-      const res = await baserowApi.importTable(tableId, file);
+      const res = await datatableApi.importTable(tableId, file);
       message.success(
         `已导入 ${res.created} 行${res.fields_added.length ? `，新增字段：${res.fields_added.join("、")}` : ""}`,
       );
@@ -772,7 +772,7 @@ export function useBaserowPage() {
       const file = new File([`\ufeff${lines.join("\n")}`], "工作台任务.csv", {
         type: "text/csv",
       });
-      const res = await baserowApi.importTable(tableId, file);
+      const res = await datatableApi.importTable(tableId, file);
       message.success(
         `已从工作台导入 ${res.created} 项${res.fields_added.length ? `，新增字段：${res.fields_added.join("、")}` : ""}`,
       );
@@ -785,7 +785,7 @@ export function useBaserowPage() {
     }
   };
 
-  const createTaskFromRow = async (row: BaserowRow) => {
+  const createTaskFromRow = async (row: TableRow) => {
     const title = primaryField
       ? plainText(primaryField, row[primaryField.name], peopleByRow)
       : "";
@@ -839,7 +839,7 @@ export function useBaserowPage() {
     navigate(handoffToAgent(prompt));
   };
 
-  const currentTable = tables.find((t: BaserowTableRef) => t.id === tableId);
+  const currentTable = tables.find((t: TableTableRef) => t.id === tableId);
   const currentDatabase = (selectedWorkspace?.databases ?? []).find(
     (d) => d.id === databaseId,
   );
@@ -862,4 +862,4 @@ export function useBaserowPage() {
   return { ...base, ...mut, openRenameObject, inviteMutation, updateMemberMutation, removeMemberMutation, editableFields, readOnlyFields, primaryField, groupField, dateField, cardFields, columns, confirmDeleteRow, focusRow, openRowEdit, openRowCreate, submitRow, openCreate, exportCsv, runImport, importFromWorkbench, createTaskFromRow, analyzeWithAgent, currentTable, currentDatabase, loading, noWorkspaces, moreMenu };
 }
 
-export type BaserowPageState = ReturnType<typeof useBaserowPage>;
+export type TablePageState = ReturnType<typeof useTablePage>;

@@ -81,9 +81,9 @@ export const RELEASES: ReleaseNote[] = [
     version: '2026.11.07.1',
     date: '2026-11-07',
     title: '数据表格与本地 AI 能力',
-    summary: '自建 Baserow 表格工作台，并把内网 GPU 模型嵌入检索、解析与翻译。',
+    summary: '自建 Table 表格工作台，并把内网 GPU 模型嵌入检索、解析与翻译。',
     highlights: [
-      '新增「数据表格」：自建 Baserow 前端，工作区 / 数据表 / 字段 / 记录一站管理',
+      '新增「数据表格」：自建 Table 前端，工作区 / 数据表 / 字段 / 记录一站管理',
       '知识库与统一搜索接入 bge-m3 向量召回 + bge-reranker 重排，语义相关的结果排得更准',
       '论文翻译优先走内网 hy-mt2，图片文档解析自动使用 MinerU 识别版式与文字',
       '所有 AI 调用均校验登录态与 CSRF，知识条目仍按个人 ACL 隔离',

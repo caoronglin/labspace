@@ -1,29 +1,29 @@
-/** 多维表格（Baserow）的类型与客户端。
+/** 多维表格（Table）的类型与客户端。
  *
  * 从 api.ts 整块拆出：它是唯一一大块「自成体系」的领域（类型 + 一个子客户端），
  * 只依赖 request，搬走后 api.ts 只留核心接口与传输层。
  */
 import { readCookie, request } from './api';
 
-export interface BaserowDatabaseRef {
+export interface TableDatabaseRef {
   id: number;
   name: string;
 }
-export interface BaserowWorkspace {
+export interface TableWorkspace {
   id: number;
   name: string;
-  databases: BaserowDatabaseRef[];
+  databases: TableDatabaseRef[];
 }
-export interface BaserowTableRef {
+export interface TableTableRef {
   id: number;
   name: string;
 }
-export interface BaserowSelectOption {
+export interface TableSelectOption {
   id: number;
   value: string;
   color: string;
 }
-export interface BaserowField {
+export interface TableField {
   id: number;
   name: string;
   type: string;
@@ -32,31 +32,32 @@ export interface BaserowField {
   description?: string;
   link_row_table_id?: number | null;
   people?: boolean;
-  select_options: BaserowSelectOption[];
+  select_options: TableSelectOption[];
 }
-export interface BaserowPerson {
+export interface TablePerson {
   id: string;
-  row_id: number;
+  /** 门户账号 user_id（自研引擎不再用镜像表的数字行号）。 */
+  row_id: string;
   name: string;
   displayName: string;
   email: string;
   groups: string[];
 }
-export interface BaserowRow {
+export interface TableRow {
   id: number;
   [key: string]: unknown;
 }
-export interface BaserowRows {
+export interface TableRows {
   count: number;
   next: string | null;
   previous: string | null;
-  results: BaserowRow[];
+  results: TableRow[];
 }
-export interface BaserowOverview {
+export interface TableOverview {
   admin: boolean;
-  workspaces: BaserowWorkspace[];
+  workspaces: TableWorkspace[];
 }
-export interface BaserowMember {
+export interface TableMember {
   id: number;
   user_id: number;
   name: string;
@@ -64,12 +65,12 @@ export interface BaserowMember {
   permissions: string;
 }
 /**
- * Baserow 用户文件（附件）。
+ * Table 用户文件（附件）。
  *
  * `name` 是 user-files 的校验名（哈希串），写回文件字段时必须原样带上；
  * `visible_name` 才是用户可读的原始文件名。
  */
-export interface BaserowFile {
+export interface TableFile {
   url: string;
   name: string;
   visible_name?: string;
@@ -77,38 +78,38 @@ export interface BaserowFile {
   mime?: string;
 }
 
-/** 视图（Baserow 的 view）：表格/画廊/看板/日历/表单都是视图的一种类型。 */
-export interface BaserowViewFilter {
+/** 视图（Table 的 view）：表格/画廊/看板/日历/表单都是视图的一种类型。 */
+export interface TableViewFilter {
   id: number;
   field: number;
   type: string;
   value: string;
   group: number | null;
 }
-export interface BaserowViewSort {
+export interface TableViewSort {
   id: number;
   field: number;
   order: 'ASC' | 'DESC';
   type: string;
 }
-export interface BaserowViewFilterGroup {
+export interface TableViewFilterGroup {
   id: number;
   filter_type: 'AND' | 'OR';
   parent_group: number | null;
 }
-export interface BaserowView {
+export interface TableView {
   id: number;
   name: string;
   type: string;
   order: number;
   filter_type: 'AND' | 'OR';
   filters_disabled: boolean;
-  filters: BaserowViewFilter[];
-  sortings: BaserowViewSort[];
-  filter_groups: BaserowViewFilterGroup[];
+  filters: TableViewFilter[];
+  sortings: TableViewSort[];
+  filter_groups: TableViewFilterGroup[];
 }
-/** 行评论（Baserow 的 row_comments；未开启该能力的部署会返回 402）。 */
-export interface BaserowRowComment {
+/** 行评论（Table 的 row_comments；未开启该能力的部署会返回 402）。 */
+export interface TableRowComment {
   id: number;
   message: string;
   first_name: string;
@@ -117,7 +118,7 @@ export interface BaserowRowComment {
   edited: boolean;
 }
 /** 回收站条目。 */
-export interface BaserowTrashItem {
+export interface TableTrashItem {
   id: number;
   trash_item_id: number;
   trash_item_type: string;
@@ -129,12 +130,12 @@ export interface BaserowTrashItem {
   user_who_trashed: string;
 }
 /** 关联行（link_row）候选。 */
-export interface BaserowLinkRow {
+export interface TableLinkRow {
   id: number;
   label: string;
 }
-/** 视图的字段选项（Baserow 的 grid/gallery/... view field options）。 */
-export interface BaserowViewFieldOption {
+/** 视图的字段选项（Table 的 grid/gallery/... view field options）。 */
+export interface TableViewFieldOption {
   width?: number;
   hidden?: boolean;
   order?: number;
@@ -142,27 +143,27 @@ export interface BaserowViewFieldOption {
 }
 
 /** 种子管理模板的字段描述。 */
-export interface BaserowSeedTemplateField {
+export interface TableSeedTemplateField {
   id: number;
   name: string;
   type: string;
   /** 后端标注的必填字段；缺失时前端按字段语义推断。 */
   required?: boolean;
-  /** 主字段（Baserow 每表必有一个，渲染时置顶）。 */
+  /** 主字段（Table 每表必有一个，渲染时置顶）。 */
   primary?: boolean;
   /** 单选/多选的选项；由模板接口一并给出，省掉一次往返。 */
   select_options?: { id?: number; value: string; color?: string }[];
 }
 
 /** 种子管理模板：工作区 / 数据库 / 表 + 字段。 */
-export interface BaserowSeedTemplate {
+export interface TableSeedTemplate {
   workspaceId: number;
   databaseId: number;
   tableId: number;
-  fields: BaserowSeedTemplateField[];
+  fields: TableSeedTemplateField[];
 }
 
-function baserowRowQuery(p: {
+function tableRowQuery(p: {
   page: number;
   size: number;
   search?: string;
@@ -186,10 +187,10 @@ export type SeedOcrResult = {
   matched?: number;
 };
 
-export const baserowApi = {
-  overview: () => request<BaserowOverview>('/api/baserow/overview'),
+export const datatableApi = {
+  overview: () => request<TableOverview>('/api/datatable/overview'),
   /** 读取种子管理模板（幂等，模板不存在时返回 404）。 */
-  seedTemplate: () => request<BaserowSeedTemplate>('/api/baserow/templates/seed'),
+  seedTemplate: () => request<TableSeedTemplate>('/api/datatable/templates/seed'),
   /**
    * 种子台账的行（全实验室共享的只读视图）。
    *
@@ -203,13 +204,13 @@ export const baserowApi = {
    * 前端**不传表 id**（服务端自己解析），避免变成"随便写任何表"的入口。
    */
   seedCreateRow: (values: Record<string, unknown>) =>
-    request<Record<string, unknown>>('/api/baserow/seed/rows', {
+    request<Record<string, unknown>>('/api/datatable/seed/rows', {
       method: 'POST',
       body: JSON.stringify(values),
     }),
   /** 修改一条种子记录（登录即可；删除与结构变更仍只有管理员）。 */
   seedUpdateRow: (rowId: number, values: Record<string, unknown>) =>
-    request<Record<string, unknown>>(`/api/baserow/seed/rows/${rowId}`, {
+    request<Record<string, unknown>>(`/api/datatable/seed/rows/${rowId}`, {
       method: 'PATCH',
       body: JSON.stringify(values),
     }),
@@ -220,19 +221,19 @@ export const baserowApi = {
     if (p.search) sp.set('search', p.search);
     if (p.order_by) sp.set('order_by', p.order_by);
     const q = sp.toString();
-    return request<{ count: number; next: string | null; previous: string | null; results: BaserowRow[] }>(
-      `/api/baserow/seed/rows${q ? `?${q}` : ''}`,
+    return request<{ count: number; next: string | null; previous: string | null; results: TableRow[] }>(
+      `/api/datatable/seed/rows${q ? `?${q}` : ''}`,
     );
   },
   /** 创建/修复种子管理模板（幂等），返回可用的表与字段。 */
   ensureSeedTemplate: () =>
-    request<BaserowSeedTemplate>('/api/baserow/templates/seed', { method: 'POST' }),
+    request<TableSeedTemplate>('/api/datatable/templates/seed', { method: 'POST' }),
   /** 导入 .xlsx 到指定表（服务端用 openpyxl 解析，表头自动匹配已有字段）。 */
   importExcel: async (tableId: number, file: File): Promise<{ created: number; fields_added: string[]; skipped: number }> => {
     const csrf = readCookie('labspace_csrf');
     const form = new FormData();
     form.append('file', file, file.name || 'import.xlsx');
-    const res = await fetch(`/api/baserow/tables/${tableId}/import/excel`, {
+    const res = await fetch(`/api/datatable/tables/${tableId}/import/excel`, {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -252,7 +253,7 @@ export const baserowApi = {
   },
   /** 导出整表为 .xlsx（管理员）。 */
   exportExcel: async (tableId: number): Promise<Blob> => {
-    const res = await fetch(`/api/baserow/tables/${tableId}/export/excel`, { credentials: 'include' });
+    const res = await fetch(`/api/datatable/tables/${tableId}/export/excel`, { credentials: 'include' });
     if (!res.ok) {
       let detail = `${res.status}`;
       try {
@@ -270,7 +271,7 @@ export const baserowApi = {
     const csrf = readCookie('labspace_csrf');
     const form = new FormData();
     form.append('image', file, file.name || 'label.jpg');
-    const res = await fetch('/api/baserow/seed/ocr', {
+    const res = await fetch('/api/datatable/seed/ocr', {
       method: 'POST',
       credentials: 'include',
       body: form,
@@ -289,17 +290,17 @@ export const baserowApi = {
     return (await res.json()) as SeedOcrResult;
   },
   tables: (databaseId: number) =>
-    request<{ tables: BaserowTableRef[] }>(`/api/baserow/databases/${databaseId}/tables`),
+    request<{ tables: TableTableRef[] }>(`/api/datatable/databases/${databaseId}/tables`),
   fields: (tableId: number) =>
-    request<{ fields: BaserowField[] }>(`/api/baserow/tables/${tableId}/fields`),
+    request<{ fields: TableField[] }>(`/api/datatable/tables/${tableId}/fields`),
   people: (tableId: number) =>
-    request<{ table_id: number; people: BaserowPerson[] }>(`/api/baserow/tables/${tableId}/people`),
+    request<{ table_id: number; people: TablePerson[] }>(`/api/datatable/tables/${tableId}/people`),
   rows: (tableId: number, p: { page: number; size: number; search?: string; order_by?: string; view_id?: number | null }) =>
-    request<BaserowRows>(`/api/baserow/tables/${tableId}/rows?${baserowRowQuery(p)}`),
+    request<TableRows>(`/api/datatable/tables/${tableId}/rows?${tableRowQuery(p)}`),
   /** 视图列表（含各自的筛选与排序）。 */
-  views: (tableId: number) => request<{ views: BaserowView[] }>(`/api/baserow/tables/${tableId}/views`),
+  views: (tableId: number) => request<{ views: TableView[] }>(`/api/datatable/tables/${tableId}/views`),
   createView: (tableId: number, name: string, type: string) =>
-    request<BaserowView>(`/api/baserow/tables/${tableId}/views`, {
+    request<TableView>(`/api/datatable/tables/${tableId}/views`, {
       method: 'POST',
       body: JSON.stringify({ name, type }),
     }),
@@ -308,167 +309,167 @@ export const baserowApi = {
     viewId: number,
     patch: { name?: string; filter_type?: string; filters_disabled?: boolean },
   ) =>
-    request<BaserowView>(`/api/baserow/tables/${tableId}/views/${viewId}`, {
+    request<TableView>(`/api/datatable/tables/${tableId}/views/${viewId}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
   deleteView: (tableId: number, viewId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}/views/${viewId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}/views/${viewId}`, { method: 'DELETE' }),
   createViewFilter: (tableId: number, viewId: number, body: { field: number; type: string; value: string }) =>
-    request<unknown>(`/api/baserow/tables/${tableId}/views/${viewId}/filters`, {
+    request<unknown>(`/api/datatable/tables/${tableId}/views/${viewId}/filters`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
   updateViewFilter: (tableId: number, viewId: number, filterId: number, body: { value?: string; type?: string }) =>
-    request<unknown>(`/api/baserow/tables/${tableId}/views/${viewId}/filters/${filterId}`, {
+    request<unknown>(`/api/datatable/tables/${tableId}/views/${viewId}/filters/${filterId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
   deleteViewFilter: (tableId: number, viewId: number, filterId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}/views/${viewId}/filters/${filterId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}/views/${viewId}/filters/${filterId}`, { method: 'DELETE' }),
   createViewSort: (tableId: number, viewId: number, body: { field: number; order: 'ASC' | 'DESC' }) =>
-    request<unknown>(`/api/baserow/tables/${tableId}/views/${viewId}/sortings`, {
+    request<unknown>(`/api/datatable/tables/${tableId}/views/${viewId}/sortings`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
   updateViewSort: (tableId: number, viewId: number, sortId: number, body: { order: 'ASC' | 'DESC' }) =>
-    request<unknown>(`/api/baserow/tables/${tableId}/views/${viewId}/sortings/${sortId}`, {
+    request<unknown>(`/api/datatable/tables/${tableId}/views/${viewId}/sortings/${sortId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
   deleteViewSort: (tableId: number, viewId: number, sortId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}/views/${viewId}/sortings/${sortId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}/views/${viewId}/sortings/${sortId}`, { method: 'DELETE' }),
   /* 视图筛选分组的增删（POST/DELETE .../views/{id}/filter-groups）没有 UI 入口，
-     服务端仍支持（Baserow 自身能力），前端只读视图详情里的 filter_groups。 */
+     服务端仍支持（Table 自身能力），前端只读视图详情里的 filter_groups。 */
   /** 批量删除记录。 */
   batchDeleteRows: (tableId: number, ids: number[]) =>
-    request<{ deleted: number }>(`/api/baserow/tables/${tableId}/rows/batch-delete`, {
+    request<{ deleted: number }>(`/api/datatable/tables/${tableId}/rows/batch-delete`, {
       method: 'POST',
       body: JSON.stringify({ items: ids }),
     }),
   /** 批量更新记录（items 里每项带 id 与要写的字段）。 */
   batchUpdateRows: (tableId: number, items: Record<string, unknown>[]) =>
-    request<{ updated: number }>(`/api/baserow/tables/${tableId}/rows/batch`, {
+    request<{ updated: number }>(`/api/datatable/tables/${tableId}/rows/batch`, {
       method: 'PATCH',
       body: JSON.stringify({ items }),
     }),
   /** 行评论时间线。 */
   comments: (tableId: number, rowId: number) =>
-    request<{ comments: BaserowRowComment[] }>(`/api/baserow/tables/${tableId}/rows/${rowId}/comments`),
+    request<{ comments: TableRowComment[] }>(`/api/datatable/tables/${tableId}/rows/${rowId}/comments`),
   addComment: (tableId: number, rowId: number, message: string) =>
-    request<unknown>(`/api/baserow/tables/${tableId}/rows/${rowId}/comments`, {
+    request<unknown>(`/api/datatable/tables/${tableId}/rows/${rowId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ message }),
     }),
   /** 关联行候选（link_row 选择器用）。 */
   linkRows: (tableId: number, linkedTableId: number, search = '') =>
-    request<{ primary_field: string; rows: BaserowLinkRow[] }>(
-      `/api/baserow/tables/${tableId}/link-rows/${linkedTableId}?search=${encodeURIComponent(search)}`,
+    request<{ primary_field: string; rows: TableLinkRow[] }>(
+      `/api/datatable/tables/${tableId}/link-rows/${linkedTableId}?search=${encodeURIComponent(search)}`,
     ),
   /** 回收站条目。 */
   trash: (workspaceId: number) =>
-    request<{ count: number; items: BaserowTrashItem[] }>(`/api/baserow/trash?workspace_id=${workspaceId}`),
+    request<{ count: number; items: TableTrashItem[] }>(`/api/datatable/trash?workspace_id=${workspaceId}`),
   /** 视图的字段选项（列宽 / 隐藏 / 顺序）。 */
   viewFieldOptions: (tableId: number, viewId: number) =>
-    request<{ field_options: Record<string, BaserowViewFieldOption> }>(
-      `/api/baserow/tables/${tableId}/views/${viewId}/field-options`,
+    request<{ field_options: Record<string, TableViewFieldOption> }>(
+      `/api/datatable/tables/${tableId}/views/${viewId}/field-options`,
     ),
   /** 更新视图的字段选项。 */
   updateViewFieldOptions: (
     tableId: number,
     viewId: number,
-    fieldOptions: Record<string, BaserowViewFieldOption>,
+    fieldOptions: Record<string, TableViewFieldOption>,
   ) =>
-    request<{ field_options: Record<string, BaserowViewFieldOption> }>(
-      `/api/baserow/tables/${tableId}/views/${viewId}/field-options`,
+    request<{ field_options: Record<string, TableViewFieldOption> }>(
+      `/api/datatable/tables/${tableId}/views/${viewId}/field-options`,
       { method: 'PATCH', body: JSON.stringify({ field_options: fieldOptions }) },
     ),
   /** 从回收站恢复。 */
   restoreTrash: (body: { trash_item_id: number; trash_item_type: string; parent_trash_item_id?: number | null }) =>
-    request<unknown>('/api/baserow/trash/restore', { method: 'POST', body: JSON.stringify(body) }),
+    request<unknown>('/api/datatable/trash/restore', { method: 'POST', body: JSON.stringify(body) }),
   createWorkspace: (name: string) =>
-    request<{ id: number; name: string }>('/api/baserow/workspaces', {
+    request<{ id: number; name: string }>('/api/datatable/workspaces', {
       method: 'POST',
       body: JSON.stringify({ name }),
     }),
   createDatabase: (workspaceId: number, name: string) =>
-    request<{ id: number; name: string }>(`/api/baserow/workspaces/${workspaceId}/databases`, {
+    request<{ id: number; name: string }>(`/api/datatable/workspaces/${workspaceId}/databases`, {
       method: 'POST',
       body: JSON.stringify({ name }),
     }),
   createTable: (databaseId: number, name: string) =>
-    request<{ id: number; name: string }>(`/api/baserow/databases/${databaseId}/tables`, {
+    request<{ id: number; name: string }>(`/api/datatable/databases/${databaseId}/tables`, {
       method: 'POST',
       body: JSON.stringify({ name }),
     }),
   createField: (tableId: number, name: string, type = 'text') =>
-    request<{ id: number; name: string; type: string }>(`/api/baserow/tables/${tableId}/fields`, {
+    request<{ id: number; name: string; type: string }>(`/api/datatable/tables/${tableId}/fields`, {
       method: 'POST',
       body: JSON.stringify({ name, type }),
     }),
   createRow: (tableId: number, values: Record<string, unknown>) =>
-    request<BaserowRow>(`/api/baserow/tables/${tableId}/rows`, {
+    request<TableRow>(`/api/datatable/tables/${tableId}/rows`, {
       method: 'POST',
       body: JSON.stringify(values),
     }),
   updateRow: (tableId: number, rowId: number, values: Record<string, unknown>) =>
-    request<BaserowRow>(`/api/baserow/tables/${tableId}/rows/${rowId}`, {
+    request<TableRow>(`/api/datatable/tables/${tableId}/rows/${rowId}`, {
       method: 'PATCH',
       body: JSON.stringify(values),
     }),
   deleteRow: (tableId: number, rowId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}/rows/${rowId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}/rows/${rowId}`, { method: 'DELETE' }),
   members: (workspaceId: number) =>
-    request<{ members: BaserowMember[] }>(`/api/baserow/workspaces/${workspaceId}/members`),
+    request<{ members: TableMember[] }>(`/api/datatable/workspaces/${workspaceId}/members`),
   inviteMember: (workspaceId: number, email: string, permissions: string) =>
-    request<{ ok?: boolean }>(`/api/baserow/workspaces/${workspaceId}/invite`, {
+    request<{ ok?: boolean }>(`/api/datatable/workspaces/${workspaceId}/invite`, {
       method: 'POST',
       body: JSON.stringify({ email, permissions }),
     }),
   updateMember: (workspaceId: number, memberId: number, permissions: string) =>
-    request<{ ok?: boolean }>(`/api/baserow/workspaces/${workspaceId}/members/${memberId}`, {
+    request<{ ok?: boolean }>(`/api/datatable/workspaces/${workspaceId}/members/${memberId}`, {
       method: 'PATCH',
       body: JSON.stringify({ permissions }),
     }),
   removeMember: (workspaceId: number, memberId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/workspaces/${workspaceId}/members/${memberId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/workspaces/${workspaceId}/members/${memberId}`, { method: 'DELETE' }),
   renameField: (tableId: number, fieldId: number, name: string) =>
-    request<{ ok?: boolean }>(`/api/baserow/tables/${tableId}/fields/${fieldId}`, {
+    request<{ ok?: boolean }>(`/api/datatable/tables/${tableId}/fields/${fieldId}`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
   deleteField: (tableId: number, fieldId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}/fields/${fieldId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}/fields/${fieldId}`, { method: 'DELETE' }),
   deleteTable: (tableId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/tables/${tableId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(`/api/datatable/tables/${tableId}`, { method: 'DELETE' }),
   deleteDatabase: (databaseId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/databases/${databaseId}`, { method: 'DELETE' }),
-  /** 重命名数据表（Baserow 的 application 名称）。 */
+    request<{ ok: boolean }>(`/api/datatable/databases/${databaseId}`, { method: 'DELETE' }),
+  /** 重命名数据表（Table 的 application 名称）。 */
   renameDatabase: (databaseId: number, name: string) =>
-    request<{ id: number; name: string }>(`/api/baserow/databases/${databaseId}`, {
+    request<{ id: number; name: string }>(`/api/datatable/databases/${databaseId}`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
   /** 重命名工作区。 */
   renameWorkspace: (workspaceId: number, name: string) =>
-    request<{ id: number; name: string }>(`/api/baserow/workspaces/${workspaceId}`, {
+    request<{ id: number; name: string }>(`/api/datatable/workspaces/${workspaceId}`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
   /** 删除工作区（其中的数据表与记录一并删除）。 */
   deleteWorkspace: (workspaceId: number) =>
-    request<{ ok: boolean }>(`/api/baserow/workspaces/${workspaceId}`, { method: 'DELETE' }),
-  /** 上传附件到 Baserow 的 user-files，返回可写回文件字段的对象。 */
+    request<{ ok: boolean }>(`/api/datatable/workspaces/${workspaceId}`, { method: 'DELETE' }),
+  /** 上传附件到 Table 的 user-files，返回可写回文件字段的对象。 */
   uploadFile: async (tableId: number, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    return request<BaserowFile>(`/api/baserow/tables/${tableId}/files`, { method: 'POST', body: fd });
+    return request<TableFile>(`/api/datatable/tables/${tableId}/files`, { method: 'POST', body: fd });
   },
   importTable: async (tableId: number, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
     return request<{ created: number; fields_added: string[]; skipped: number }>(
-      `/api/baserow/tables/${tableId}/import`,
+      `/api/datatable/tables/${tableId}/import`,
       { method: 'POST', body: fd },
     );
   },
