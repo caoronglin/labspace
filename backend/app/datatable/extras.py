@@ -9,6 +9,7 @@ import csv
 import io
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 from . import store
@@ -21,6 +22,7 @@ from .service import (
     field_payload,
     require_role,
     row_payload,
+    user_id_of,
     workspace_of,
 )
 
@@ -34,7 +36,7 @@ MAX_IMPORT_ROWS = 5000
 
 
 def list_members(workspace_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
-    require_role(workspace_id, user["user_id"], "viewer")
+    require_role(workspace_id, user_id_of(user), "viewer")
     members = store.list_members(workspace_id)
     out = []
     for index, member in enumerate(members):
@@ -56,7 +58,7 @@ def invite_member(workspace_id: int, email: str, role: str, user: dict[str, Any]
     邮箱必须在账号目录里能查到：直接写一个邮箱进成员表会造出
     「指向不存在账号」的成员，之后谁也删不掉它。
     """
-    require_role(workspace_id, user["user_id"], "admin")
+    require_role(workspace_id, user_id_of(user), "admin")
     if role not in ("admin", "editor", "viewer"):
         raise FieldError("角色必须是 admin / editor / viewer")
     target = _find_account_by_email(email)
@@ -74,7 +76,7 @@ def invite_member(workspace_id: int, email: str, role: str, user: dict[str, Any]
 
 
 def update_member(workspace_id: int, member_id: int, role: str, user: dict[str, Any]) -> dict[str, Any]:
-    require_role(workspace_id, user["user_id"], "admin")
+    require_role(workspace_id, user_id_of(user), "admin")
     if role not in ("admin", "editor", "viewer"):
         raise FieldError("角色必须是 admin / editor / viewer")
     members = list_members(workspace_id, user)
@@ -87,7 +89,7 @@ def update_member(workspace_id: int, member_id: int, role: str, user: dict[str, 
 
 
 def remove_member(workspace_id: int, member_id: int, user: dict[str, Any]) -> None:
-    require_role(workspace_id, user["user_id"], "admin")
+    require_role(workspace_id, user_id_of(user), "admin")
     members = list_members(workspace_id, user)
     match = next((m for m in members if int(m["id"]) == int(member_id)), None)
     if match is None:
@@ -125,7 +127,7 @@ def list_people(table_id: int, user: dict[str, Any]) -> dict[str, Any]:
     没有必要再造一份影子数据。
     """
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "viewer")
+    require_role(int(workspace["id"]), user_id_of(user), "viewer")
     people: list[dict[str, Any]] = []
     try:
         from .. import accounts as accounts_mod
@@ -165,9 +167,9 @@ def link_rows(
     第二个返回值是被关联表的主字段名，前端用它做显示标签。
     """
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "viewer")
+    require_role(int(workspace["id"]), user_id_of(user), "viewer")
     linked_workspace = workspace_of(linked_table_id)
-    require_role(int(linked_workspace["id"]), user["user_id"], "viewer")
+    require_role(int(linked_workspace["id"]), user_id_of(user), "viewer")
 
     linked_fields = store.list_fields(linked_table_id)
     if not linked_fields:
@@ -193,7 +195,7 @@ def link_rows(
 
 def view_field_options(table_id: int, view_id: int, user: dict[str, Any]) -> dict[str, Any]:
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "viewer")
+    require_role(int(workspace["id"]), user_id_of(user), "viewer")
     view = store.get_view(view_id)
     if view is None or int(view["table_id"]) != int(table_id):
         raise NotFoundError("视图不存在")
@@ -207,7 +209,7 @@ def update_view_field_options(
     user: dict[str, Any],
 ) -> dict[str, Any]:
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "editor")
+    require_role(int(workspace["id"]), user_id_of(user), "editor")
     view = store.get_view(view_id)
     if view is None or int(view["table_id"]) != int(table_id):
         raise NotFoundError("视图不存在")
@@ -228,7 +230,7 @@ def import_csv(table_id: int, content: str, user: dict[str, Any]) -> dict[str, A
     已有行不会被覆盖 —— 导入是追加语义。
     """
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "editor")
+    require_role(int(workspace["id"]), user_id_of(user), "editor")
     fields = store.list_fields(table_id)
     payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(fields)]
     by_name = {str(p["name"]): p for p in payloads}
@@ -262,7 +264,7 @@ def import_csv(table_id: int, content: str, user: dict[str, Any]) -> dict[str, A
             data = _coerce_by_name(values, payloads)
         except FieldError:
             continue
-        store.create_row(table_id, data, user["user_id"], position)
+        store.create_row(table_id, data, user_id_of(user), position)
         position += 1
         imported += 1
     _audit(user, "datatable.row.import", f"table:{table_id}", {"count": imported})
@@ -282,7 +284,7 @@ def _coerce_by_name(values: dict[str, Any], payloads: list[dict[str, Any]]) -> d
 def export_excel(table_id: int, user: dict[str, Any]) -> bytes:
     """导出为 .xlsx。"""
     table, workspace = _table_workspace(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "viewer")
+    require_role(int(workspace["id"]), user_id_of(user), "viewer")
     fields = store.list_fields(table_id)
     payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(fields)]
 
@@ -308,7 +310,7 @@ def export_excel(table_id: int, user: dict[str, Any]) -> bytes:
 def import_excel(table_id: int, content: bytes, user: dict[str, Any]) -> dict[str, Any]:
     """从 .xlsx 导入行（第一行当表头）。"""
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "editor")
+    require_role(int(workspace["id"]), user_id_of(user), "editor")
     fields = store.list_fields(table_id)
     payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(fields)]
     by_name = {str(p["name"]): p for p in payloads}
@@ -352,7 +354,7 @@ def import_excel(table_id: int, content: bytes, user: dict[str, Any]) -> dict[st
             data = _coerce_by_name(values, payloads)
         except FieldError:
             continue
-        store.create_row(table_id, data, user["user_id"], position)
+        store.create_row(table_id, data, user_id_of(user), position)
         position += 1
         imported += 1
     workbook.close()
@@ -370,7 +372,7 @@ def upload_file(table_id: int, filename: str, content: bytes, mime: str, user: d
     不另开一套权限。
     """
     workspace = workspace_of(table_id)
-    require_role(int(workspace["id"]), user["user_id"], "editor")
+    require_role(int(workspace["id"]), user_id_of(user), "editor")
     if not content:
         raise FieldError("附件内容为空")
     if len(content) > MAX_ATTACHMENT_BYTES:
@@ -378,9 +380,10 @@ def upload_file(table_id: int, filename: str, content: bytes, mime: str, user: d
     safe = os.path.basename(filename or "attachment.bin").replace("..", "_")[:120]
 
     from ..config import settings
+    from ..routers.deps import safe_component
 
-    root = settings.users_root
-    user_dir = root / user["user_id"]
+    # 用户 id 进路径前必须过白名单，否则 user_id 里的 ../ 会写到别人目录。
+    user_dir = Path(settings.users_root) / safe_component(user_id_of(user))
     user_dir.mkdir(parents=True, exist_ok=True)
     stored = user_dir / f"dt-{int(time.time() * 1000)}-{safe}"
     stored.write_bytes(content)
@@ -406,7 +409,7 @@ def list_trash(workspace_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
     ``labspace.dt_trash``，恢复时按记录重建。字段与数据仍在原处，
     删表时数据一并删除（表是级联的），因此只支持恢复行。
     """
-    require_role(workspace_id, user["user_id"], "admin")
+    require_role(workspace_id, user_id_of(user), "admin")
     rows = store.list_trash(workspace_id)
     return [
         {
@@ -429,7 +432,7 @@ def restore_trash(trash_item_id: int, user: dict[str, Any]) -> dict[str, Any]:
     if item is None:
         raise NotFoundError("回收站条目不存在")
     workspace_id = int(item["workspace_id"])
-    require_role(workspace_id, user["user_id"], "admin")
+    require_role(workspace_id, user_id_of(user), "admin")
     restored = store.restore_trash(int(trash_item_id))
     _audit(user, "datatable.trash.restore", f"trash:{trash_item_id}", {"type": item["item_type"]})
     return {"restored": bool(restored)}
@@ -463,7 +466,7 @@ def ensure_seed_template(user: dict[str, Any]) -> dict[str, Any]:
     模板是全实验室共享的：放在一个固定名字的工作区里，任何人进来都能用，
     但只有 admin 能改结构。
     """
-    workspace_id = store.ensure_workspace("种子管理台账", user["user_id"], shared=True)
+    workspace_id = store.ensure_workspace("种子管理台账", user_id_of(user), shared=True)
     database_id = store.ensure_database(workspace_id, "种子台账")
     table_id = store.ensure_table(database_id, "种子资源")
     existing = {str(f["name"]) for f in store.list_fields(table_id)}

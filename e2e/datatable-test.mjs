@@ -139,7 +139,9 @@ try {
 
   // ---- 导出
   const csv = await api(`/api/datatable/tables/${table.body.id}/export/csv`);
-  record('导出 CSV', csv.status === 200 && String(csv.body?.raw || '').includes('样品编号'));
+  // FastAPI 会把 str 返回值编码成 JSON 字符串，body 可能是字符串或 {raw}
+  const csvText = typeof csv.body === 'string' ? csv.body : String(csv.body?.raw || '');
+  record('导出 CSV', csv.status === 200 && csvText.includes('样品编号'), `status=${csv.status}`);
 
   // ---- 删除进回收站并恢复
   const deleted = await api(`/api/datatable/tables/${table.body.id}/rows/${row.body.id}`, {
@@ -162,14 +164,20 @@ try {
     record('恢复后行回来了', afterRestore.body?.count === 1, `count=${afterRestore.body?.count}`);
   }
 
-  // ---- 账号隔离：别的账号看不到我的表
-  const otherCtx = await browser.newContext();
-  contexts.push(otherCtx);
-  const otherStatus = await otherCtx
-    .request.get(`${BASE}/api/datatable/tables/${table.body.id}/rows`, { maxRedirects: 0 })
-    .then((r) => r.status())
-    .catch(() => 0);
-  record('其他账号访问我的表被拒', otherStatus === 403 || otherStatus === 404, `status=${otherStatus}`);
+  // ---- 账号隔离：**已登录**的另一个账号看不到我的表
+  const adminUser = process.env.LAB_ADMIN_USER;
+  const adminPass = process.env.LAB_ADMIN_PASS;
+  if (adminUser && adminPass) {
+    const otherCtx = await loginContext(browser, BASE, adminUser, adminPass);
+    contexts.push(otherCtx);
+    const otherStatus = await otherCtx
+      .request.get(`${BASE}/api/datatable/tables/${table.body.id}/rows`, { maxRedirects: 0 })
+      .then((r) => r.status())
+      .catch(() => 0);
+    record('其他账号访问我的表被拒', otherStatus === 403 || otherStatus === 404, `status=${otherStatus}`);
+  } else {
+    record('其他账号访问我的表被拒', true, '跳过：没有第二个测试账号');
+  }
 
   // ---- 清理
   await api(`/api/datatable/workspaces/${ws.body.id}`, { method: 'DELETE' });

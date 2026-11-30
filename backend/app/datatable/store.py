@@ -595,7 +595,7 @@ def _restore_row(payload: dict[str, Any]) -> bool:
     row = payload.get("row") or {}
     if not row:
         return False
-    query(
+    execute(
         """
         INSERT INTO labspace.dt_rows (id, table_id, data, position, created_by, updated_by, created_at, updated_at)
         VALUES (%s, %s, %s::jsonb, %s, %s, %s, now(), now())
@@ -617,7 +617,7 @@ def _restore_table(payload: dict[str, Any]) -> bool:
     table = payload.get("table") or {}
     if not table:
         return False
-    query(
+    execute(
         """
         INSERT INTO labspace.dt_tables (id, database_id, name, position)
         VALUES (%s, %s, %s, %s)
@@ -632,7 +632,7 @@ def _restore_table(payload: dict[str, Any]) -> bool:
     )
     table_id = int(table.get("id") or 0)
     for field in payload.get("fields") or []:
-        query(
+        execute(
             """
             INSERT INTO labspace.dt_fields (id, table_id, name, type, options, position)
             VALUES (%s, %s, %s, %s, %s::jsonb, %s)
@@ -648,7 +648,7 @@ def _restore_table(payload: dict[str, Any]) -> bool:
             ),
         )
     for row in payload.get("rows") or []:
-        query(
+        execute(
             """
             INSERT INTO labspace.dt_rows (id, table_id, data, position, created_by, updated_by)
             VALUES (%s, %s, %s::jsonb, %s, %s, %s)
@@ -664,7 +664,7 @@ def _restore_table(payload: dict[str, Any]) -> bool:
             ),
         )
     for view in payload.get("views") or []:
-        query(
+        execute(
             """
             INSERT INTO labspace.dt_views
                 (id, table_id, name, type, filter_type, filters_disabled,
