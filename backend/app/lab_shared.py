@@ -26,11 +26,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import accounts, db
+from . import accounts, audit, db
 from .admin_research import labgo_admin, labgo_user_request
 from .config import settings
 from .security import has_role, require_csrf, require_user
-from . import audit
 
 log = logging.getLogger("labspace.labshared")
 

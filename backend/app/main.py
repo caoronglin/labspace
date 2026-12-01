@@ -43,9 +43,6 @@ from . import (
     background as background_mod,
 )
 from . import (
-    baserow as baserow_mod,
-)
-from . import (
     biotools_proxy as biotools_proxy_mod,
 )
 from . import (
@@ -83,9 +80,6 @@ from . import (
 )
 from . import (
     office as office_mod,
-)
-from . import (
-    seed_tables as seed_tables_mod,
 )
 from . import (
     snapotter as snapotter_mod,
@@ -202,7 +196,6 @@ app.include_router(weather_mod.router)
 app.include_router(sso_mod.router)
 app.include_router(wecom_mod.router)
 app.include_router(debug_api_mod.router)
-app.include_router(baserow_mod.router)
 # 自研多维表格（PostgreSQL 原生实现）：取代外部 Baserow 实例
 app.include_router(datatable_mod.router)
 # 统一生信工具（Biopython + scikit-bio）：取代已废弃的 CropGenome 序列工具，纯计算只读
@@ -218,7 +211,6 @@ app.include_router(admin_research_mod.router)
 app.include_router(admin_research_mod.student_router)
 app.include_router(meetings_mod.router)
 app.include_router(lab_shared_mod.router)
-app.include_router(seed_tables_mod.router)
 
 
 @app.middleware("http")

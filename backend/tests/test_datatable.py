@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from app.datatable import extras, fields, filters, service
+from app.datatable import extras, fields, filters, inventory, service
 
 # ------------------------------------------------------------------ 字段类型
 
@@ -223,6 +223,9 @@ class FakeStore:
 
     def get_table(self, table_id: int):
         return self.tables.get(int(table_id))
+
+    def list_all_tables(self):
+        return list(self.tables.values())
 
     def delete_table(self, table_id: int):
         self.tables.pop(int(table_id), None)
@@ -786,3 +789,129 @@ def test_link_rows_returns_candidates(dt):
     candidates, primary = extras.link_rows(table_id, other, "候选一", user)
     assert [c["label"] for c in candidates] == ["候选一"]
     assert primary == "名称"
+
+
+# ------------------------------------------------------------------ 库存发布
+
+
+def test_inventory_publish_creates_tables_and_rows(dt, monkeypatch):
+    """库存发布到自研引擎：建工作区/库/表，字段与去重键都按预期。"""
+    monkeypatch.setattr(inventory, "store", dt)
+    items = [
+        {
+            "id": 1,
+            "owner": "张三",
+            "kind": "sample",
+            "name": "拟南芥种子",
+            "code": "AR-001",
+            "location": "4℃ 冰箱 A",
+            "quantity": 12.5,
+            "unit": "g",
+            "low_threshold": 2.0,
+            "metadata": {"spec": "Col-0"},
+            "notes": "2026 春",
+        }
+    ]
+    txs = [
+        {
+            "id": 1,
+            "item_id": 1,
+            "item_name": "拟南芥种子",
+            "delta": -0.5,
+            "kind": "out",
+            "reason": "取样",
+            "operator": "李四",
+            "created_at": "2026-11-30T10:00:00",
+        }
+    ]
+
+    async def fake_items():
+        return items
+
+    async def fake_txs():
+        return txs
+
+    monkeypatch.setattr(inventory, "_read_items", fake_items)
+    monkeypatch.setattr(inventory, "_read_txs", fake_txs)
+
+    import asyncio
+
+    admin = {"user_id": "admin-1", "roles": ["lab-admin"]}
+    result = asyncio.run(inventory.publish(admin))
+
+    assert result["workspaceName"] == inventory.WORKSPACE_NAME
+    assert result["databaseName"] == inventory.DATABASE_NAME
+    names = [t["name"] for t in result["tables"]]
+    assert names == [inventory.ITEMS_TABLE_NAME, inventory.TX_TABLE_NAME]
+    assert result["tables"][0]["inserted"] == 1
+    assert result["tables"][1]["inserted"] == 1
+
+    item_table = result["tables"][0]["id"]
+    fields = service.fields_payload(item_table)
+    assert [f["name"] for f in fields] == [name for name, _ in inventory.ITEM_FIELDS]
+    row = service.list_rows(item_table, admin)["results"][0]
+    assert row["名称"] == "拟南芥种子"
+    assert row["数量"] == 12.5
+    assert row["类别"] == "样品"
+
+
+def test_inventory_publish_is_idempotent(dt, monkeypatch):
+    """重复发布只补齐缺失数据，不重复插行。"""
+    monkeypatch.setattr(inventory, "store", dt)
+
+    async def one_item():
+        return [
+            {
+                "id": 1,
+                "owner": "张三",
+                "kind": "sample",
+                "name": "样品 A",
+                "code": "A-1",
+                "location": "",
+                "quantity": 1.0,
+                "unit": "份",
+                "low_threshold": 0.0,
+                "metadata": {},
+                "notes": "",
+            }
+        ]
+
+    async def no_txs():
+        return []
+
+    monkeypatch.setattr(inventory, "_read_items", one_item)
+    monkeypatch.setattr(inventory, "_read_txs", no_txs)
+
+    import asyncio
+
+    admin = {"user_id": "admin-1", "roles": ["lab-admin"]}
+    first = asyncio.run(inventory.publish(admin))
+    second = asyncio.run(inventory.publish(admin))
+
+    assert first["tables"][0]["inserted"] == 1
+    assert second["tables"][0]["inserted"] == 0
+    assert second["tables"][0]["removed"] == 0
+    assert service.list_rows(first["tables"][0]["id"], admin)["count"] == 1
+
+
+def test_inventory_publish_requires_admin(monkeypatch):
+    import asyncio
+
+    with pytest.raises(Exception) as exc:
+        asyncio.run(inventory.publish({"user_id": "u1", "roles": ["student"]}))
+    assert "admin" in str(exc.value).lower() or "403" in str(exc.value)
+
+
+def test_scrub_user_removes_dangling_people_ids(dt, monkeypatch):
+    """账号被硬删除后，人员字段里的悬空 id 要被抹掉，行本身保留。"""
+    monkeypatch.setattr(inventory, "store", dt)
+    _, table_id = _seed_table(dt)
+    user = _user()
+    service.create_field(table_id, "负责人", "people", {}, user)
+    row = service.create_row(table_id, {"名称": "样品 A", "负责人": ["u1", "u2"]}, user)
+
+    touched = inventory.scrub_user("u1")
+    assert touched == 1
+    refreshed = dt.get_row(row["id"])
+    people_field = next(f for f in dt.list_fields(table_id) if f["type"] == "people")
+    assert refreshed["data"][str(people_field["id"])] == ["u2"]

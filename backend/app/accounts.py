@@ -35,7 +35,6 @@ from psycopg2 import pool as pgpool
 from psycopg2 import sql
 
 from . import account_security, audit
-from . import baserow as baserow_mod
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", DeprecationWarning)
@@ -1254,12 +1253,15 @@ async def delete_account(
     purged["casdoor.user"] = _execute(
         'DELETE FROM public."user" WHERE owner = %s AND name = %s', (OWNER, name)
     )
-    if email:
+    if subject:
         try:
-            purged["baserow"] = await baserow_mod.purge_user(email)
-        except Exception:  # noqa: BLE001 - Baserow 不可用时不应阻塞账号硬删除
-            purged["baserow"] = -1
-            log.warning("baserow purge failed for %s", name, exc_info=True)
+            # 自研多维表格：把被删账号从所有人员字段里抹掉，避免悬空引用。
+            from .datatable import inventory as datatable_inventory
+
+            purged["datatable"] = datatable_inventory.scrub_user(subject)
+        except Exception:  # noqa: BLE001 - 清理失败不应阻塞账号硬删除
+            purged["datatable"] = -1
+            log.warning("datatable scrub failed for %s", name, exc_info=True)
 
     _audit(
         actor,

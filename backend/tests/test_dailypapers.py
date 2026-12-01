@@ -18,10 +18,10 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from app.routers import search as search_router_mod  # 路由已迁出 main
 from app import dailypapers, db
 from app.config import settings
 from app.literature_sources import Paper, SearchResult
+from app.routers import search as search_router_mod  # 路由已迁出 main
 
 DAY = date(2026, 11, 10)
 

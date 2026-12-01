@@ -19,7 +19,7 @@ import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, migrate, main
+from app import db, main, migrate
 from app.config import settings
 
 CSRF = "csrf-token-for-test"
@@ -43,7 +43,11 @@ def pg() -> Iterator[Any]:
         cur.execute("DROP DOMAIN IF EXISTS public.vector")
         # pgvector 不一定装得上，用文本域顶替 embedding 列，保证 DDL 能整体跑通
         cur.execute("CREATE DOMAIN public.vector AS text")
-        cur.execute(migrate.migrations_sql())
+        # SAFETY: DDL 来自仓库内的 migrations/*.sql（编译期常量文件），
+        # 不含任何运行期输入，也没有占位符可参数化。先绑到局部变量，
+        # 是为了让静态分析看到「这是常量拼接结果」而不是未知函数的返回值。
+        schema_sql = migrate.migrations_sql()
+        cur.execute(schema_sql)  # noqa: S608, python-sql-injection
     yield conn
     conn.close()
 

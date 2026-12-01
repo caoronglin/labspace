@@ -28,11 +28,11 @@ import (
 	"labspace.local/go-core/internal/endpoints"
 	"labspace.local/go-core/internal/fileaudit"
 	"labspace.local/go-core/internal/guard"
-	"labspace.local/go-core/internal/oidc"
 	"labspace.local/go-core/internal/health"
 	"labspace.local/go-core/internal/httpapi"
 	"labspace.local/go-core/internal/labfiles"
 	"labspace.local/go-core/internal/lifedb"
+	"labspace.local/go-core/internal/oidc"
 	_ "labspace.local/go-core/internal/pgwire" // registers database/sql driver "pgwire"
 	"labspace.local/go-core/internal/platform"
 	"labspace.local/go-core/internal/plot"
@@ -271,33 +271,33 @@ func main() {
 	}
 
 	server := &httpapi.Server{
-		Verify:       verifier,
-		Session:      sess,
-		OIDC:         oidcProvider,
-		PublicURL:    strings.TrimRight(os.Getenv("LABSPACE_PUBLIC_URL"), "/"),
-		AllowedHosts: splitEnv("LABSPACE_ALLOWED_HOSTS", ""),
+		Verify:           verifier,
+		Session:          sess,
+		OIDC:             oidcProvider,
+		PublicURL:        strings.TrimRight(os.Getenv("LABSPACE_PUBLIC_URL"), "/"),
+		AllowedHosts:     splitEnv("LABSPACE_ALLOWED_HOSTS", ""),
 		DefaultEntryHost: os.Getenv("LABSPACE_DEFAULT_ENTRY_HOST"),
-		Files:        fileRegistry,
-		FileAudit:    auditStore,
-		LifeDB:       lifedb.New(),
-		Registry:     registry.New(),
-		Platform:     platform.Default(),
-		Catalog:      catalog.Default(),
-		Search:       searchSvc,
-		Vault:        newVault(),
-		Health:       healthProber,
-		Embed:        embedProber,
-		Corpus:       corpusIdx,
-		WebSearch:    websearch.New(os.Getenv("SEARXNG_BASE_URL")),
-		ServiceToken: os.Getenv("LABSPACE_SERVICE_TOKEN"),
-		BackendBase:  env("LABSPACE_BACKEND_BASE", "http://127.0.0.1:8088"),
-		Endpoints:    epMap,
-		Workbench:    wbHandler,
-		Plot:         plotHandler,
-		Portal:       portalHandler,
-		SnapOtter:    snapHandler,
-		DBAPIs:       dbHandler,
-		Colors:       colorLab(),
+		Files:            fileRegistry,
+		FileAudit:        auditStore,
+		LifeDB:           lifedb.New(),
+		Registry:         registry.New(),
+		Platform:         platform.Default(),
+		Catalog:          catalog.Default(),
+		Search:           searchSvc,
+		Vault:            newVault(),
+		Health:           healthProber,
+		Embed:            embedProber,
+		Corpus:           corpusIdx,
+		WebSearch:        websearch.New(os.Getenv("SEARXNG_BASE_URL")),
+		ServiceToken:     os.Getenv("LABSPACE_SERVICE_TOKEN"),
+		BackendBase:      env("LABSPACE_BACKEND_BASE", "http://127.0.0.1:8088"),
+		Endpoints:        epMap,
+		Workbench:        wbHandler,
+		Plot:             plotHandler,
+		Portal:           portalHandler,
+		SnapOtter:        snapHandler,
+		DBAPIs:           dbHandler,
+		Colors:           colorLab(),
 	}
 
 	addr := env("LABGO_ADDR", "127.0.0.1:8122")

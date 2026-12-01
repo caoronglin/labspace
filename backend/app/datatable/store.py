@@ -164,6 +164,11 @@ def create_table(database_id: int, name: str, position: int = 0) -> dict[str, An
     return rows[0]
 
 
+def list_all_tables() -> list[dict[str, Any]]:
+    """所有数据表（跨数据库）。清理账号残留时需要遍历全部表。"""
+    return query("SELECT id, database_id, name, position, created_at FROM labspace.dt_tables ORDER BY id")
+
+
 def get_table(table_id: int) -> dict[str, Any] | None:
     rows = query(
         "SELECT id, database_id, name, position, created_at FROM labspace.dt_tables WHERE id = %s",

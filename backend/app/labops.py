@@ -32,7 +32,8 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import db, inventory_baserow, modelsvc, semantic
+from . import db, modelsvc, semantic
+from .datatable import inventory as datatable_inventory
 from .security import has_role, require_csrf, require_user
 
 router = APIRouter(prefix="/api/labops", tags=["labops"])
@@ -507,7 +508,7 @@ async def inventory_low(user: dict = Depends(require_user)) -> dict:
 @router.post("/inventory/publish", dependencies=[Depends(require_csrf)])
 async def inventory_publish(user: dict = Depends(require_user)) -> dict[str, Any]:
     """把本地库存发布成多维表格工作区「实验室物资」（幂等，不改动本地数据）。"""
-    return await inventory_baserow.publish(user)
+    return await datatable_inventory.publish(user)
 
 
 # ---------------------------------------------------------------- 流水线

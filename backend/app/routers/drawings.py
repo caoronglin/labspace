@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import db
 from ..config import settings
@@ -15,7 +15,6 @@ from ..routers.deps import (
     safe_component as _safe_component,
 )
 from ..security import require_csrf, require_user
-import json
 
 router = APIRouter()
 

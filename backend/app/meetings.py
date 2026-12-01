@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from . import db
+from . import audit, db
 from .admin_research import (
     casdoor_user_by_id,
     casdoor_user_by_name,
@@ -38,7 +38,6 @@ from .admin_research import (
 from .config import settings
 from .security import has_role, require_csrf, require_user
 from .uploads import read_upload_capped
-from . import audit
 
 log = logging.getLogger("labspace.meetings")
 

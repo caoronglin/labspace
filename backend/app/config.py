@@ -138,10 +138,6 @@ class Settings:
     # 宿主机运维服务（兼容旧配置；lab-oidc-sync 已下线，当前仅 restic 快照删除使用）。
     # 只用于必须在本机 root 环境执行的动作（目前是 restic 快照删除）。
     oidc_sync_url: str = os.getenv("LABSPACE_OIDC_SYNC_URL", "").rstrip("/")
-    # Baserow 数据表（容器内网地址；管理员凭据仅从 600 权限文件读取）
-    baserow_url: str = os.getenv("LABSPACE_BASEROW_URL", "http://lab-baserow").rstrip("/")
-    baserow_host: str = os.getenv("LABSPACE_BASEROW_HOST", "192.0.2.10:8094")
-    baserow_admin_file: str = os.getenv("LABSPACE_BASEROW_ADMIN_FILE", "/etc/labspace/baserow-admin.txt")
 
 
 settings = Settings()
