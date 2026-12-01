@@ -1,6 +1,6 @@
 # SERVICE_INTEGRATION.md — 各服务集成方式与限制
 
-集成原则：**能自绘的用门户原生 Ant Design 页面**（Baserow 多维表格、PDF 工具箱、邮件列表、SSH/SFTP 工作台）；不能自绘的走链接或受控 iframe，并统一由 nginx 做门户会话鉴权。旧第三方 WebSSH 已下架，现由自研 SSH 网关承担。
+集成原则：**能自绘的用门户原生 Ant Design 页面**（自研多维表格、PDF 工具箱、邮件列表、SSH/SFTP 工作台）；不能自绘的走链接或受控 iframe，并统一由 nginx 做门户会话鉴权。旧第三方 WebSSH 已下架，现由自研 SSH 网关承担；外部表格服务 Baserow 也已由自研引擎取代（见 `docs/DATATABLE.md`）。
 
 | 服务 | 集成方式 | 入口 | 验证 |
 | --- | --- | --- | --- |

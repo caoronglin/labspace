@@ -55,7 +55,7 @@ React 19 + TypeScript + Vite + Ant Design 6 的内网统一门户，聚合实验
 > **端口对照**（与 `podman ps` 实际映射一致）：
 > 门户 `:80`（宿主机 nginx）；draw.io `:8082`（`lab-drawio` 容器直出）、SnapOtter `:8092`（`lab-snapotter` 容器直出）；
 > Linux 命令、JBrowse、生信实训与 Primer3 的正式入口均走门户同源路径；旧直连端口只保留回环或已关闭；
-> Baserow `:8094`（宿主机 nginx → `lab-baserow` 127.0.0.1:8096，容器端口仅回环）；
+> 多维表格已自研：数据在平台自己的 PostgreSQL，走门户同源 `/api/datatable/*`，不再有独立容器；
 > SearXNG 容器仅监听回环 127.0.0.1:8081，对外统一走门户 `/search`。
 
 Tailscale 入口为 `http://198.51.100.71/`（同端口）。访问控制由独立 nftables 表 `labfilter` 承担：**normal 档**（默认）LAN 只放行对外入口端口，文件核心/后端/备份等内部服务只走 Tailscale；**strict 档** LAN 只留 DNS，全部访问强制走 Tailscale。切换：`ops/lab-firewall-mode.sh normal|strict|confirm|status`。
@@ -116,7 +116,7 @@ labspace/
 ├── agent/               助手技能（pi 网关已于 2026-11-10 下线，助手改由 AgentScope 提供）
 │   └── skills/          技能内容：deep-research / literature-search / plant-database-search / research-workflow
 ├── deploy/
-│   ├── compose.yaml     backend + ssh-gateway + latex-compile + drawio + pdf2zh + baserow
+│   ├── compose.yaml     编排定义（生产实际跑 /opt/labstack/compose/labstack.yaml）
 │   ├── .env             真实凭据（0600，不入库）
 │   ├── ssh-gateway/     自研 FastAPI + AsyncSSH 网关（连接/指纹/会话/SFTP/审计）
 │   └── nginx/labspace.conf

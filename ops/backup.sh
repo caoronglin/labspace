@@ -136,18 +136,8 @@ dump_pg lab-postgres postgres casdoor casdoor.dump || PG_FAIL=1
 dump_pg lab-postgres postgres cropgenome cropgenome.dump || PG_FAIL=1
 dump_pg lab-snapotter-postgres snapotter snapotter snapotter.dump || PG_FAIL=1
 
-# Baserow 的 PostgreSQL 跑在容器内部，用容器内的 peer 认证做逻辑备份，
-# 避免直接拷贝正在写入的 PGDATA 得到不一致快照。
-if podman inspect lab-baserow >/dev/null 2>&1; then
-  if podman exec -u postgres lab-baserow pg_dump -Fc baserow >"$STAGE/baserow.dump" 2>"$STAGE/baserow.dump.err"; then
-    rm -f "$STAGE/baserow.dump.err"
-    log "数据库已导出：baserow ($(du -h "$STAGE/baserow.dump" | cut -f1))"
-  else
-    log "WARN: baserow 备份失败：$(tr '\n' ' ' <"$STAGE/baserow.dump.err")"
-    rm -f "$STAGE/baserow.dump" "$STAGE/baserow.dump.err"
-    PG_FAIL=1
-  fi
-fi
+# 多维表格已自研：数据就在 labspace 库（dt_* 表），已由上面的 labspace.dump 覆盖，
+# 不再需要单独备份外部表格服务的数据库。
 
 if [ "$PG_FAIL" -ne 0 ]; then
   die "至少一个数据库导出失败，终止本次备份（避免静默缺失）"
@@ -189,7 +179,6 @@ EXTRA_ARGS=(
   --exclude='/srv/labdata/qdrant'
   --exclude='/srv/labdata/labgo/trash'
   --exclude='/tmp'
-  --exclude='/srv/labdata/baserow/postgres'
   # —— 减量（基因组）：公共参考序列的**派生索引**体积远大于原始数据
   #    （三个物种光索引就 25 GB+），而且都能重新生成：
   #    *.bt2   BWA 索引（bwa index 几秒重建）
@@ -234,7 +223,6 @@ else
     "$STAGE"
     /srv/lab
     /srv/labdata/bioinfo-training
-    /srv/labdata/baserow
     /srv/labdata/jbrowse
     /srv/labdata/labops
     /srv/labdata/labgo

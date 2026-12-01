@@ -4,6 +4,10 @@
 历史踩坑与中间过程见 [PHASE2_STATUS.md](PHASE2_STATUS.md)，本文件只记最终结果，
 两者不冲突：STATUS 记「当时发生了什么」，本文件记「交付时是什么样」。
 
+> **历史记录**：本文中的 `BaserowPage` / `baserow/` 模块已随自研多维表格引擎改为
+> `TablePage` / `datatable/`，外部表格服务 Baserow 于 2026-12-01 移除。
+> 行数与拆分结论仍成立，只是命名变了；当前做法见 [DATATABLE.md](DATATABLE.md)。
+
 ## 交付时间与环境
 
 - 仓库：`/opt/labspace`，公开源 `caoronglin/labspace`

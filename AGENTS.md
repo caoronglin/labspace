@@ -112,7 +112,6 @@ ops/labstack.sh pull <image>
 3. **gosu 卡死**：Postgres/Redis/SnapOtter 的 entrypoint 用 gosu 降权，Podman 下 100% CPU 不返回；
    全部用 `user:` 直接指定镜像内 uid（pgvector 999、alpine postgres 70、redis 999:1000、snapotter 999）。
 4. **dnsmasq 占 53**：收窄到 `127.0.0.1` 与内网 IP，让出 `10.89.0.1:53`。
-5. **Baserow**：需 `init: false`（自带 supervisord）并传 `BASEROW_EXTRA_ALLOWED_HOSTS`。
 6. **healthcheck 转义**：`podman-compose 1.3.0` 会把 `test` 数组转义坏，
    biotools/latex 显示 unhealthy 但服务正常；以容器内探测为准。
 7. **宿主机服务地址**：容器访问宿主机服务要用 Podman 网关 `10.89.0.1`（不是 Docker 的 `10.88.0.1`）；

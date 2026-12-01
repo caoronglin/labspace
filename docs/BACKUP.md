@@ -13,9 +13,8 @@ LabSpace 使用 [restic](https://restic.net/) 做加密、去重、压缩的增�
 | 状态文件 | `/srv/labdata/labgo/backup-status.json`（后台只读展示） |
 | 缓存 | `/var/cache/lab-backup` |
 
-备份内容：PostgreSQL 逻辑备份（labspace / casdoor / cropgenome / snapotter / baserow）、
-`/srv/lab` 教学与用户文件、`/srv/labdata/bioinfo-training`、`/srv/labdata/baserow`
-（媒体与配置，PGDATA 已由逻辑备份替代）、`/srv/labdata/jbrowse`、`/srv/labdata/labops`、
+备份内容：PostgreSQL 逻辑备份（labspace / casdoor / cropgenome / snapotter）、
+`/srv/lab` 教学与用户文件、`/srv/labdata/bioinfo-training`、`/srv/labdata/jbrowse`、`/srv/labdata/labops`、
 `/srv/labdata/labgo`、`/srv/labdata/plot`、`/srv/labdata/snapotter`、
 项目源码与部署配置、`/etc/labspace`。依赖目录（`node_modules`、`.venv`、缓存）不进入备份。
 
@@ -49,16 +48,8 @@ restic restore latest --target /tmp/restore
 pg_restore -U postgres -d labspace --clean --if-exists labspace.dump
 ```
 
-Baserow 使用容器内置 PostgreSQL，恢复时先停容器，再用容器内 `pg_restore`：
-
-```bash
-docker stop lab-baserow
-docker run --rm -i --entrypoint pg_restore -u postgres \
-  -v /srv/labdata/baserow:/baserow/data \
-  -v /path/to/restore:/restore baserow/baserow:2.4.1 \
-  --clean --if-exists -d baserow /restore/baserow.dump
-docker start lab-baserow
-```
+多维表格已自研，数据在 `labspace` 库的 `dt_*` 表里，随 `labspace.dump` 一起恢复，
+不再有独立的外部表格服务需要单独还原。
 
 JBrowse 静态数据与配置在 `/srv/labdata/jbrowse`，恢复后确认 nginx 的
 `/jbrowse/` 指向该目录；流水线脚本与输出在 `/srv/labdata/labops`，绘图成品在
@@ -67,12 +58,12 @@ JBrowse 静态数据与配置在 `/srv/labdata/jbrowse`，恢复后确认 nginx 
 ## 恢复演练（每次备份后建议抽检）
 
 ```bash
-# 取出最新快照里的文档与 Baserow dump 到临时目录
+# 取出最新快照里的文档到临时目录
 restic restore latest --target /tmp/lab-restore --include '/opt/labspace/docs/BACKUP.md'
-restic restore latest --target /tmp/lab-restore --include '/srv/labbackup/stage.*/baserow.dump'
+restic restore latest --target /tmp/lab-restore --include '/srv/labbackup/stage.*/labspace.dump'
 test -s /tmp/lab-restore/opt/labspace/docs/BACKUP.md && echo docs-ok
 # 校验数据库 dump 可读（不导入）
-pg_restore -l /tmp/lab-restore/srv/labbackup/stage.*/baserow.dump | head
+pg_restore -l /tmp/lab-restore/srv/labbackup/stage.*/labspace.dump | head
 rm -rf /tmp/lab-restore
 ```
 
