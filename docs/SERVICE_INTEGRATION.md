@@ -251,15 +251,19 @@ ChEBI、NCBI Taxonomy、HGNC、PRIDE、Enrichr、Brain Atlas。
 
 > 与 `/translate`（整篇 PDF 的 PDFMathTranslate 队列）是**两个不同的能力**：前者是文本翻译，后者是 PDF 翻译。
 
-## 文档解析（/docparse，OXR-1.0）
+## 文档解析（内部能力，页面已下架）
+
+> 2026-12-05 复核：`/docparse` 页面与 `/api/docparse/*` 路由已下架，容器 `lab-docling` 也已移除。
+> 「PDF/图片 → Markdown」现在只在**知识库入库**链路里使用（`backend/app/text_extract.py`）。
+> 下表为历史接入记录，不要再据此暴露页面或接口。
 
 | 项 | 说明 |
 | --- | --- |
 | 首选 | SoMark/OXR-1.0，`POST {base}/parse/sync`（multipart: file、api_key、output_formats=markdown） |
 | 默认实例 | 官方免费实例 `https://free-oxr.somark.ai/api/v1`；自建实例改 `LABSPACE_OXR_BASE_URL`（协议完全一致） |
-| 回退 | 内网 `lab-docling:5001`（`LABSPACE_DOCLING_URL`），OXR 不可用时自动回退并在响应里标注 `fallbackUsed` |
-| 接口 | `GET /api/docparse/status`（provider / available / fallback 状态）、`POST /api/docparse/parse`（multipart file） |
-| 实测 | 官方免费实例从本机房解析 PDF 成功（返回 Markdown、页数、fileType、taskId） |
+| 回退 | 内网 Docling（原 `lab-docling:5001`）；2026-11-30 容器清理后该回退源不再存在 |
+| 现用接口 | 无对外路由；`backend/app/text_extract.py` 被 `app/knowledge.py` 入库链路调用 |
+| 实测（历史） | 官方免费实例从本机房解析 PDF 成功（返回 Markdown、页数、fileType、taskId） |
 
 ## 天气预测（/weather）
 

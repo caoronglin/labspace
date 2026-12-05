@@ -1,5 +1,23 @@
 # CHANGELOG.md
 
+## 2026-12-05 — 全模块审计与文档对齐（不改动功能代码）
+
+- 新增 `docs/V2026_12_PLAN.md`：下一大版本计划（基座收口 / 权限收紧 / 功能优化 / 发版），
+  按审计缺口逐条列出改动、验收命令、风险与非目标；**仅为计划，功能尚未实施**。
+- 新增 `docs/MODULE_AUDIT.md`：逐层记录 77 个 Python 模块、33 个 Go 包、前端页面与服务，
+  功能映射、Nginx/FastAPI/LabGo/前端四层路由注册、模块导入枢纽与 ACL 边界。
+- 文档漂移修正：README 与 AGENTS 的 rootless→rootful、过期「生产仍跑 Docker」结论；
+  DEPLOY 删除 Open WebUI/Quantum 旧入口并写清 Podman 网关/DNS；ARCHITECTURE 拓扑改为现网容器；
+  SECURITY 改为 Podman 与 `labfilter`；TASKS 标注历史快照；SERVICE_INTEGRATION 标注 `/docparse` 下架；
+  GO_CORE_REPLACEMENT 补历史地址提示。
+- 审计发现的**未修功能缺口**（详见 MODULE_AUDIT §7）：Docker 时代默认地址
+  (`172.28.0.1`/`10.88.0.1`)、端点同步器仍查旧容器名、`/api/admin/info` 仍读 docker.sock；
+  `DELETE /api/admin/backups/{snapshot}` 缺 CSRF；Go `blast`/`cli`/`downloads` 未接线；
+  Agent 工作流计划 B13–B25 未实现。
+- 校验：`ops/check-route-wiring.py`、`ops/check-docs-links.py`（33 份）均通过；
+  后端 pytest 324 passed、Go `go test ./...` 全包通过、前端 `pnpm build` 通过；
+  现网回环入口 `/`、`/api/health`、`/api/next/v1/services`、`/apps/bioinfo/`、`/pdf` 均 200。
+
 ## 2026-12-01 — 自研多维表格取代 Baserow，移除外部表格服务
 
 - **自研引擎**：`backend/app/datatable/`（字段类型 / 筛选排序 / 存储 / 领域服务 / 路由），

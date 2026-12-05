@@ -21,7 +21,9 @@ React 19 + TypeScript + Vite + Ant Design 6 的内网统一门户，聚合实验
 | [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | 设计令牌、组件规范、主题 |
 | [SERVICE_INTEGRATION.md](docs/SERVICE_INTEGRATION.md) | 各第三方服务的集成方式与限制 |
 | [SECURITY.md](docs/SECURITY.md) | 威胁面、鉴权边界、已知风险 |
-| [TEST.md](docs/TEST.md) | 实际执行的验证与结果 |
+| [MODULE_AUDIT.md](docs/MODULE_AUDIT.md) | 全模块审计：功能实现、路由注册、模块导入、ACL 与缺口（2026-12-05） |
+| [V2026_12_PLAN.md](docs/V2026_12_PLAN.md) | 下一大版本计划：基座收口、权限收紧、功能优化（未实施） |
+| [TEST.md](docs/TEST.md) | 实际执行的验证与结果（历史快照） |
 | [ROLLBACK.md](docs/ROLLBACK.md) | 回滚路径 |
 | [CHANGELOG.md](docs/CHANGELOG.md) | 变更记录 |
 | [IMAGES_LOCK.md](docs/IMAGES_LOCK.md) | 镜像与 digest |
@@ -75,14 +77,15 @@ open http://192.0.2.10/
 # 常用命令
 labctl status          # 既有栈状态
 labctl health          # 全部组件探活
-ops/labstack.sh ps     # 容器栈状态（rootless Podman，专用账号 labstack）
+ops/labstack.sh ps     # 容器栈状态（rootful Podman 5.4，专用账号 labstack）
 cd /opt/labspace/go-core && go test ./...      # Go 核心单测
 systemctl status labgo                        # Go 核心状态
 cd /opt/labspace/e2e && node e2e.mjs           # 浏览器端到端验收（需 LAB_PASS）
 ```
 
-> 容器栈已从 Docker 迁到 **rootless Podman**，由专用账号 `labstack` 运行，
-> 编排在 `/opt/labstack/compose/labstack.yaml`。详见 [AGENTS.md](AGENTS.md)。
+> 容器栈已迁到 **rootful Podman 5.4**（2026-11-30 完成切换），由专用账号 `labstack` 运行，
+> 编排在 `/opt/labstack/compose/labstack.yaml`。运行形态真源是 [AGENTS.md](AGENTS.md)：
+> **必须 rootful**，否则 `/srv/lab` 的宿主机 uid ACL 会失效。
 
 ## 账号
 

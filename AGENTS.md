@@ -139,8 +139,9 @@ ops/labstack.sh pull <image>
 biotools / latex（`podman-compose` 转义 bug 会让它恒为 unhealthy），
 改为在容器内请求 `127.0.0.1:8133/health` 与 `:8131/health`。
 
-结论：**生产仍跑 Docker**；Podman 切换需在维护窗口完成，并预留回滚
-（`ops/rollback-to-docker.sh` 已验证可用）。
+结论：**生产已切到 rootful Podman**（2026-11-30 完成；17 容器全 Up，
+门户/SSH/生信/Agent/搜索/文件工坊/PDF/邮件/多维表格入口均 200）。
+`ops/rollback-to-docker.sh` 只作为回滚预案保留，日常不要执行。
 
 ## 多维表格
 
@@ -166,7 +167,7 @@ biotools / latex（`podman-compose` 转义 bug 会让它恒为 unhealthy），
 
 ## 7. 已知限制
 
-- Docker Hub 直连超时；新镜像需先在能联网的机器导出，或用 `ops/labstack.sh pull` 从本地 Docker 库导入。
-- Docker Hub 直连超时；新镜像需 `docker save | podman load` 或配置 registry 镜像。
+- Docker Hub 直连超时；新镜像需 `docker save | podman load` 或配置 registry 镜像，
+  再用 `ops/labstack.sh pull` 从本地 Docker 导入到 Podman。
 - `podman-compose` 不会自动读编排旁的 `.env`，必须显式 `--env-file`。
 - 沙箱执行器（`ops/sandbox-runner.py`）以 root 运行，通过 Podman socket 访问专用账号的镜像库。

@@ -1,4 +1,8 @@
-> 当前状态：Casdoor 与 8090 已下线，认证由门户本地账号与 LabGo OIDC Provider 提供；Agent 助手运行在 AgentScope 2.0.12。
+> 当前状态（2026-12-05 复核）：容器栈为 **rootful Podman 5.4 + podman-compose**，编排在
+> `/opt/labstack/compose/labstack.yaml`；Casdoor 与 8090 已下线，认证由门户本地账号与
+> LabGo OIDC Provider 提供；Agent 助手运行在 AgentScope 2.0.12。
+> 下文拓扑图仍是 2026-11 早期基线（Docker 网段/部分端口已变化），以 [AGENTS.md](../AGENTS.md)
+> 与 [MODULE_AUDIT.md](MODULE_AUDIT.md) 为运行形态真源。
 
 # ARCHITECTURE.md
 
@@ -18,24 +22,23 @@
         │   192.0.2.10:8091    → JBrowse 2（静态）   │
         │   （未匹配主机名 / IP 直连 → 门户 default_server）│
         │                                          │
-        │  ┌──────────── Docker 网络 ───────────┐ │
-        │  │ labspace-net                       │ │
-        │  │  lab-labspace-backend (8080)       │ │
-        │  │  lab-portal (8080+8081 → :8118)    │ │
-        │  │  lab-drawio (8080)                 │ │
-        │  │  lab-it-tools (80)                 │ │
-        │  │  lab-postgres（既有，PG17）        │ │
-        │  │ lab-tools（既有）                  │ │
-        │  │  lab-searxng / lab-tika /          │ │
-        │  │  lab-docling / lab-research-api /  │ │
-        │  │  lab-research-mcp / lab-terminal   │ │
+        │  ┌──────── Podman 网络 labstack ────────┐ │
+        │  │ lab-portal（:8080 + :8081→8118）   │ │
+        │  │ lab-biotools / lab-latex-compile    │ │
+        │  │ lab-agentscope / lab-qdrant         │ │
+        │  │ lab-postgres / lab-research（API+MCP）│ │
+        │  │ lab-search / lab-tika / lab-snapotter│ │
+        │  │ lab-snapotter-postgres/-redis       │ │
+        │  │ lab-stirling / lab-mailbox          │ │
+        │  │ lab-drawio / lab-pdf2zh             │ │
         │  └────────────────────────────────────┘ │
+        │  Docling / IT-Tools / Open Terminal 已下线 │
         │  JBrowse(:8091) / 静态与工具站点           │
         │                                          │
         │  ┌──── 宿主机 systemd 服务 ──────────┐   │
         │  │ labgo (Go 核心 + OIDC, :8122)     │   │  ← 服务目录/健康/OIDC Provider
         │  │   127.0.0.1:8122  ← nginx        │   │
-        │  │   203.0.113.1:8122  ← 后端容器      │   │
+        │  │   10.89.0.1:8122   ← 后端容器      │   │
         │  │ bioinfo-api (:8100) / bioinfo-    │   │
         │  │   terminal (:8101)                │   │
         │  └────────────────────────────────────┘   │
@@ -103,7 +106,7 @@ set svc_ports { type inet_service
 （3000 / 8080 是已下线服务遗留的白名单条目，当前无进程监听，可择机从集合中删除。）
 新增对外服务时**必须**把端口加进 `svc_ports`，否则外部客户端连接会被 DROP（本机回环自测仍会通过，是常见盲区）。
 
-> 严禁使用 `flush ruleset`：那会清掉 Docker 注入的 iptables 链。修改后用
+> 严禁使用 `flush ruleset`：那会清掉容器运行时注入的 iptables 链。修改后用
 > `/usr/sbin/nft -c -f /etc/nftables.conf` 校验，再 `/usr/sbin/nft -f /etc/nftables.conf` 加载。
 
 ### 入口自适应（IP 自适应）

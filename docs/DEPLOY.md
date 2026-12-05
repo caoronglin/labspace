@@ -1,7 +1,7 @@
 # DEPLOY.md — 部署手册
 
 前置：Debian 13、**Podman 5.4 + podman-compose**、`/srv/labdata` 数据盘已挂载、
-系统账号 `labstack` 已建（容器以该账号 rootless 运行）。
+系统账号 `labstack` 已建（编排以该账号执行；容器由 **rootful** Podman 运行，不能 rootless）。
 
 > 运行形态详见 [AGENTS.md](../AGENTS.md)。要点：
 > 容器编排统一在 `/opt/labstack/compose/labstack.yaml`，
@@ -15,8 +15,6 @@
 |---|---|---|---|
 | 门户（D509 工作台） | 80 | http://192.0.2.10/ | http://198.51.100.71/ |
 | 统一认证（门户） | 80 | http://192.0.2.10/login | http://198.51.100.71/login |
-| Open WebUI | 3000 | http://192.0.2.10:3000/ | http://198.51.100.71:3000/ |
-| Quantum 文件（唯一权威存储） | 8080 | http://192.0.2.10:8080/files/ | http://198.51.100.71:8080/files/ |
 | draw.io 绘图 | 8082 | http://192.0.2.10:8082/ | http://198.51.100.71:8082/ |
 | IT-Tools 原版 | 8084 | http://192.0.2.10:8084/ | http://198.51.100.71:8084/ |
 | Linux 命令速查 | 8086 | http://192.0.2.10:8086/ | http://198.51.100.71:8086/ |
@@ -49,8 +47,9 @@ systemctl enable --now dnsmasq
 > 默认绑定 `0.0.0.0:53` 会与 Podman 的 `aardvark-dns`（`10.89.0.1:53`）冲突，
 > 导致**容器名解析全部失效**。列出 `127.0.0.1`、内网 IP、Tailscale IP 并启用 `bind-interfaces`。
 
-Docker 容器解析内网主机名：daemon.json 已设置 `"dns": ["192.0.2.10","192.0.2.1"]`，
-**新建**的容器会自动生效；早于该设置创建的容器需重建或手工写 `/etc/hosts`。
+Podman 容器 DNS 由 aardvark-dns（`10.89.0.1:53`）提供；dnsmasq 必须让出该端口。
+容器访问宿主机服务用 Podman 网关 `10.89.0.1`（不是 Docker 时代的 `10.88.0.1`），
+并确保 nftables 已放行 `podman*` 网桥与 `10.89.0.0/16`。
 
 ## 1. 门户统一认证
 
@@ -101,10 +100,9 @@ cd /opt/labspace/frontend/linux-command/src && npm ci && npm run build && cp -r 
 ## 4.1 SnapOtter 文件工坊（端口 8092）
 
 ```bash
-# 镜像 12.3GB：GHCR 比镜像源快很多
-docker pull ghcr.io/snapotter-hq/snapotter:latest
-docker tag ghcr.io/snapotter-hq/snapotter:latest snapotter/snapotter:latest
-docker pull postgres:17-alpine redis:8-alpine
+# Docker Hub 直连不通；在能联网的机器导出后离线导入 Podman。
+# docker save snapotter/snapotter:latest postgres:17-alpine redis:8-alpine | podman load
+# 或：ops/labstack.sh pull <image>
 
 cd /opt/labstack/services/snapotter
 # .env（0600）：POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_APP_PASSWORD /
