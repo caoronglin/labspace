@@ -1,0 +1,101 @@
+# 实操清单（Lab Checklist）—— fastp 质控入门
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: rnaseq-fastp-introduction
+title: RNA-seq 数据质控：fastp 入门
+category: rnaseq
+summary: 使用 fastp 对双端测序数据做质量评估与过滤，理解 reads 数、
+  Q30、GC 含量等核心指标。
+introduction: |
+  本次实操以玉米 RNA-seq 演示数据为样本，学习 fastp 的基本用法：
+  1. 先用 zcat/head 观察 FASTQ 原始结构与 read 质量分布；
+  2. 再用 fastp 对双端数据做过滤与质控，生成 HTML / JSON 报告；
+  3. 最后从 JSON 报告中提取过滤前后的 reads 数与 Q30 指标并对照预期。
+
+  所有命令在平台工作区终端（工作区 → 终端）中执行。
+  共享数据根目录记为 $S，只读，位于 /srv/labdata/bioinfo-training/shared。
+objectives:
+  - 能读懂 FASTQ 四行结构，并说明 phred+33 质量编码的含义
+  - 能独立运行 fastp 对双端数据质控，并指定输入、输出与报告路径
+  - 能从 fastp.json 中读取过滤前后 reads 数、Q30 碱基比例与重复率
+  - 能解释「低质量读段被过滤后有效数据比例下降」的含义
+background: |
+  fastp 是目前使用最广泛的通用测序质控与预处理工具，单机即可在数分钟内
+  处理 TB 级数据。它内置多种过滤策略（按质量、按长度、按复杂度），并在
+  报告中给出：before_filtering / after_filtering 两组 reads 统计；每个 read
+  position 的质量分布曲线；插入片段分布、N 碱基比例、重复读段比例。
+  Q30 表示质量值不低于 30 的碱基占比，经验上不低于 85% 为合格。
+steps:
+  - id: inspect-fastq
+    title: 观察原始 FASTQ 结构
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      D=$S/raw/maize-rnaseq-demo
+      zcat $D/sample_R1.fastq.gz | head -8
+      zcat $D/sample_R1.fastq.gz | awk 'END{print NR/4" reads"}'
+    description: |
+      解压查看前两条 read，解释 @read_id / 序列 / + 行 / 质量串 四行结构，
+      并统计总 read 数与平均长度。
+    expected_output: 看到 @MAIZE_RNASEQ_DEMO:1/1 形式的读段标识与 150bp 序列。
+  - id: run-fastp
+    title: 运行 fastp 双端质控
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      D=$S/raw/maize-rnaseq-demo
+      mkdir -p results
+      fastp -i $D/sample_R1.fastq.gz -I $D/sample_R2.fastq.gz \
+        -o results/sample_R1.trimmed.fastq.gz \
+        -O results/sample_R2.trimmed.fastq.gz \
+        --html results/fastp.html --json results/fastp.json \
+        --thread 4
+    description: |
+      在工作区的 results/ 目录输出过滤后的 FASTQ、HTML 报告与 JSON 报告。
+      注意先 mkdir -p results，避免路径错误。
+    expected_output: |
+      results/ 下生成 sample_R1.trimmed.fastq.gz、sample_R2.trimmed.fastq.gz、
+      fastp.html、fastp.json 四个文件。
+  - id: inspect-results
+    title: 解读 fastp 报告
+    command: |
+      python - <<'PY'
+      import json
+      d = json.load(open("results/fastp.json"))["summary"]
+      print(d["before_filtering"]["total_reads"],
+            d["after_filtering"]["total_reads"],
+            round(d["after_filtering"]["q30_base_ratio"], 4))
+      PY
+    description: |
+      从 JSON 中提取过滤前后 read 数与 Q30 比例，与预期输出比对；
+      再打开 fastp.html 查看 per-base quality 与过滤原因分布。
+    expected_output: |
+      输出过滤前 reads、过滤后 reads、过滤后 Q30 比例三个数值，
+      且 Q30 比例不低于 0.85。
+expected_output: |
+  results/fastp.html 与 results/fastp.json 两个文件，
+  且 JSON 中 after_filtering.q30_base_ratio 不低于 0.85。
+validation_criteria:
+  - 存在 results/fastp.html 且文件大小大于 1 KiB
+  - 存在 results/fastp.json 且可被标准库 json 模块解析
+  - JSON 中 after_filtering.total_reads 大于 0
+  - JSON 中 after_filtering.q30_base_ratio 不低于 0.85
+submission:
+  required_files:
+    - fastp.html
+    - fastp.json
+  description: |
+    上传 fastp 生成的 HTML 报告与 JSON 报告，用于核对质控参数与过滤后指标。
+  max_file_size_mb: 50
+  accepted_formats:
+    - .html
+    - .json
+  notes: 请在提交说明中记录你使用的过滤阈值参数。
+environment:
+  id: bioinfo-base
+  version: 1.0.0
+resource_profile: standard
+datasets:
+  - maize-rnaseq-demo
+course: BIO-RNASEQ-101
+duration_minutes: 60
+status: published

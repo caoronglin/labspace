@@ -1,0 +1,32 @@
+# 数据集清单定义
+# 本文件是教学数据的真源；scripts/seed_content.py 读取后投影到
+# datasets / dataset_files / reference_genomes 表。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: maize-b73-v5
+name: 玉米参考基因组教学子集（B73v5 demo）
+category: reference
+organism: Zea mays
+technology: Illumina
+file_format: fasta
+reference_version: B73v5-demo
+description: |
+  教学用参考基因组子集：1 条 120 kb 染色体 maize_chr1，
+  附带预生成的 .fai 索引，用于 samtools faidx / minimap2 教学。
+path: reference/maize-b73-v5
+visibility: public
+course: BIO-RNASEQ-101
+is_active: true
+files:
+  - filename: maize_chr1.fa
+    relative_path: reference/maize-b73-v5/maize_chr1.fa
+    file_format: fasta
+  - filename: maize_chr1.fa.fai
+    relative_path: reference/maize-b73-v5/maize_chr1.fa.fai
+    file_format: index
+reference_genome:
+  name: maize_chr1 (demo)
+  organism: Zea mays
+  assembly: B73v5-demo
+  annotation: maize-b73-v5-demo
+  path: reference/maize-b73-v5/maize_chr1.fa

@@ -124,6 +124,7 @@ labspace/
 │   ├── ssh-gateway/     自研 FastAPI + AsyncSSH 网关（连接/指纹/会话/SFTP/审计）
 │   └── nginx/labspace.conf
 ├── e2e/                 Playwright 验收脚本与截图
+├── bioinfo-training/     生信实训平台源码快照（逐字整合，见 VENDORED.md）
 ├── docs/                本目录
 └── README.md
 ```

@@ -1,0 +1,30 @@
+# 数据集清单定义
+# 本文件是教学数据的真源；scripts/seed_content.py 读取后投影到
+# datasets / dataset_files 表。文件大小与校验和在导入时按磁盘实际
+# 情况重新计算（由 shared_root 下的真实文件得出）。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: maize-rnaseq-demo
+name: 玉米 RNA-seq 演示数据（双端）
+category: raw
+organism: Zea mays (B73v5 教学子集)
+technology: Illumina
+file_format: fastq.gz
+reference_version: B73v5-demo
+description: |
+  合成的小规模双端 RNA-seq 数据，用于在真实软件（fastp、minimap2、
+  samtools）上跑通完整流程。数据为教学用合成数据，不可用作科研结论。
+path: raw/maize-rnaseq-demo
+visibility: public
+course: BIO-RNASEQ-101
+is_active: true
+files:
+  - filename: sample_R1.fastq.gz
+    relative_path: raw/maize-rnaseq-demo/sample_R1.fastq.gz
+    file_format: fastq.gz
+  - filename: sample_R2.fastq.gz
+    relative_path: raw/maize-rnaseq-demo/sample_R2.fastq.gz
+    file_format: fastq.gz
+  - filename: sample_unpaired.fastq.gz
+    relative_path: raw/maize-rnaseq-demo/sample_unpaired.fastq.gz
+    file_format: fastq.gz

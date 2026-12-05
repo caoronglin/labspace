@@ -1,5 +1,18 @@
 # CHANGELOG.md
 
+## 2026-12-06 — 生信实训平台源码整合；primer 推送 GitHub
+
+- **生信平台整合**：`/opt/labstack/services/bioinfo-training` 的源码快照（148 文件，
+  排除 `.venv` / `node_modules` / `dist` / 缓存）纳入本仓库 `bioinfo-training/`，
+  来源与同步约束见 [VENDORED.md](../bioinfo-training/VENDORED.md)。运行目录仍是 systemd
+  指向的原路径，仓库副本与运行目录保持 md5 一致（含本轮 ruff 自动修复与 SAFETY 标注）。
+- 静态分析：ruff 安全自动修复 126 项（未用导入 / f-string / UTC 别名 / 导入排序）；
+  对 3 处规则误报加 `SAFETY` 说明（constant SQL `nextval`、构建期 `BASE_URL`、
+  有意的 `execv(shell)` 与 bioinfo 组可写目录），未改业务逻辑。
+- **primer**：依赖升级与 422 文案中文化已提交（`df8718f`），`caoronglin/primer`
+  已建为 public 仓库并推送（HEAD `a26aab1`）。原 CNB 仓库已 404，本地 shallow clone
+  用 `git replace --graft` + `filter-branch` 截断缺失父对象后完成首次推送。
+
 ## 2026-12-05 — 全模块审计与文档对齐（不改动功能代码）
 
 - 新增 `docs/V2026_12_PLAN.md`：下一大版本计划（基座收口 / 权限收紧 / 功能优化 / 发版），

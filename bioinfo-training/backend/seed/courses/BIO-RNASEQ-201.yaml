@@ -1,0 +1,69 @@
+# 课程结构定义（课程 → 模块 → 课时 → 实操项目关联）
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库
+# courses / course_modules / lessons / assignments 表。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+code: BIO-RNASEQ-201
+title: 转录组高级分析实训
+category: rnaseq
+summary: 读段比对与差异表达分析，完成从原始数据到基因列表的完整链路。
+objectives:
+  - 能用 minimap2 完成剪接感知比对并统计比对率
+  - 掌握 DESeq2 差异表达分析的标准流程
+  - 能解释 log2FoldChange 与 padj 的统计含义
+is_public: true
+estimated_hours: 10
+instructor: teacher01
+modules:
+  - position: 1
+    title: 第三单元：读段比对
+    description: 比对算法、minimap2 预设与 SAM/BAM 格式
+    content: |
+      介绍 minimizer 索引、剪接比对、预设（preset）的作用，
+      以及 SAM 记录中 FLAG、CIGAR、NM 标签的含义。
+    lessons:
+      - position: 1
+        title: minimap2 与剪接比对
+        content: |
+          对比不同预设的行为差异，演示 -ax splice 的参数组合。
+        lab: null
+      - position: 2
+        title: 实操：minimap2 比对与 SAMtools 统计
+        content: |
+          完成索引、比对、排序、索引与 flagstat 统计全流程。
+        lab: minimap2-alignment-demo
+  - position: 2
+    title: 第四单元：差异表达分析
+    description: 归一化、离散度建模与 Wald 检验
+    content: |
+      讲清文库大小归一化（size factor）、负二项 GLM、
+      离散度收缩与多重检验校正的关系。
+    lessons:
+      - position: 1
+        title: DESeq2 统计模型概览
+        content: |
+          介绍 counts 矩阵、colData 与设计公式，
+          说明为什么差异分析不能直接用 t 检验。
+        lab: null
+      - position: 2
+        title: 实操：DESeq2 基本流程
+        content: |
+          准备计数矩阵与样本表，跑通 DESeq2 标准流程并导出结果。
+        lab: deseq2-basics-demo
+assignments:
+  - title: 作业三：比对结果与统计
+    lab: minimap2-alignment-demo
+    description: 提交 flagstat 统计与排序索引后的 BAM 文件。
+    required_files:
+      - flagstat.txt
+      - aln.sorted.bam
+    max_score: 100
+    due_at: 2026-12-14T23:59:00+00:00
+  - title: 作业四：差异表达结果
+    lab: deseq2-basics-demo
+    description: 提交 DESeq2 全量结果与显著差异基因列表。
+    required_files:
+      - deseq2_results.csv
+      - deseq2_significant.csv
+    max_score: 100
+    due_at: 2026-12-21T23:59:00+00:00

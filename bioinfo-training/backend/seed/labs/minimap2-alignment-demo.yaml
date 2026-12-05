@@ -1,0 +1,98 @@
+# 实操清单（Lab Checklist）—— minimap2 比对与 SAM 统计
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: minimap2-alignment-demo
+title: 读段比对：minimap2 与 SAMtools 统计
+category: genome
+summary: 用 minimap2 把 RNA-seq 读段比对到参考基因组，再用 samtools
+  统计比对率与覆盖度。
+introduction: |
+  本实操把玉米 RNA-seq 演示读段比对到教学参考基因组：
+  1. 用 minimap2 以 splice 感知模式构建索引并输出 SAM；
+  2. 用 samtools view/sort/index 生成排序并索引的 BAM；
+  3. 用 samtools flagstat 与 stats 统计比对率、覆盖深度；
+  4. 导出 flagstat 文本作为交付物。
+
+  minimap2 是专为长读段与转录组设计的高效比对器，
+  对 HiFi/ONT 数据与 RNA-seq 剪接比对都表现良好。
+objectives:
+  - 说明 minimap2 的索引、比对与输出格式参数含义
+  - 能生成排序并索引的 BAM 文件
+  - 能用 samtools flagstat 解释比对率与未比对读段数
+  - 能用 samtools depth 计算平均覆盖深度
+background: |
+  minimap2 使用 minimizer 索引加速种子匹配，在 `-x splice`（或 `sr`）
+  预设下推断剪接位点，输出 SAM 记录（ALG、CIGAR、NM 标签）。
+  samtools flagstat 按标志位统计各类读段数量，
+  mapped reads 占比即为比对率，是评估参数是否合适的第一指标。
+steps:
+  - id: build-index
+    title: 为参考基因组建立 minimap2 索引
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      D=$S/reference/maize-b73-v5
+      mkdir -p results
+      cp $D/maize_chr1.fa results/maize_chr1.fa
+      minimap2 -d results/maize_chr1.mmi results/maize_chr1.fa
+    description: |
+      索引只需构建一次，后续比对直接复用。
+    expected_output: results/maize_chr1.mmi 索引文件生成。
+  - id: run-alignment
+    title: 执行剪接感知比对
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      minimap2 -ax splice -t 4 \
+        results/maize_chr1.mmi \
+        $S/raw/maize-rnaseq-demo/sample_R1.fastq.gz \
+        2>results/minimap2.log \
+        | samtools view -b -o results/aln.bam
+    description: |
+      -ax splice 使用剪接感知预设；stderr 重定向到 minimap2.log。
+    expected_output: results/aln.bam 生成，results/minimap2.log 记录比对统计。
+  - id: sort-index
+    title: 排序并索引 BAM
+    command: |
+      samtools sort -o results/aln.sorted.bam results/aln.bam
+      samtools index results/aln.sorted.bam
+      samtools flagstat results/aln.sorted.bam > results/flagstat.txt
+    description: |
+      排序是后续按区域取片段与统计覆盖度的前提。
+    expected_output: results/aln.sorted.bam、.bai 与 flagstat.txt 生成。
+  - id: inspect-results
+    title: 统计比对率与覆盖深度
+    command: |
+      grep 'mapped (' results/flagstat.txt
+      samtools depth -aa results/aln.sorted.bam \
+        | awk '{s+=$3; n++} END{print "mean_depth", s/n}'
+    description: |
+      比对率若明显偏低，优先检查 -x 预设与参考序列是否匹配。
+    expected_output: 输出 mapped 百分比行与平均覆盖深度。
+expected_output: |
+  results/aln.sorted.bam、results/aln.sorted.bam.bai 与 results/flagstat.txt，
+  其中 flagstat 中 mapped 读段占比大于 90%。
+validation_criteria:
+  - 存在 results/aln.sorted.bam 且可被 samtools view 正常读取
+  - 存在 results/aln.sorted.bam.bai 索引文件
+  - results/flagstat.txt 中 mapped 读段占比大于 90%
+  - samtools depth 计算的覆盖深度为正数
+submission:
+  required_files:
+    - flagstat.txt
+    - aln.sorted.bam
+  description: 上传比对统计文本与排序索引后的 BAM 文件。
+  max_file_size_mb: 200
+  accepted_formats:
+    - .txt
+    - .bam
+  notes: 请说明你使用的 minimap2 预设与线程数。
+environment:
+  id: bioinfo-base
+  version: 1.0.0
+resource_profile: standard
+datasets:
+  - maize-rnaseq-demo
+  - maize-b73-v5
+course: BIO-RNASEQ-201
+duration_minutes: 90
+status: published

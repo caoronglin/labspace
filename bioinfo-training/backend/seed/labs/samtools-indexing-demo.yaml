@@ -1,0 +1,92 @@
+# 实操清单（Lab Checklist）—— samtools faidx 索引与随机访问
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: samtools-indexing-demo
+title: 参考基因组索引：samtools faidx 入门
+category: genome
+summary: 为 FASTA 参考序列建立 .fai 索引，使用 samtools faidx 随机提取
+  指定区间并查看序列统计。
+introduction: |
+  本实操以演示参考基因组 maize-b73-v5（教学子集，1 条染色体）为目标：
+  1. 观察 FASTA 与既有 .fai 索引文件的结构；
+  2. 用 samtools faidx 重新生成索引，理解索引的「偏移-长度-行宽」三要素；
+  3. 用 samtools faidx 区间取序列、统计序列长度与 GC 含量，
+     并把索引文件复制到自己的工作区作为交付物。
+
+  共享数据根目录记为 $S，只读，位于 /srv/labdata/bioinfo-training/shared。
+objectives:
+  - 说明 .fai 索引每列的含义以及为什么需要它
+  - 能用 samtools faidx 为 FASTA 建立索引并验证
+  - 能用 samtools faidx 抽取指定染色体区间序列
+  - 能用 samtools stats 统计序列长度与 GC 含量
+background: |
+  随机访问 FASTA 需要偏移索引，否则每次读取都必须顺序扫描整个文件。
+  samtools faidx 生成的 .fai 索引是 BAI/CSI 体系之外最常见的轻量方案，
+  被 bcftools、bedtools、minimap2 等工具广泛复用。
+  .fai 每行五列：名称、序列长度、文件偏移、每行碱基数、每行字符宽度。
+steps:
+  - id: inspect-fasta
+    title: 查看 FASTA 与既有索引
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      D=$S/reference/maize-b73-v5
+      head -2 $D/maize_chr1.fa
+      cat $D/maize_chr1.fa.fai
+    description: |
+      对比 FASTA 正文与 .fai 的行结构，确认序列名与长度一致。
+    expected_output: |
+      .fai 含一行 maize_chr1 120000 0 60 61。
+  - id: build-index
+    title: 重建 faidx 索引
+    command: |
+      S=/srv/labdata/bioinfo-training/shared
+      D=$S/reference/maize-b73-v5
+      mkdir -p results
+      cp $D/maize_chr1.fa results/maize_chr1.fa
+      samtools faidx results/maize_chr1.fa
+      cat results/maize_chr1.fa.fai
+    description: |
+      把参考序列复制到工作区（共享区只读），用 samtools faidx 生成索引文件。
+    expected_output: results/maize_chr1.fa.fai 生成，内容与共享区索引一致。
+  - id: fetch-region
+    title: 区间抽取与序列统计
+    command: |
+      samtools faidx results/maize_chr1.fa maize_chr1:1-1000 \
+        | grep -v '>' | tr -d '\n' | wc -c
+    description: |
+      用 faidx 抽取区间并统计实际取到的碱基数，验证索引偏移是否正确。
+    expected_output: 抽取出 1000 bp 序列，碱基计数为 1000。
+  - id: check-stats
+    title: 序列整体统计
+    command: |
+      samtools stats results/maize_chr1.fa | grep -E "^SN"
+    description: |
+      使用 samtools stats 查看序列条数、总长度与平均长度等摘要指标。
+    expected_output: 输出 SN 开头摘要行，包含 total sequences 与 total length。
+expected_output: |
+  results/maize_chr1.fa 与 results/maize_chr1.fa.fai 两个文件，
+  索引可正常完成区间取序列。
+validation_criteria:
+  - 存在 results/maize_chr1.fa.fai 且包含 maize_chr1 记录
+  - 索引中的序列长度与 FASTA 实际长度一致
+  - samtools faidx 区间取序列返回碱基数与请求区间长度相符
+submission:
+  required_files:
+    - maize_chr1.fa.fai
+    - index-check.txt
+  description: 上传自己生成的 .fai 索引文件与区间抽取的自检记录。
+  max_file_size_mb: 20
+  accepted_formats:
+    - .fai
+    - .txt
+  notes: index-check.txt 中请写明你抽取的区间与实际碱基数量。
+environment:
+  id: bioinfo-base
+  version: 1.0.0
+resource_profile: standard
+datasets:
+  - maize-b73-v5
+course: BIO-RNASEQ-101
+duration_minutes: 45
+status: published

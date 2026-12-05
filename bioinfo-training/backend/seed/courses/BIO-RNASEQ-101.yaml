@@ -1,0 +1,72 @@
+# 课程结构定义（课程 → 模块 → 课时 → 实操项目关联）
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库
+# courses / course_modules / lessons / assignments 表。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+code: BIO-RNASEQ-101
+title: RNA-seq 分析基础实训
+category: rnaseq
+summary: 从 FASTQ 质控到参考基因组索引，建立 RNA-seq 分析的基本功。
+objectives:
+  - 掌握 FASTQ 结构与质量值的读取方法
+  - 能用 fastp 完成数据质控并解读报告
+  - 理解参考基因组索引的作用与建立方式
+is_public: true
+estimated_hours: 8
+instructor: teacher01
+modules:
+  - position: 1
+    title: 第一单元：测序数据与质量控制
+    description: FASTQ 格式、测序原理与常见质量指标
+    content: |
+      本单元从测序仪输出的原始数据讲起，介绍双端测序、
+      索引结构、phred 质量值与 Q30 的含义，并给出
+      「什么样的数据可以进入下一步」的判断标准。
+    lessons:
+      - position: 1
+        title: 认识 FASTQ：四行结构与质量值
+        content: |
+          逐行讲解 FASTQ 记录格式，用 zcat + head 现场查看
+          真实数据，并解释质量串与 Phred+33 编码的对应关系。
+        lab: null
+      - position: 2
+        title: 实操：fastp 质控入门
+        content: |
+          在工作区终端完成 fastp 双端质控，产出 HTML 与 JSON 报告。
+        lab: rnaseq-fastp-introduction
+  - position: 2
+    title: 第二单元：参考基因组与索引
+    description: FASTA 格式、随机访问原理与 faidx 索引
+    content: |
+      讲清 FASTA 的行宽约定、偏移索引的必要性，
+      以及 .fai 在下游工具链中的复用方式。
+    lessons:
+      - position: 1
+        title: FASTA 与偏移索引
+        content: |
+          对比顺序扫描与随机访问的代价，说明索引文件解决的
+          性能问题，并演示 .fai 的五列含义。
+        lab: null
+      - position: 2
+        title: 实操：samtools faidx 建立索引
+        content: |
+          在只读共享数据之外复制参考序列到工作区，
+          建立索引并完成区间抽取自检。
+        lab: samtools-indexing-demo
+assignments:
+  - title: 作业一：fastp 质控报告
+    lab: rnaseq-fastp-introduction
+    description: 提交 fastp 的 HTML 与 JSON 报告，回答过滤前后 reads 数变化。
+    required_files:
+      - fastp.html
+      - fastp.json
+    max_score: 100
+    due_at: 2026-11-30T23:59:00+00:00
+  - title: 作业二：faidx 索引与区间抽取
+    lab: samtools-indexing-demo
+    description: 提交自建 .fai 索引与区间抽取自检记录。
+    required_files:
+      - maize_chr1.fa.fai
+      - index-check.txt
+    max_score: 100
+    due_at: 2026-12-07T23:59:00+00:00

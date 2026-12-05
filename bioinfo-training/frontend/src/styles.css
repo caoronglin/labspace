@@ -1,0 +1,319 @@
+:root {
+  color-scheme: light;
+
+  /* 与 D509 工作台一致的表面与文字色 */
+  --bio-bg: #f6f7f9;
+  --bio-surface: #ffffff;
+  --bio-text: #141a22;
+  --bio-text-secondary: #5b6675;
+  --bio-border: #e6e9ef;
+  --bio-border-soft: #eef0f4;
+  --bio-code-bg: #f5f7fa;
+  --bio-brand: #2b5ce6;
+  --bio-scroll-thumb: rgba(20, 26, 34, 0.16);
+
+  /* ------------------------------------------------------------------
+   * 动效令牌（统一来源）
+   * 时长：fast 颜色反馈 / base 常规过渡 / slow 展开 / enter 入场 / leave 离场
+   * 缓动：out 起步快 / in-out 往返 / circ 展开收起
+   * ------------------------------------------------------------------ */
+  --bio-dur-fast: 120ms;
+  --bio-dur-base: 200ms;
+  --bio-dur-slow: 240ms;
+  --bio-dur-enter: 240ms;
+  --bio-dur-leave: 160ms;
+
+  --bio-ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --bio-ease-in-out: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --bio-ease-circ: cubic-bezier(0.78, 0.14, 0.15, 0.86);
+  --bio-ease: var(--bio-ease-out);
+
+  --bio-enter-y: 10px;
+  --bio-leave-y: -6px;
+  --bio-hover-y: -2px;
+
+  --bio-stagger-step: 40ms;
+  --bio-stagger-max: 8;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bio-bg: #0d1219;
+  --bio-surface: #151b24;
+  --bio-text: #e8ecf2;
+  --bio-text-secondary: #97a3b4;
+  --bio-border: #242c38;
+  --bio-border-soft: #1e2530;
+  --bio-code-bg: #1a212c;
+  --bio-brand: #5b8bff;
+  --bio-scroll-thumb: rgba(255, 255, 255, 0.18);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bio-bg);
+  color: var(--bio-text);
+  scrollbar-width: thin;
+  scrollbar-color: var(--bio-scroll-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: var(--bio-scroll-thumb);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--bio-text-secondary);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------
+ * 动效类
+ * ------------------------------------------------------------------ */
+
+@keyframes bio-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--bio-enter-y), 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bio-sink {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, var(--bio-leave-y), 0);
+  }
+}
+
+@keyframes bio-expand {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bio-sheen {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* 入场：区块 / 页面 */
+.bio-enter {
+  animation: bio-rise var(--bio-dur-enter) var(--bio-ease-out) both;
+}
+
+/* 离场：抽屉关闭 / 列表删除 */
+.bio-leave {
+  animation: bio-sink var(--bio-dur-leave) var(--bio-ease-in-out) both;
+}
+
+/* 错峰：同组元素依次入场，每项延迟 40ms，最多 8 项 */
+.bio-stagger > * {
+  animation: bio-rise var(--bio-dur-enter) var(--bio-ease-out) both;
+}
+.bio-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.bio-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.bio-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.bio-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.bio-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.bio-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.bio-stagger > *:nth-child(7) { animation-delay: 240ms; }
+.bio-stagger > *:nth-child(8) { animation-delay: 280ms; }
+.bio-stagger > *:nth-child(n + 9) { animation-delay: 280ms; }
+
+/* 悬停抬升：卡片 / 磁贴 */
+.bio-hover-lift {
+  transition:
+    transform var(--bio-dur-base) var(--bio-ease-out),
+    box-shadow var(--bio-dur-base) var(--bio-ease-out),
+    border-color var(--bio-dur-fast) var(--bio-ease-out);
+}
+.bio-hover-lift:hover {
+  transform: translate3d(0, var(--bio-hover-y), 0);
+  box-shadow: 0 6px 16px rgba(16, 24, 40, 0.08);
+}
+
+/* 展开：折叠内容 / 详情段 */
+.bio-expand {
+  animation: bio-expand var(--bio-dur-slow) var(--bio-ease-circ) both;
+}
+
+/* 骨架：微光扫过 */
+.bio-skeleton {
+  background-image: linear-gradient(
+    90deg,
+    rgba(22, 119, 255, 0.06) 25%,
+    rgba(22, 119, 255, 0.16) 37%,
+    rgba(22, 119, 255, 0.06) 63%
+  );
+  background-size: 400% 100%;
+  animation: bio-sheen 1.4s linear infinite;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------------
+ * 布局与排版
+ * ------------------------------------------------------------------ */
+
+.bio-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bio-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.bio-page-title {
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+  color: var(--bio-text);
+  margin: 0;
+}
+
+.bio-page-subtitle {
+  color: var(--bio-text-secondary);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+
+.bio-stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+.bio-terminal {
+  background: #10141a;
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow: hidden;
+}
+
+.bio-terminal .xterm {
+  font-feature-settings: 'liga' 0;
+}
+
+.bio-mono {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12px;
+}
+
+.bio-clickable {
+  cursor: pointer;
+}
+
+.bio-muted {
+  color: var(--bio-text-secondary);
+}
+
+.bio-code-block {
+  background: var(--bio-code-bg);
+  border: 1px solid var(--bio-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bio-split-panel {
+  min-height: 0;
+  overflow: auto;
+}
+
+/* 指标基线说明：统计数字下方的口径文字 */
+.bio-stat-baseline {
+  color: var(--bio-text-secondary);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+/* 表格：统一小尺寸 + 表头字重 600，不使用斑马纹 */
+.ant-table-thead > tr > th {
+  font-weight: 600;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  transition: background-color var(--bio-dur-fast) var(--bio-ease-out);
+}
+
+/* 终端工具条上的图标按钮：保证点击区域与图标尺寸 */
+.bio-term-toolbar .ant-btn {
+  color: #d8dee9;
+}
+.bio-term-toolbar .ant-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ------------------------------------------------------------------
+ * 降级：系统开启「减少动态效果」时，只保留颜色 / 边框类反馈
+ * ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .bio-enter,
+  .bio-stagger > *,
+  .bio-expand,
+  .bio-leave {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .bio-hover-lift:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  .bio-skeleton {
+    animation: none !important;
+    background-image: none !important;
+    background-color: rgba(22, 119, 255, 0.08) !important;
+  }
+}

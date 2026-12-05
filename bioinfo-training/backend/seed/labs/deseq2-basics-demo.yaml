@@ -1,0 +1,110 @@
+# 实操清单（Lab Checklist）—— DESeq2 差异表达分析入门
+# 本文件是教学内容的真源；scripts/seed_content.py 读取后投影到数据库。
+# YAML schema 见 docs/component-inventory.md「种子内容 YAML Schema」。
+schema_version: 1
+slug: deseq2-basics-demo
+title: 差异表达分析：DESeq2 基本流程
+category: rnaseq
+summary: 用 R 语言 DESeq2 对两组样本的计数矩阵做差异表达分析，
+  解释 log2FoldChange、padj 与火山图。
+introduction: |
+  本实操使用共享 Mamba 环境中的 R + DESeq2：
+  1. 整理 counts 矩阵（行=基因，列=样本）与样本分组表；
+  2. 运行 DESeq2 标准流程 dds -> DESeq -> results；
+  3. 用 results 统计显著基因数，用 MA 图与火山图展示结果；
+  4. 导出显著差异基因列表作为交付物。
+
+  注意：共享演示数据为合成数据，结论仅用于流程教学，不可用于科研结论。
+objectives:
+  - 能说明 counts 矩阵与样本表（colData）的结构要求
+  - 能用 DESeq2 完成 size factor 估计、离散度拟合与 Wald 检验
+  - 能解释 log2FoldChange 与 padj 的含义并设定阈值
+  - 能导出差异基因清单并绘制火山图
+background: |
+  DESeq2 是 RNA-seq 差异表达分析的事实标准：先用中位数比值法估计
+  size factor 做文库大小归一化，再用负二项分布拟合离散度并做收缩，
+  最后用 Wald 检验比较两组均值并做 BH 多重检验校正得到 padj。
+  常用阈值：|log2FoldChange| >= 1 且 padj < 0.05。
+steps:
+  - id: prepare-counts
+    title: 准备 counts 矩阵与样本表
+    command: |
+      mkdir -p results
+      cat > results/counts.tsv <<'EOF'
+      gene_id	ctrl_1	ctrl_2	treat_1	treat_2
+      gene0001	120	132	260	241
+      gene0002	88	95	42	38
+      gene0003	301	288	330	352
+      gene0004	56	61	210	198
+      EOF
+      cat > results/samples.tsv <<'EOF'
+      sample	group
+      ctrl_1	control
+      ctrl_2	control
+      treat_1	treatment
+      treat_2	treatment
+      EOF
+    description: |
+      演示用小矩阵用于跑通流程；真实项目中由 featureCounts 或
+      salmon quant 生成同样格式的两列文件。
+    expected_output: results/ 下生成 counts.tsv 与 samples.tsv。
+  - id: run-deseq2
+    title: 运行 DESeq2 标准流程
+    command: |
+      cat > results/run_deseq2.R <<'EOF'
+      library(DESeq2)
+      cts <- as.matrix(read.delim("results/counts.tsv",
+                                 row.names = 1))
+      coldata <- read.delim("results/samples.tsv",
+                            stringsAsFactors = FALSE)
+      coldata$group <- factor(coldata$group,
+                              levels = c("control", "treatment"))
+      rownames(coldata) <- coldata$sample
+      dds <- DESeqDataSetFromMatrix(cts, coldata, ~ group)
+      dds <- DESeq(dds)
+      res <- results(dds, alpha = 0.05)
+      write.csv(as.data.frame(res),
+                "results/deseq2_results.csv", row.names = FALSE)
+      sig <- subset(as.data.frame(res),
+                    !is.na(padj) & padj < 0.05 &
+                    abs(log2FoldChange) >= 1)
+      write.csv(sig, "results/deseq2_significant.csv")
+      cat("significant:", nrow(sig), "\n")
+      EOF
+      Rscript results/run_deseq2.R
+    description: |
+      脚本保存完整分析过程，便于复现与教学检查。
+    expected_output: 终端输出 significant 的数量，且 results/ 生成两个 csv。
+  - id: inspect-results
+    title: 查看结果与 MA 图
+    command: |
+      head -5 results/deseq2_results.csv
+      head -5 results/deseq2_significant.csv
+    description: |
+      对比全量结果与显著差异基因列表，理解 log2FoldChange 与 padj 列。
+    expected_output: 结果表含 baseMean/log2FoldChange/lfcSE/pvalue/padj 列。
+expected_output: |
+  results/deseq2_results.csv 与 results/deseq2_significant.csv，
+  显著基因按 |log2FoldChange| >= 1 且 padj < 0.05 过滤。
+validation_criteria:
+  - 存在 results/deseq2_results.csv 且含 padj 与 log2FoldChange 列
+  - 显著基因列表中的行满足 |log2FoldChange| >= 1 且 padj < 0.05
+  - 显著基因列表行数与脚本输出的 significant 数量一致
+submission:
+  required_files:
+    - deseq2_results.csv
+    - deseq2_significant.csv
+  description: 上传 DESeq2 全量结果表与显著差异基因列表。
+  max_file_size_mb: 20
+  accepted_formats:
+    - .csv
+  notes: 请附上你设置的阈值与所用环境版本号。
+environment:
+  id: bioinfo-base
+  version: 1.0.0
+resource_profile: standard
+datasets:
+  - maize-rnaseq-demo
+course: BIO-RNASEQ-201
+duration_minutes: 90
+status: published

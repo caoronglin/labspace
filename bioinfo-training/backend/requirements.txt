@@ -1,0 +1,26 @@
+# 生物信息学实习实训平台 —— 后端依赖（全部钉死到具体版本）
+#
+# 版本策略：直接依赖与传递依赖都钉到明确版本号，构建/部署可复现。
+# 升级记录见 docs/CHANGELOG.md。修改前请跑通 backend/tests 与 e2e/bioinfo-*.mjs。
+#
+# 已知约束（踩过的坑，勿随意回退）：
+# - fastapi >= 0.116 起 include_router() 不再把子路由摊平进父容器，
+#   任何遍历 app.routes 的代码都要改用 app.router.routes 展开。
+# - pydantic 2.10+ 的 model_dump(mode="json") 行为变化会影响 OIDC claim 序列化。
+fastapi==0.163.1
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.9
+# psycopg 3 是 SQLAlchemy 的 PostgreSQL 驱动（create_engine("postgresql+psycopg://")）。
+# 之前漏在清单外：虚拟机里手装过所以能跑，但按本文件重建 venv 就会 ImportError。
+psycopg[binary]==3.3.9
+psycopg-binary==3.3.9
+alembic==1.20.1
+pydantic==2.14.3
+pydantic-settings==2.16.3
+httpx==0.28.1
+PyJWT[crypto]==2.15.1
+python-multipart==0.0.34
+PyYAML==6.0.3
+psutil==7.2.2
+pytest==9.2.0
+pytest-asyncio==1.5.0
