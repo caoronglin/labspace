@@ -205,6 +205,40 @@ export const FAQ: FaqItem[] = [
       </ParagraphText>
     ),
   },
+  {
+    key: 'account-roles',
+    keywords: '账号 创建 管理员 超级管理员 lab-superadmin 重置密码 初始密码',
+    label: '普通管理员与系统管理员（lab-superadmin）的权限边界是什么？',
+    children: (
+      <ParagraphText>
+        平台管理员（lab-admin）可新建/管理师生账号、分配共享目录与查看业务运行状态；
+        系统管理员（lab-superadmin）独享授予/收回超级管理员组、删除备份快照、重启运维任务与全局密钥配置权限。
+        新建账号留空邮箱会自动按 <code>用户名@local</code> 补全，且首次登录强制修改初始口令。
+      </ParagraphText>
+    ),
+  },
+  {
+    key: 'wecom',
+    keywords: '企业微信 wecom 通知 机器人 webhook ai 助手 每日论文',
+    label: '如何接入企业微信通知与智能机器人？',
+    children: (
+      <ParagraphText>
+        支持零公网 IP 的两种接入方式：配置群机器人 Webhook 即可自动推送每日论文精选、组会提醒、生信实训截止通知与 Podman 巡检告警；
+        启用企业微信智能机器人 WebSocket 长连接后，可在企微群内直接 @ 助手流式调用 AgentScope。详见文档 <code>docs/WECOM_INTEGRATION.md</code>。
+      </ParagraphText>
+    ),
+  },
+  {
+    key: 'desktop',
+    keywords: '桌面端 desktop mygo 客户端 cgo',
+    label: '有没有轻量桌面客户端？',
+    children: (
+      <ParagraphText>
+        仓库 <code>desktop/</code> 提供基于 MyGo（纯 Go 零 CGO）的桌面工作台客户端，
+        可直接连接门户查看服务健康状态、快速打开常用科研模块并复用同一套权限与会话策略。
+      </ParagraphText>
+    ),
+  },
 ];
 
 /** FAQ 正文统一用 Typography.Paragraph，避免每个条目重复写 type/margin。 */

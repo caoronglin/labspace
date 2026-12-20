@@ -25,6 +25,14 @@ services:
       LABSPACE_DB_DSN: "${LABSPACE_DB_DSN:?deploy/.env 缺少 LABSPACE_DB_DSN}"
       # AgentScope 服务在同一个 compose 网络里，用服务名访问（容器到容器不走宿主机回环）
       LABSPACE_AGENTSCOPE_BASE: "http://agentscope:8100"
+      # yetone/magpie 模型转发网关（默认开启隐私过滤模式与 Fail-Closed）
+      LABSPACE_MAGPIE_ENABLED: "${LABSPACE_MAGPIE_ENABLED:-true}"
+      LABSPACE_MAGPIE_BASE: "${LABSPACE_MAGPIE_BASE:-http://magpie:3425/v1}"
+      LABSPACE_MAGPIE_UI_URL: "${LABSPACE_MAGPIE_UI_URL:-http://127.0.0.1:3430}"
+      LABSPACE_MAGPIE_GATEWAY_KEY: "${LABSPACE_MAGPIE_GATEWAY_KEY:-}"
+      LABSPACE_MAGPIE_ROUTING_GROUP: "${LABSPACE_MAGPIE_ROUTING_GROUP:-}"
+      LABSPACE_MAGPIE_PRIVACY_MODE: "${LABSPACE_MAGPIE_PRIVACY_MODE:-true}"
+      LABSPACE_MAGPIE_FAIL_CLOSED: "${LABSPACE_MAGPIE_FAIL_CLOSED:-true}"
       # 生信工具独立服务（科学计算依赖太重，不塞进本镜像；/api/biotools 是代理）
       LABSPACE_BIOTOOLS_URL: "http://biotools:8133"
       # 自研 SSH/SFTP 网关与门户后端**同容器同依赖**（asyncssh/asyncpg 已并入同一份锁文件），
@@ -142,6 +150,53 @@ services:
       - no-new-privileges:true
     mem_limit: 2g
     pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------- Magpie（模型转发与隐私过滤网关）
+  # https://github.com/yetone/magpie
+  # 统一池化多模型供应商与订阅额度，并在出站前执行本地隐私脱敏（Privacy Masking，Fail-Closed）。
+  # 首次启动若 /config/magpie/settings.json 不存在，则自动写入默认开启隐私过滤与零遥测的配置。
+  magpie:
+    image: ghcr.io/yetone/magpie:latest
+    container_name: lab-magpie
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Asia/Shanghai
+      DO_NOT_TRACK: "1"
+      MAGPIE_NO_STATS: "1"
+      MAGPIE_NO_KEYCHAIN: "1"
+      MAGPIE_NO_ACCOUNTS: "1"
+      MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"
+      MAGPIE_PUBLIC_URL: "${MAGPIE_PUBLIC_URL:-http://127.0.0.1:3430}"
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /config/magpie
+        if [ ! -f /config/magpie/settings.json ] && [ -f /opt/magpie-seed/settings.json ]; then
+          cp /opt/magpie-seed/settings.json /config/magpie/settings.json
+        fi
+        exec magpie web --addr 0.0.0.0:3430 --no-open
+    volumes:
+      - /srv/labdata/magpie:/config:rw
+      - ./magpie/settings.json:/opt/magpie-seed/settings.json:ro
+    ports:
+      # 仅绑回环：内网容器经 compose 网络 http://magpie:3425/v1 访问，管理 UI 仅本机/SSH 隧道可达
+      - "127.0.0.1:3425:3425"
+      - "127.0.0.1:3430:3430"
+    networks:
+      - labspace
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     logging:
       driver: json-file
       options:

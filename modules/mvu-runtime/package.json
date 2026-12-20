@@ -1,0 +1,22 @@
+{
+  "name": "@labspace/mvu-runtime",
+  "version": "1.0.0",
+  "description": "Zero-dependency strict Model-View-Update (MVU) runtime and architectural isolation linter CLI.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "bin": {
+    "mvu-check": "./bin/check-mvu.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/mvu.test.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": { "optional": true }
+  },
+  "keywords": ["mvu", "elm-architecture", "react", "state-machine", "linter"],
+  "license": "MIT"
+}

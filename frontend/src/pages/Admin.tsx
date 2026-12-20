@@ -39,6 +39,7 @@ import {
 } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { errText } from '../utils/err';
+import { useAuth } from '../app/AuthContext';
 import { api, type AccountItem, type FileGrant } from '../services/api';
 import AccessPreview from '../components/acl/AccessPreview';
 import { GrantEditor, GrantList } from '../components/acl/GrantEditor';
@@ -138,6 +139,7 @@ type AccountRow = AccountItem & {
 };
 
 function AccountsAdmin() {
+  const { isSuperAdmin } = useAuth();
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [q, setQ] = useState('');
@@ -269,10 +271,12 @@ function AccountsAdmin() {
     onError: (e: Error) => message.error(e.message),
   });
 
-  const groupOptions = (data?.groups ?? []).map((g) => ({
-    value: g.name,
-    label: g.displayName && g.displayName !== g.name ? `${g.displayName}（${g.name}）` : g.name,
-  }));
+  const groupOptions = (data?.groups ?? [])
+    .filter((g) => isSuperAdmin || g.name !== 'lab-superadmin')
+    .map((g) => ({
+      value: g.name,
+      label: g.displayName && g.displayName !== g.name ? `${g.displayName}（${g.name}）` : g.name,
+    }));
 
   /** 该账号通过所属用户组继承到的目录权限（同一目录只保留最强的一档）。 */
   const groupGrantsFor = (groups: string[] = []) => {
@@ -937,11 +941,12 @@ function AccountsAdmin() {
           <Form.Item
             name="name"
             label="用户名"
+            normalize={(v) => String(v ?? '').trim().toLowerCase()}
             rules={[
               { required: true, message: '请输入用户名' },
               { pattern: /^[a-z][a-z0-9._-]{2,31}$/, message: '字母开头，仅小写字母/数字/._-，3–32 位' },
             ]}
-            extra="用户名同时用于 Casdoor 与生信实训平台，创建后可在编辑账号时修改。"
+            extra="自动转为小写；用于门户、文件空间与生信实训平台统一登录。"
           >
             <Input placeholder="例如：student03" autoComplete="off" />
           </Form.Item>
@@ -1065,9 +1070,20 @@ function AccountsAdmin() {
         title="账号已创建"
         onCancel={() => setCreated(null)}
         footer={
-          <Button type="primary" onClick={() => setCreated(null)}>
-            完成
-          </Button>
+          <Space>
+            <Button
+              onClick={() => {
+                setCreated(null);
+                createForm.resetFields();
+                setCreating(true);
+              }}
+            >
+              继续新建下一个
+            </Button>
+            <Button type="primary" onClick={() => setCreated(null)}>
+              完成
+            </Button>
+          </Space>
         }
       >
         <Alert
@@ -1823,7 +1839,21 @@ export default function Admin() {
                 />
               </Card>
               <WeComAdmin />
-              <Card size="small" title="运行容器">
+              <Card
+                size="small"
+                title={
+                  <Space size={8}>
+                    <span>运行容器</span>
+                    {info?.containersMeta?.runtime ? <Tag>{info.containersMeta.runtime}</Tag> : null}
+                    {info?.containersMeta?.stale ? <Tag color="warning">快照已过期</Tag> : null}
+                    {info?.containersMeta?.generatedAt ? (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        更新于 {info.containersMeta.generatedAt}
+                      </Typography.Text>
+                    ) : null}
+                  </Space>
+                }
+              >
                 <div style={{ maxHeight: 280, overflow: 'auto' }}>
                   {(info?.containers ?? []).map((c: string) => (
                     <div key={c} style={{ padding: '5px 4px', fontFamily: 'monospace', fontSize: 12.5 }}>

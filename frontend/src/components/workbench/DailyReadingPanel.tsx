@@ -239,10 +239,18 @@ export default function DailyReadingPanel() {
             }
           >
             <Flex gap={8} justify="center" wrap>
-              <Button type="primary" icon={<SearchOutlined />} onClick={runFetch} disabled={!keyword}>
-                抓取
-              </Button>
-              <Button onClick={changeKeyword}>换一个关键词</Button>
+              {keyword ? (
+                <>
+                  <Button type="primary" icon={<SearchOutlined />} onClick={runFetch}>
+                    重新抓取
+                  </Button>
+                  <Button onClick={changeKeyword}>换一个关键词</Button>
+                </>
+              ) : (
+                <Button type="primary" icon={<SearchOutlined />} onClick={changeKeyword}>
+                  设置检索关键词
+                </Button>
+              )}
             </Flex>
           </Empty>
         </Card>

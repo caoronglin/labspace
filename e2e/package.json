@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "playwright": "1.64.1"
+    "playwright": "1.66.1"
   },
   "scripts": {
     "test": "bash ./run-regression.sh",
-    "smoke": "node ./e2e.mjs"
+    "smoke": "node ./e2e.mjs",
+    "cdp:live": "node ../ops/e2e-live-cdp.mjs"
   }
 }

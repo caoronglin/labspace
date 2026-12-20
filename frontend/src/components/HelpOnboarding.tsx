@@ -53,7 +53,13 @@ export default function HelpOnboarding() {
         // 会导致更新弹窗反复出现（e2e 里就踩过这个坑）。
         const seen = read(RELEASE_KEY);
         const normalized = seen?.startsWith('v') ? seen.slice(1) : seen;
-        if (normalized !== CURRENT_VERSION) setShowUpdate(true);
+        // 若用户已打开命令面板、AI 副驾抽屉、新手引导或其它弹窗，不强行弹出更新公告打断输入与抢占焦点
+        if (
+          normalized !== CURRENT_VERSION &&
+          !document.querySelector('.ant-modal-wrap, .ant-drawer-open, .ant-tour')
+        ) {
+          setShowUpdate(true);
+        }
       }
     }, 2200);
     return () => clearTimeout(t);

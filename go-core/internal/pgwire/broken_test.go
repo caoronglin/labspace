@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -38,10 +39,9 @@ func TestBrokenConnectionIsDiscardedAndPoolRecovers(t *testing.T) {
 	}
 
 	// 只让**第一次**查询遇到挂断，之后服务端恢复正常。
-	hung := false
+	var hung atomic.Bool
 	m.SetReply(func(query string, conn net.Conn) error {
-		if !hung {
-			hung = true
+		if hung.CompareAndSwap(false, true) {
 			_ = conn.Close()
 			return nil
 		}

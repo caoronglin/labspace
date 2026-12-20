@@ -34,7 +34,7 @@ PAGES: list[dict[str, Any]] = [
     {"id": "/drawio", "name": "绘图工具", "keywords": "drawio 绘图 流程图"},
     {"id": "/drawings", "name": "我的图形", "keywords": "图形 存档"},
     {"id": "/genomes", "name": "公共基因组", "keywords": "genomes genome jbrowse 基因组 浏览器 变异 序列 fasta orf gc 生信工具 biotools"},
-    {"id": "/bioinfo", "name": "生信实验实训", "keywords": "bioinfo 生信 实训 课程 实验 终端 作业 批阅 terminal"},
+    {"id": "/bioinfo", "name": "生物信息学习平台", "keywords": "bioinfo bioinformatics 3123214 生物信息 生信 学习平台 课程 课件 ncbi psa blast msa 系统发育 基因组组装 gwas 转录组 rna-seq 实训 实验 终端 terminal"},
     {"id": "/translate", "name": "PDF 论文翻译", "keywords": "pdf 翻译 论文"},
     {"id": "/network", "name": "访问与诊断", "keywords": "网络 端口 诊断"},
     {"id": "/start", "name": "浏览器主页", "keywords": "主页 起始页 背景"},

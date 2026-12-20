@@ -22,7 +22,7 @@ export interface EmbedFrameProps {
  * - 目标站点若在自身前端发起跳转（OIDC 登录），浏览器会拒绝在 iframe 中
  *   跨域带凭据跳转，这类服务请走「一键登录」而非内嵌。
  */
-export default function EmbedFrame({ src, title, height = 'calc(100vh - 210px)', timeoutMs = 20000 }: EmbedFrameProps) {
+export default function EmbedFrame({ src, title, height = 'calc(100dvh - 210px)', timeoutMs = 20000 }: EmbedFrameProps) {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'timeout'>('loading');
   const [nonce, setNonce] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);

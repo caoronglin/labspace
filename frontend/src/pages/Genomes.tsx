@@ -162,7 +162,7 @@ export default function Genomes() {
             key={jbrowseSrc}
             src={jbrowseSrc}
             title="JBrowse 2 基因组浏览器"
-            style={{ display: 'block', width: '100%', height: 'calc(100vh - 330px)', minHeight: 520, border: 0 }}
+            style={{ display: 'block', width: '100%', height: 'calc(100dvh - 330px)', minHeight: 520, border: 0 }}
             allow="clipboard-read; clipboard-write; fullscreen"
           />
         </Card>

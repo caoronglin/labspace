@@ -166,12 +166,11 @@ export default function Databases() {
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={hasFilter ? '没有匹配的数据库，换个关键词或清除筛选条件' : '暂时没有可用的数据库'}
           >
-            <Flex gap={8} justify="center" wrap>
-              <Button type="primary" icon={<SearchOutlined />} onClick={clearFilters} disabled={!hasFilter}>
-                清除筛选
+            {hasFilter ? (
+              <Button type="primary" icon={<SearchOutlined />} onClick={clearFilters}>
+                清除筛选并查看全部
               </Button>
-              <Button onClick={() => setKeyword('')}>查看全部数据库</Button>
-            </Flex>
+            ) : null}
           </Empty>
         </Card>
       ) : (

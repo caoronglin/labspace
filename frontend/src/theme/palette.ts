@@ -46,6 +46,7 @@ export const palette = {
     purple600: '#722ED1',
     pink600: '#EB2F96',
     green500: '#52C41A',
+    green600: '#22C55E',
     green700: '#2F9E63',
     olive700: '#3F8600',
     teal700: '#00A087',
@@ -75,6 +76,37 @@ export const palette = {
     darkTeal: '#0B2B2B',
   },
   white: '#FFFFFF',
+  /** 基因组浏览器等科学图表：Okabe-Ito 色盲友好色板与深浅双模式界面色 */
+  chart: {
+    okabe: {
+      blue: '#0072B2',
+      sky: '#56B4E9',
+      teal: '#009E73',
+      orange: '#E69F00',
+      vermilion: '#D55E00',
+      purple: '#CC79A7',
+      ink: '#1F2937',
+      muted: '#6B7280',
+      grid: '#E5E7EB',
+    },
+    dark: {
+      bg: '#0D1320',
+      surface: '#141923',
+      border: '#262E3D',
+      borderStrong: '#374151',
+      tick: '#4B5563',
+      text: '#E5E7EB',
+      muted: '#9CA3AF',
+    },
+    light: {
+      bg: '#F8FAFC',
+      surface: '#FFFFFF',
+      border: '#E2E8F0',
+      borderStrong: '#D1D5DB',
+      tick: '#9CA3AF',
+      muted: '#9CA3AF',
+    },
+  },
 } as const;
 
 export type Palette = typeof palette;

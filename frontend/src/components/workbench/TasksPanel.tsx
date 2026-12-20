@@ -37,7 +37,6 @@ import {
   Segmented,
   Select,
   Skeleton,
-  Statistic,
   Table,
   Tag,
   Tooltip,
@@ -137,10 +136,10 @@ const isDueToday = (item: WorkbenchItem) =>
 
 /** 日历圆点颜色：按状态 */
 const dotColor = (item: WorkbenchItem) => {
-  if (isOverdue(item)) return '#DC2626';
-  if (item.status === 'done') return '#12A594';
-  if (item.status === 'paused') return '#D97706';
-  return '#2B5CE6';
+  if (isOverdue(item)) return 'var(--ant-color-error, #DC2626)';
+  if (item.status === 'done') return 'var(--ant-color-success, #12A594)';
+  if (item.status === 'paused') return 'var(--ant-color-warning, #D97706)';
+  return 'var(--ant-color-primary, #2B5CE6)';
 };
 
 /* ------------------------------------------------------------------ 小组件 */
@@ -256,6 +255,7 @@ export default function TasksPanel() {
   const narrow = !screens.md;
 
   const [view, setView] = useState<'list' | 'calendar' | 'gantt'>('list');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'today' | 'overdue' | 'done'>('all');
   const [selectedDate, setSelectedDate] = useState<Dayjs>(dayjs());
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editing, setEditing] = useState<WorkbenchItem | null>(null);
@@ -288,7 +288,10 @@ export default function TasksPanel() {
     staleTime: 5 * 60_000,
   });
 
-  const items = useMemo(() => itemsQuery.data?.items ?? [], [itemsQuery.data]);
+  const items = useMemo(
+    () => (itemsQuery.data?.items ?? []).filter((i) => i.kind === 'task'),
+    [itemsQuery.data],
+  );
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data]);
   const loading = itemsQuery.isLoading && !itemsQuery.data;
   const error = (itemsQuery.error as Error | null) ?? null;
@@ -349,9 +352,9 @@ export default function TasksPanel() {
     ).length;
     return {
       active,
-      dueToday: summaryQuery.data?.today.dueToday.length ?? dueToday,
-      overdue: summaryQuery.data?.today.overdue.length ?? overdue,
-      doneThisWeek: summaryQuery.data?.stats.completedThisWeek ?? doneThisWeek,
+      dueToday: summaryQuery.data?.today?.dueToday?.length ?? dueToday,
+      overdue: summaryQuery.data?.today?.overdue?.length ?? overdue,
+      doneThisWeek: summaryQuery.data?.stats?.completedThisWeek ?? doneThisWeek,
     };
   }, [items, summaryQuery.data]);
 
@@ -373,6 +376,14 @@ export default function TasksPanel() {
       return dayjs(b.updated_at ?? b.created_at ?? 0).valueOf() - dayjs(a.updated_at ?? a.created_at ?? 0).valueOf();
     });
   }, [items]);
+
+  const filteredItems = useMemo(() => {
+    if (statusFilter === 'active') return sortedItems.filter((i) => i.status === 'active');
+    if (statusFilter === 'today') return sortedItems.filter(isDueToday);
+    if (statusFilter === 'overdue') return sortedItems.filter(isOverdue);
+    if (statusFilter === 'done') return sortedItems.filter((i) => i.status === 'done');
+    return sortedItems;
+  }, [sortedItems, statusFilter]);
 
   /** 截止日期 → 当日条目（日历视图用） */
   const itemsByDueDate = useMemo(() => {
@@ -500,12 +511,6 @@ export default function TasksPanel() {
   );
 
   /* ------------------------------------------------------- 渲染 */
-
-  const emptyAction = (
-    <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
-      新建任务
-    </Button>
-  );
 
   const projectOptions = projects.map((p) => ({ value: p.id, label: p.name }));
 
@@ -695,10 +700,10 @@ export default function TasksPanel() {
           </Typography.Text>
           <Flex gap={12} wrap>
             {[
-              { color: '#DC2626', label: '逾期' },
-              { color: '#2B5CE6', label: '进行中' },
-              { color: '#D97706', label: '已暂停' },
-              { color: '#12A594', label: '已完成' },
+              { color: 'var(--ant-color-error, #DC2626)', label: '逾期' },
+              { color: 'var(--ant-color-primary, #2B5CE6)', label: '进行中' },
+              { color: 'var(--ant-color-warning, #D97706)', label: '已暂停' },
+              { color: 'var(--ant-color-success, #12A594)', label: '已完成' },
             ].map((legend) => (
               <Flex key={legend.label} gap={6} align="center">
                 <span
@@ -792,11 +797,22 @@ export default function TasksPanel() {
         </Card>
       );
     }
-    if (items.length === 0) {
+    if (filteredItems.length === 0) {
       return (
         <Card size="small" variant="outlined" className="d509-card">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有任务，先建一条">
-            {emptyAction}
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              items.length === 0
+                ? '还没有任务，可在上方「AI 指挥中心」直接输入，或点击右上角「新建任务」'
+                : '当前筛选条件下没有任务'
+            }
+          >
+            {items.length > 0 ? (
+              <Button size="small" onClick={() => setStatusFilter('all')}>
+                查看全部任务
+              </Button>
+            ) : null}
           </Empty>
         </Card>
       );
@@ -851,7 +867,7 @@ export default function TasksPanel() {
           rowKey="id"
           size="small"
           columns={columns}
-          dataSource={sortedItems}
+          dataSource={filteredItems}
           pagination={{ pageSize: 10, size: 'small', showSizeChanger: false }}
           scroll={{ x: 720 }}
           onRow={(record: WorkbenchItem) => ({
@@ -866,20 +882,21 @@ export default function TasksPanel() {
 
   return (
     <Flex vertical gap={16}>
-      {/* ------------------------------------------------ 头部：概览 + 视图切换 */}
+      {/* ------------------------------------------------ 头部：状态筛选 + 视图切换（不与上方概览重复） */}
       <Flex gap={12} align="center" justify="space-between" wrap>
-        <Flex gap={24} align="center" wrap>
-          <Statistic title="进行中" value={stats.active} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="今日到期" value={stats.dueToday} styles={{ content: { fontSize: 22 } }} />
-          <Statistic
-            title="逾期"
-            value={stats.overdue}
-            styles={{
-              content: { fontSize: 22, ...(stats.overdue > 0 ? { color: '#DC2626' } : {}) },
-            }}
-          />
-          <Statistic title="本周完成" value={stats.doneThisWeek} styles={{ content: { fontSize: 22 } }} />
-        </Flex>
+        <Segmented
+          size="small"
+          value={statusFilter}
+          onChange={(v) => setStatusFilter(v as typeof statusFilter)}
+          aria-label="按任务状态筛选"
+          options={[
+            { value: 'all', label: `全部 (${items.length})` },
+            { value: 'active', label: `进行中 (${stats.active})` },
+            { value: 'today', label: `今日到期 (${stats.dueToday})` },
+            { value: 'overdue', label: `逾期 (${stats.overdue})` },
+            { value: 'done', label: `已完成 (${items.filter((i) => i.status === 'done').length})` },
+          ]}
+        />
         <Flex gap={8} align="center" wrap>
           <Segmented
             size="small"

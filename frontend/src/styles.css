@@ -100,10 +100,10 @@
 
   /* ------------------------------------------------ 焦点可见性 */
   --d509-focus-outline: var(--d509-primary, #2b5ce6);
-  --d509-focus-halo: color-mix(in srgb, var(--d509-primary, #2b5ce6) 18%, transparent);
+  --d509-focus-halo: 0 0 0 3px color-mix(in srgb, var(--d509-brand) 20%, transparent);
 
   /* ------------------------------------------------ 品牌渐变（全站唯一） */
-  --d509-brand-gradient: linear-gradient(135deg, #2b5ce6 0%, #12a594 100%);
+  --d509-brand-gradient: linear-gradient(135deg, var(--d509-brand) 0%, #12a594 100%);
 
   /* ------------------------------------------------ 语义色（浅色） */
   --d509-surface: #ffffff;
@@ -174,7 +174,7 @@ html[data-theme='dark'],
   --d509-brand-soft: color-mix(in srgb, var(--d509-brand) 14%, transparent);
   --d509-brand-border: color-mix(in srgb, var(--d509-brand) 45%, transparent);
   --d509-focus-outline: var(--d509-primary, #7ea3ff);
-  --d509-focus-halo: color-mix(in srgb, var(--d509-brand) 26%, transparent);
+  --d509-focus-halo: 0 0 0 3px color-mix(in srgb, var(--d509-brand) 28%, transparent);
   --d509-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --d509-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
   --d509-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
@@ -204,7 +204,7 @@ html[data-theme='dark'],
     --d509-brand-soft: color-mix(in srgb, var(--d509-brand) 14%, transparent);
     --d509-brand-border: color-mix(in srgb, var(--d509-brand) 45%, transparent);
     --d509-focus-outline: var(--d509-primary, #7ea3ff);
-    --d509-focus-halo: color-mix(in srgb, var(--d509-brand) 26%, transparent);
+    --d509-focus-halo: 0 0 0 3px color-mix(in srgb, var(--d509-brand) 28%, transparent);
     --d509-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --d509-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
     --d509-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
@@ -1914,4 +1914,305 @@ html[data-theme='dark'] .d509-glass {
   .ant-drawer .ant-drawer-body {
     padding: 16px;
   }
+}
+
+
+/* ---------------------------------------------------------- 科研数值等宽与生信工具箱排版精修 */
+.ant-table-cell,
+.ant-statistic-content-value,
+.ant-tag {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 生信工具箱左侧分类切换：2 列自适应网格，彻底消除横向溢出滚动条与文字截断 */
+.d509-biotools-group-seg.ant-segmented {
+  width: 100%;
+  padding: 3px;
+}
+
+.d509-biotools-group-seg .ant-segmented-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.d509-biotools-group-seg .ant-segmented-item-label {
+  padding-inline: 6px;
+  font-size: 12px;
+  line-height: 26px;
+  min-height: 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 生信工具箱左侧目录滚动区：桌面端维持视野高度，移动端限高确保主工作区首屏可见 */
+.d509-biotools-catalog-scroll {
+  max-height: calc(100vh - 300px);
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+@media (max-width: 991px) {
+  .d509-biotools-catalog-scroll {
+    max-height: 248px;
+  }
+}
+
+.d509-biotools-group-seg .ant-segmented-item {
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .d509-hide-mobile {
+    display: none !important;
+  }
+}
+
+
+/* ---------------------------------------------------------- 登录与单点认证门户（明暗与主色自适应） */
+.d509-auth-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--d509-surface-muted);
+  background-image:
+    radial-gradient(
+      900px 520px at 14% 12%,
+      color-mix(in srgb, var(--d509-brand) 14%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 460px at 88% 84%,
+      color-mix(in srgb, #12a594 11%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(color-mix(in srgb, var(--d509-border) 75%, transparent) 1px, transparent 1px);
+  background-size: auto, auto, 26px 26px;
+}
+
+.d509-auth-topbar {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 20px 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 2;
+}
+
+.d509-auth-grid {
+  flex: 1;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 430px);
+  align-items: center;
+  gap: 48px;
+}
+
+.d509-auth-showcase {
+  position: relative;
+  padding: 36px 34px;
+  border-radius: 20px;
+  border: 1px solid var(--d509-border);
+  background: color-mix(in srgb, var(--d509-surface) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow: var(--d509-shadow-md);
+  overflow: hidden;
+}
+
+.d509-auth-helix-bg {
+  position: absolute;
+  right: -36px;
+  bottom: -48px;
+  width: 280px;
+  height: 280px;
+  color: var(--d509-brand);
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.d509-auth-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.d509-auth-feature-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--d509-border-soft);
+  background: color-mix(in srgb, var(--d509-surface) 88%, transparent);
+  transition: border-color var(--d509-dur-fast) var(--d509-ease-standard);
+}
+
+.d509-auth-feature-card:hover {
+  border-color: var(--d509-brand-border);
+}
+
+.d509-auth-feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--d509-brand-soft);
+  color: var(--d509-brand);
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.d509-auth-card {
+  padding: 32px 30px 26px;
+  border-radius: 20px;
+  border: 1px solid var(--d509-border);
+  background: color-mix(in srgb, var(--d509-surface) 94%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: var(--d509-shadow-lg);
+}
+
+.d509-auth-mobile-brand {
+  display: none;
+  margin-bottom: 6px;
+}
+
+@media (max-width: 960px) {
+  .d509-auth-grid {
+    grid-template-columns: minmax(0, 440px);
+    justify-content: center;
+    padding: 20px 16px 40px;
+  }
+  .d509-auth-showcase {
+    display: none;
+  }
+  .d509-auth-mobile-brand {
+    display: flex;
+  }
+  .d509-auth-card {
+    padding: 26px 22px 22px;
+  }
+}
+
+.d509-auth-card .ant-input-affix-wrapper:focus-within {
+  outline: none !important;
+  border-color: var(--d509-brand) !important;
+  box-shadow: var(--d509-focus-halo) !important;
+}
+
+/* ===================================================================
+   Agent 对话视口锁定布局 & Markdown 表格/代码防断词
+   =================================================================== */
+.d509-agent-chat {
+  min-height: 0;
+}
+
+.d509-agent-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 8px 12px 2px;
+  display: flex;
+  flex-direction: column;
+  scroll-behavior: smooth;
+}
+
+.d509-agent-composer {
+  flex-shrink: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--ant-color-border-secondary, rgba(148, 163, 184, 0.16));
+  background: var(--ant-color-bg-container, transparent);
+}
+
+.d509-agent-bubbles .ant-bubble-content-wrapper,
+.d509-agent-bubbles .ant-bubble-content {
+  max-width: min(860px, 100%);
+}
+
+.d509-agent-bubbles .d509-prose,
+.d509-agent-bubbles .d509-md {
+  max-width: 100%;
+}
+
+.d509-md table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 10px 0;
+}
+
+.d509-md th,
+.d509-md td {
+  padding: 7px 10px;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.d509-md td code,
+.d509-md th code {
+  white-space: nowrap;
+  word-break: keep-all;
+  font-size: 0.9em;
+}
+
+/* ===================================================================
+   个人工作台紧凑共享栏 & 2x2 Bento 概览卡片
+   =================================================================== */
+.d509-wb-shared-bar {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(148, 163, 184, 0.2));
+  background: var(--ant-color-fill-quaternary, rgba(43, 92, 230, 0.04));
+  transition: border-color var(--d509-dur-base, 200ms) var(--d509-ease-standard, ease);
+}
+
+.d509-wb-shared-bar:hover {
+  border-color: var(--ant-color-primary-border, rgba(43, 92, 230, 0.35));
+}
+
+.d509-wb-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.d509-wb-kpi-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(148, 163, 184, 0.16));
+  background: var(--ant-color-fill-quaternary, rgba(148, 163, 184, 0.05));
+  transition:
+    transform var(--d509-dur-fast, 120ms) var(--d509-ease-out, ease),
+    border-color var(--d509-dur-base, 200ms) var(--d509-ease-standard, ease);
+}
+
+.d509-wb-kpi-tile:hover {
+  transform: translateY(-1px);
+  border-color: var(--ant-color-primary-border, rgba(43, 92, 230, 0.3));
+}
+
+.d509-wb-kpi-tile .ant-statistic-title {
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.d509-wb-kpi-tile .ant-statistic-content {
+  font-size: 21px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

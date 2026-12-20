@@ -18,19 +18,22 @@ export default function PageHeader({
   extra?: ReactNode;
 }) {
   return (
-    <Flex align="center" justify="space-between" wrap gap={12} className="d509-page-header">
-      <Flex vertical gap={2} style={{ minWidth: 0 }}>
-        <Typography.Title level={3} style={{ margin: 0, fontSize: 20, lineHeight: 1.3 }}>
+    <Flex align="flex-start" justify="space-between" wrap gap={14} className="d509-page-header">
+      <Flex vertical gap={4} style={{ flex: '1 1 360px', minWidth: 0 }}>
+        <Typography.Title level={3} style={{ margin: 0, fontSize: 20, lineHeight: 1.32, letterSpacing: '-0.25px' }}>
           {title}
         </Typography.Title>
         {description ? (
-          <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+          <Typography.Text
+            type="secondary"
+            style={{ fontSize: 13, lineHeight: 1.55, maxWidth: '72ch' }}
+          >
             {description}
           </Typography.Text>
         ) : null}
       </Flex>
       {extra ? (
-        <Flex gap={8} align="center" wrap>
+        <Flex gap={8} align="center" wrap style={{ flexShrink: 0, paddingTop: 2 }}>
           {extra}
         </Flex>
       ) : null}

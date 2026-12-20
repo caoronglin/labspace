@@ -8,6 +8,9 @@ interface AuthCtx {
   isTeacher: boolean;
   /** 系统管理员：可执行重启/触发运维任务、查看平台诊断。 */
   isSuperAdmin: boolean;
+  /** 细粒度权限集合（由 /api/me 下发） */
+  permissions: string[];
+  hasPermission: (perm: string) => boolean;
   /** 初始口令还没改：全站弹不可关闭的改密框。 */
   mustChangePassword: boolean;
   /** 端到端测试账号（跳过新手引导） */
@@ -21,6 +24,8 @@ const Ctx = createContext<AuthCtx>({
   isAdmin: false,
   isTeacher: false,
   isSuperAdmin: false,
+  permissions: [],
+  hasPermission: () => false,
   mustChangePassword: false,
   loading: true,
   refetch: () => {},
@@ -39,6 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAdmin: !!data?.isAdmin,
     isTeacher: !!data?.isTeacher,
     isSuperAdmin: !!data?.isSuperAdmin,
+    permissions: data?.permissions ?? [],
+    hasPermission: (perm: string) => (data?.permissions ?? []).includes(perm),
     mustChangePassword: !!data?.mustChangePassword,
     e2e: !!data?.e2e,
     loading: isLoading,

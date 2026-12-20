@@ -15,6 +15,20 @@ export interface ReleaseNote {
 
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2026.12.0',
+    date: '2026-12-05',
+    title: '基座收口、权限收紧、Agent 思考链与 MyGo 桌面端',
+    summary: '彻底收口至 rootful Podman 基座，补齐高危写接口 CSRF 与细粒度权限，升级 AgentScope 思考链/保活体验并新增 MyGo 零 CGO 桌面客户端。',
+    highlights: [
+      '基座收口：Go 网关默认切换至 Podman 10.89.0.1，新增只读容器状态快照与 Podman 端点同步器，消除 Docker socket 依赖',
+      '权限与安全加固：备份删除提升至 lab-superadmin + CSRF + 审计，/api/me 下发细粒度 permissions，Go 服务令牌只读边界全前缀显式化',
+      '自动化门禁：新增 ops/check-permission-matrix.py AST 路由权限与 CSRF 校验脚本，修复 biotools_proxy OpenAPI 重复 operationId',
+      'Agent 助手增强：支持 AgentScope 2.0.12 思考链流式渲染（Ant Design X Think）、15s SSE 保活心跳，修复气泡角色对齐与运行中工具状态',
+      '新增 MyGo（纯 Go 零 CGO）桌面 GUI 客户端（desktop/），支持系统托盘、全局快捷键与原生状态窗口',
+      '新增完整 GitHub Actions CI/CD 流水线（ci.yml & release.yml），覆盖三端单测、竞态检查、Ant Design CLI lint 与多平台打包',
+    ],
+  },
+  {
     version: '2026.11.24',
     date: '2026-11-24',
     title: '三端代码预览与统一认证切换',

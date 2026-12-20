@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"labspace.local/go-core/internal/catalog"
 	"labspace.local/go-core/internal/colorlab"
@@ -23,6 +24,7 @@ import (
 	"labspace.local/go-core/internal/oidc"
 	"labspace.local/go-core/internal/health"
 	"labspace.local/go-core/internal/imagegen"
+	"labspace.local/go-core/internal/jobqueue"
 	"labspace.local/go-core/internal/integrationmap"
 	"labspace.local/go-core/internal/knowledge"
 	"labspace.local/go-core/internal/labfiles"
@@ -94,12 +96,19 @@ type Server struct {
 	BackendBase string
 	// Endpoints resolves container placeholders inside probe URLs.
 	Endpoints endpoints.Map
+	// BioQueue is the bounded priority worker pool for async BioTools compute jobs.
+	BioQueue *jobqueue.Queue
+	// BioLimiter enforces per-actor token-bucket rate limiting on BioTools routes.
+	BioLimiter *guard.RateLimiter
+	bioOnce    sync.Once
 }
 
 func jsonResponse(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -199,6 +208,10 @@ func (s *Server) authenticate(r *http.Request, body []byte) (actor, *authError) 
 	return actor{UserID: a.UserID, TenantID: a.Tenant, Email: a.Email, Roles: a.Roles, Admin: a.Admin, Teacher: a.Teacher}, nil
 }
 
+func (a actor) isService() bool {
+	return a.UserID == "" || a.UserID == "service"
+}
+
 func (a actor) fileIdentity() labfiles.Identity {
 	return labfiles.Identity{UserID: a.UserID, Email: a.Email, Roles: a.Roles, Admin: a.Admin, Teacher: a.Teacher}
 }
@@ -214,7 +227,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// own limit, while session + CSRF authentication below is still applied.
 	var b []byte
 	streamingUpload := (strings.HasPrefix(r.URL.Path, "/v1/snapotter/run") ||
-		strings.HasPrefix(r.URL.Path, "/v1/files/upload")) && r.Method == http.MethodPost
+		strings.HasPrefix(r.URL.Path, "/v1/files/upload") ||
+		r.URL.Path == "/v1/biotools/ngs/fastq-upload" ||
+		r.URL.Path == "/v1/biotools/cloning/snapgene-upload" ||
+		r.URL.Path == "/v1/biotools/sanger/ab1-upload") && r.Method == http.MethodPost
 	if !streamingUpload {
 		var err error
 		b, err = guard.ReadBounded(r)
@@ -251,6 +267,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveColors(w, r, b, q)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/v1/biotools") {
+		s.serveBioTools(w, r, actor, b)
+		return
+	}
 	if r.URL.Path == "/v1/admin/provision" ||
 		r.URL.Path == "/v1/admin/deprovision" ||
 		r.URL.Path == "/v1/admin/file-access" ||
@@ -264,6 +284,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/files") {
+		// Files are user/ACL-scoped: service token must never access /srv/lab.
+		if actor.isService() {
+			deny(w, 403, "files require a user identity")
+			return
+		}
 		s.serveFiles(w, r, actor, q)
 		return
 	}
@@ -311,6 +336,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/snapotter") {
+		// Service token may only read the public SnapOtter tool catalog; mutating /run requires a user.
+		if actor.isService() && r.Method != http.MethodGet {
+			deny(w, 403, "snapotter mutations require a user identity")
+			return
+		}
 		if s.SnapOtter == nil {
 			deny(w, 503, "snapotter backend unavailable")
 			return
@@ -373,6 +403,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, map[string]any{"routes": integrationmap.All()})
 	case r.URL.Path == "/v1/knowledge/ingest" && r.Method == "POST":
+		if actor.isService() {
+			deny(w, 403, "knowledge ingest requires a user identity")
+			return
+		}
 		if s.KB == nil {
 			deny(w, 503, "knowledge backend unavailable")
 			return
@@ -392,6 +426,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, map[string]int{"chunks": n})
 	case r.URL.Path == "/v1/knowledge/search" && r.Method == "GET":
+		if actor.isService() {
+			deny(w, 403, "knowledge search requires a user identity")
+			return
+		}
 		if s.KB == nil {
 			deny(w, 503, "knowledge backend unavailable")
 			return
@@ -412,6 +450,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, map[string]any{"hits": hits})
 	case r.URL.Path == "/v1/images/generate" && r.Method == "POST":
+		if actor.isService() {
+			deny(w, 403, "image generation requires a user identity")
+			return
+		}
 		if s.Images == nil {
 			deny(w, 503, "image provider not configured")
 			return
@@ -467,6 +509,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, result)
 	case r.URL.Path == "/v1/secrets" && r.Method == "POST":
+		if actor.isService() {
+			deny(w, 403, "personal vault requires a user identity")
+			return
+		}
 		if s.Vault == nil {
 			deny(w, 503, "personal vault not configured")
 			return
@@ -485,6 +531,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, map[string]bool{"ok": true})
 	case r.URL.Path == "/v1/secrets" && r.Method == "DELETE":
+		if actor.isService() {
+			deny(w, 403, "personal vault requires a user identity")
+			return
+		}
 		if s.Vault == nil {
 			deny(w, 503, "personal vault not configured")
 			return
@@ -499,6 +549,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.Vault.Delete(actor.TenantID, actor.UserID, item.Name)
 		jsonResponse(w, 200, map[string]bool{"ok": true})
 	case r.URL.Path == "/v1/secrets" && r.Method == "GET":
+		if actor.isService() {
+			deny(w, 403, "personal vault requires a user identity")
+			return
+		}
 		if s.Vault == nil {
 			deny(w, 503, "personal vault not configured")
 			return

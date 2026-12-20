@@ -5,6 +5,7 @@ import { useLocation } from 'react-router-dom';
 
 import { useAuth } from '../app/AuthContext';
 import { markTourSeen, tourSeen, TOUR_EVENT } from './onboardingState';
+import { COPILOT_EVENT } from '../utils/agentPageContext';
 
 /**
  * 互动式新手引导：用 antd 6 自带的 `Tour` 逐步高亮**真实控件**。
@@ -78,6 +79,26 @@ export default function OnboardingTour() {
     window.addEventListener(TOUR_EVENT, onEvent);
     return () => window.removeEventListener(TOUR_EVENT, onEvent);
   }, [replay]);
+
+  // 用户主动唤起全站 AI 副驾或命令面板（⌘K / ⌘J）时自动收起新手引导，避免遮罩与焦点陷阱干扰操作
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => {
+      setOpen(false);
+      markTourSeen(account);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'j')) {
+        dismiss();
+      }
+    };
+    window.addEventListener(COPILOT_EVENT, dismiss);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener(COPILOT_EVENT, dismiss);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, account]);
 
   const steps = useMemo<TourProps['steps']>(() => {
     const onHome = location.pathname === '/';

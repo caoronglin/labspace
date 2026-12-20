@@ -67,6 +67,44 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9._-]{2,31}$")
 GROUP_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
 GROUP_NAME_HINT = "用户组名称需以小写字母开头，仅含小写字母/数字/_-，长度 2–32"
 ADMIN_GROUP = "lab-admin"
+EMAIL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}@[a-zA-Z0-9.-]{1,63}$")
+
+
+def _superadmin_role_set() -> set[str]:
+    return {str(r).lower() for r in settings.superadmin_roles}
+
+
+def _actor_is_superadmin(actor: dict[str, Any]) -> bool:
+    roles = {str(r).lower() for r in (actor.get("roles") or [])}
+    return bool(roles & _superadmin_role_set())
+
+
+def _has_superadmin_group(groups: list[str]) -> bool:
+    return bool({str(g).lower() for g in groups} & _superadmin_role_set())
+
+
+def _enforce_superadmin_boundary(
+    admin: dict[str, Any],
+    current_groups: list[str],
+    target_groups: list[str] | None = None,
+) -> None:
+    """防止普通 lab-admin 越权授予/收回 lab-superadmin，或修改/重置/删除系统管理员账号。"""
+    if _actor_is_superadmin(admin):
+        return
+    if _has_superadmin_group(current_groups) or (target_groups is not None and _has_superadmin_group(target_groups)):
+        raise HTTPException(
+            status_code=403,
+            detail="只有系统管理员（lab-superadmin）可以授予、收回或操作包含系统管理员权限的账号",
+        )
+
+
+def _validate_email(raw: str) -> str:
+    email = (raw or "").strip().lower()
+    if not email:
+        return ""
+    if ".." in email or "/" in email or "\\" in email or not EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="邮箱格式不合法，仅允许字母、数字及 ._- 字符")
+    return email
 
 SqlStatement = str | sql.Composed
 
@@ -614,15 +652,15 @@ async def create_account(
     )
     if existing:
         raise HTTPException(status_code=409, detail="用户名已存在")
-    email = body.email.strip()
-    if email:
-        dup = _query(
-            'SELECT name FROM public."user" WHERE owner = %s AND lower(email) = lower(%s) AND is_deleted = false',
-            (OWNER, email),
-        )
-        if dup:
-            raise HTTPException(status_code=409, detail="邮箱已被其他账号使用")
+    email = _validate_email(body.email) or f"{name}@local"
+    dup = _query(
+        'SELECT name FROM public."user" WHERE owner = %s AND lower(email) = lower(%s) AND is_deleted = false',
+        (OWNER, email),
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="邮箱已被其他账号使用")
     groups = _validate_groups(body.groups)
+    _enforce_superadmin_boundary(admin, [], groups)
     # 新账号使用服务端随机一次性口令，不再有全站通用默认口令。
     initial_password = generate_one_time_password()
     pwd = _hash_password(initial_password)
@@ -654,8 +692,12 @@ async def create_account(
     account_security.mark_must_change(name)
     ok, detail = await provision_user(_file_key({"name": name, "email": email}))
     if not ok:
-        # 补偿删除，避免出现能登录但没有任何个人文件空间的半成品账号。
+        # 补偿删除账号并清理待改密标记，避免残留脏状态。
         _execute('DELETE FROM public."user" WHERE owner = %s AND name = %s', (OWNER, name))
+        try:
+            account_security.clear_must_change(name)
+        except Exception:  # noqa: BLE001
+            log.debug("清理创建失败账号的改密标记失败: %s", name)
         _audit(_audit_actor(admin), "create-failed", name, {"reason": detail})
         raise HTTPException(
             status_code=502, detail=f"个人文件空间初始化失败，账号未创建：{_go_detail_zh(detail)}"
@@ -703,6 +745,7 @@ async def update_account(
 
     groups = _groups_of(current.get("groups"))
     new_groups = _validate_groups(body.groups) if body.groups is not None else groups
+    _enforce_superadmin_boundary(admin, groups, new_groups)
     forbidden = bool(body.isForbidden) if body.isForbidden is not None else bool(current.get("is_forbidden"))
     if body.displayName is None:
         display_name = current.get("display_name") or ""
@@ -711,7 +754,7 @@ async def update_account(
     if body.email is None:
         email = current.get("email") or ""
     else:
-        email = body.email.strip()
+        email = _validate_email(body.email)
 
     actor_email = str(admin.get("email") or "").lower()
     current_email = str(current.get("email") or "").lower()
@@ -739,7 +782,7 @@ async def update_account(
     _execute(
         """
         UPDATE public."user"
-        SET name = %s, display_name = %s, email = %s, groups = %s, is_forbidden = %s, updated_time = %s
+        SET name = %s, display_name = %s, email = %s, groups = %s, is_admin = %s, is_forbidden = %s, updated_time = %s
         WHERE owner = %s AND name = %s
         """,
         (
@@ -747,6 +790,7 @@ async def update_account(
             display_name,
             email,
             json.dumps(new_groups, ensure_ascii=False),
+            ADMIN_GROUP in new_groups,
             forbidden,
             _now(),
             OWNER,
@@ -1116,6 +1160,7 @@ async def reset_password(
     current = _get_user(name)
     if current.get("is_deleted"):
         raise HTTPException(status_code=404, detail="账号已删除")
+    _enforce_superadmin_boundary(admin, _groups_of(current.get("groups")))
     pwd = _hash_password(body.password)
     _execute(
         """
@@ -1193,6 +1238,7 @@ async def delete_account(
     if actor == name:
         raise HTTPException(status_code=400, detail="不能删除当前登录账号")
     groups = _groups_of(current.get("groups"))
+    _enforce_superadmin_boundary(admin, groups)
     if ADMIN_GROUP in groups and not [n for n in _enabled_admins() if n != name]:
         raise HTTPException(status_code=400, detail="必须保留至少一个可用管理员")
 

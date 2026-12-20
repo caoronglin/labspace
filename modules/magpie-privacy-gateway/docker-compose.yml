@@ -1,0 +1,14 @@
+services:
+  magpie-gateway:
+    image: ghcr.io/openmagpie/magpie:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      - MAGPIE_SETTINGS_FILE=/etc/magpie/settings.json
+      - UPSTREAM_LLM_API_KEY=${UPSTREAM_LLM_API_KEY:?set your upstream key in .env}
+    volumes:
+      - ./settings.example.json:/etc/magpie/settings.json:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true

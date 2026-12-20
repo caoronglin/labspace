@@ -21,7 +21,7 @@ import httpx
 # 刻意**不**重导出 adapter 的 chat/stream/list_sessions 等同名符号：
 # 两个模块暴露同名函数时，调用方无法判断用的是哪一个。这里统一走 adapter.xxx。
 from . import agentscope_adapter as adapter
-from .agentscope_adapter import TIMEOUT, build_headers, list_credentials
+from .agentscope_adapter import RPC_TIMEOUT, build_headers, list_credentials
 from .config import settings
 
 log = logging.getLogger("labspace.agentscope.bridge")
@@ -49,7 +49,7 @@ async def _create_credential(user_sub: str, model_cfg: dict[str, Any]) -> str:
             "base_url": model_cfg.get("base_url", ""),
         }
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.post(
             f"{settings.agentscope_base}/credential/", json=payload, headers=build_headers(user_sub)
         )
@@ -101,7 +101,7 @@ async def ensure_agent(user_sub: str, model_cfg: dict[str, Any] | None = None) -
         # （2.0.11 实测：放进 chat_config 会被忽略，调用时 invalid_request）。
         "chat_config": {"model_config": _model_config(credential_id, model_name)},
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.post(f"{settings.agentscope_base}/agent/", json=payload, headers=build_headers(user_sub))
     if resp.status_code >= 400:
         raise RuntimeError(f"创建助手失败（{resp.status_code}）")

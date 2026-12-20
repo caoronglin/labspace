@@ -1,54 +1,113 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMvu, type Dispatch } from '../mvu/runtime';
+import { createBioToolsModel, updateBioTools, type BioToolsCmd, type BioToolsMsg } from '../mvu/biotoolsMvu';
+import {
+  cancelBioJob,
+  consumeBioToolsHandoff,
+  enqueueBioJob,
+  fetchBioJob,
+  fetchBioQueue,
+  fetchBioToolsEngineStatus,
+  invokeBioTool,
+  loadBioFavorites,
+  loadBioRecent,
+  saveBioFavorites,
+  saveBioRecent,
+  savePlotHandoff,
+  triggerTextDownload,
+  type BioJobStatus,
+  type BioQueuePriority,
+} from '../services/biotoolsGateway';
+import { useNavigate } from 'react-router-dom';
+import { handoffToAgent } from '../utils/agentHandoff';
+import { palette } from '../theme/palette';
 import {
   Alert,
+  App,
+  Badge,
   Button,
   Card,
   Col,
+  Drawer,
   Empty,
   Flex,
   Form,
   Image,
+  Input,
   Menu,
   Row,
   Segmented,
+  Select,
   Spin,
+  Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
   Upload,
-  message,
   type MenuProps,
 } from 'antd';
 import {
   CloudUploadOutlined,
+  DownloadOutlined,
   ExperimentOutlined,
+  FileTextOutlined,
+  HistoryOutlined,
   ReloadOutlined,
+  RocketOutlined,
+  SafetyCertificateOutlined,
+  StarFilled,
+  StarOutlined,
+  StopOutlined,
   ThunderboltOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
+import SecureFilePickerModal from '../components/SecureFilePickerModal';
+import { BioToolsIcon } from '../components/BrandIcons';
 import ToolFieldInput, { type ToolField } from '../components/bio/ToolFieldInput';
+import {
+  CircosSyntenySvg,
+  FastqStreamPreviewCard,
+  GeneStructureTrackSvg,
+  SangerTraceSvg,
+  VectorMapEditorCard,
+  VirtualGelSvg,
+  type AIDesignResponse,
+  type CircosVizData,
+  type FastqStreamData,
+  type GJSONFeature,
+  type GJSONRecord,
+  type GeneVisualTrack,
+  type SangerMismatch,
+  type SangerTraceData,
+  type VirtualGelData,
+} from '../components/bio/BioToolsVisualizers';
 
 /**
- * 生信工具：一个入口装下序列、克隆、引物、比对建树、测序批处理。
+ * 生信工具：融合对标 TBtools 的 Golang 原生并发计算引擎（23 个零 JVM 模块）
+ * 与 Biopython / scikit-bio 经典序列、克隆、引物、比对建树、测序批处理能力。
  *
- * 为什么是「一个页面 + 一张配置表」而不是二十个页面：这些操作都是
- * 「粘一段序列 → 出一份结果 → 后面几步接着用」的短流程，拆成二十个路由
- * 会让侧栏爆炸、也让「做完 A 想接着做 B」变成反复跳转。
- * 工具定义集中在 `TOOLS` 里，加一个能力只需要加一条配置。
+ * 严格遵循 MVU 与前后端隔离架构：本页面仅负责声明式渲染与 Msg 分发，
+ * 所有 HTTP / CSRF / 下载 / 跨模块 handoff 均收敛于 services/biotoolsGateway.ts。
  */
 
 type Tool = {
   id: string;
   name: string;
   group: string;
-  /** 一句话说明**这个工具解决什么问题**，不是复述名字 */
+  /** 一句话说明这个工具解决什么问题 */
   summary: string;
   method: 'POST' | 'GET';
   path: string;
   fields: ToolField[];
+  /** 是否由 LabGo 原生 Golang 并发引擎优先加速 */
+  golangAccelerated?: boolean;
+  /** 一键载入的科研示例参数 */
+  sample?: Record<string, unknown>;
   /** 结果怎么渲染 */
   render?: 'json' | 'alignment' | 'plasmid' | 'tree';
-  /** 需要上传文件（multipart）的工具：用 Upload 而不是文本域 */
+  /** 需要上传文件（multipart）的工具 */
   upload?: { field: string; accept: string; hint: string };
   /** 教材式的用法提示 */
   tip?: string;
@@ -61,6 +120,355 @@ const MOLECULE_OPTIONS = [
 ];
 
 const TOOLS: Tool[] = [
+  {
+    id: 'tbtools_fasta_stats',
+    name: 'FASTA 组装质控（N50/L50）',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: 'Golang 原生流式解析：毫秒级统计序列数、总碱基、N50/L50、N90/L90 与 GC%，直出 PlotStudio 柱状图数据',
+    method: 'POST',
+    path: '/api/biotools/tbtools/fasta-stats',
+    fields: [
+      { name: 'fasta', label: 'FASTA 序列', kind: 'textarea', placeholder: '>contig1\nATGC...\n>contig2\nGGCC...' },
+    ],
+    sample: {
+      fasta:
+        '>ZmChr1_ctg01\nATGCGATCGGCTAGCTGATCGATCGATCGATCGGCTAGCTGATCGGCCGCGCATGCGATCGGCTAGCTGATCGATCGATCGATCGGCTAGCTGATCGGCCGCGC\n>ZmChr1_ctg02\nGGGCCCAAATTTGGGCCCAAATTTGGGCCCAAATTTGGGCCCAAATTTGGGCCCAAATTT\n>ZmChr1_ctg03\nATATATATATATGCGCGCGCGCATATATATATATGCGCGC\n',
+    },
+    tip: '对标 TBtools Fasta Stats，由 LabGo 原生引擎零 JVM 执行。',
+  },
+  {
+    id: 'tbtools_fasta_extract',
+    name: 'FASTA 批量提取 / 重命名',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '按基因 ID 列表批量提取、反选排除或一键重命名 FASTA 序列，并精准报告缺失 ID',
+    method: 'POST',
+    path: '/api/biotools/tbtools/fasta-extract',
+    fields: [
+      { name: 'fasta', label: '源 FASTA 序列', kind: 'textarea', placeholder: '>Zm00001eb001\nATGCGATCG...\n>Zm00001eb002\nTTAGCG...' },
+      { name: 'ids', label: '目标 ID 列表（支持 "旧ID 新ID" 重命名）', kind: 'textarea', placeholder: 'Zm00001eb001 ZmRA3_1' },
+      { name: 'exclude', label: '反选（排除列表中的 ID）', kind: 'switch', value: false },
+    ],
+    sample: {
+      fasta:
+        '>Zm00001eb312340\nATGGCTCGTTCCGATCGATCGATGCTAG\n>Zm00001eb054440\nATGCCCGGAATTCGGCTAGCTAA\n>Zm00001eb001020\nATGAAATTTGGGCCCAAATAA\n',
+      ids: 'Zm00001eb312340 ZmRA3\nZm00001eb054440 ZmTB1\nZm00001eb999999',
+      exclude: false,
+    },
+    tip: '结果可直接一键复制或下载 FASTA，或转交 AI 科研助手解读。',
+  },
+  {
+    id: 'tbtools_fasta_manipulate',
+    name: 'FASTA 批量清洗变换',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools Fasta Manipulate：反向互补、标准密码子翻译、去 gap、U/T 互转、去重、按长排序与长度/GC 过滤',
+    method: 'POST',
+    path: '/api/biotools/tbtools/fasta-manipulate',
+    fields: [
+      {
+        name: 'operation',
+        label: '批量操作',
+        kind: 'select',
+        value: 'revcomp',
+        options: [
+          { label: '反向互补 (revcomp)', value: 'revcomp' },
+          { label: 'CDS 翻译为蛋白 (translate)', value: 'translate' },
+          { label: '去除比对空位 Gap (degap)', value: 'degap' },
+          { label: 'RNA U → DNA T (u2t)', value: 'u2t' },
+          { label: 'DNA T → RNA U (t2u)', value: 't2u' },
+          { label: '全转大写 (uppercase)', value: 'uppercase' },
+          { label: '按 ID 去重 (dedup_id)', value: 'dedup_id' },
+          { label: '按序列去重 (dedup_seq)', value: 'dedup_seq' },
+          { label: '按长度降序 (sort_len_desc)', value: 'sort_len_desc' },
+          { label: '按长度升序 (sort_len_asc)', value: 'sort_len_asc' },
+          { label: '长度与 GC% 过滤 (filter)', value: 'filter' },
+        ],
+      },
+      { name: 'fasta', label: 'FASTA 序列', kind: 'textarea', placeholder: '>seq1\nATGGCCCGCTAA...' },
+      { name: 'min_len', label: '最短长度（filter 模式）', kind: 'number', min: 0 },
+      { name: 'max_len', label: '最长长度（filter 模式）', kind: 'number', min: 0 },
+      { name: 'min_gc', label: 'GC% 下限（filter 模式）', kind: 'number', min: 0, max: 100 },
+      { name: 'max_gc', label: 'GC% 上限（filter 模式）', kind: 'number', min: 0, max: 100 },
+      { name: 'id_prefix', label: '统一添加 ID 前缀（可空）', kind: 'text', placeholder: 'Zm_' },
+      { name: 'wrap_width', label: '每行折行宽度（0=单行）', kind: 'number', value: 60, min: 0 },
+      { name: 'keep_stop_aa', label: '翻译时保留终止符 *', kind: 'switch', value: false },
+    ],
+    sample: {
+      operation: 'translate',
+      fasta: '>ZmRA3_CDS\nATGGCCCGCTTCGACGAGCTGATCTGA\n>ZmKN1_CDS\nATGAAGGTCCTGGCCGGCATCGTGTAA\n',
+      id_prefix: 'Pro_',
+      wrap_width: 60,
+      keep_stop_aa: false,
+    },
+  },
+  {
+    id: 'tbtools_gff3_extract',
+    name: 'GFF3/GTF 基因结构与 CDS 提取',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools GXF Sequences Extract：解析 GFF3/GTF 9 列注释，自动按正负链剪接外显子提取 CDS、蛋白、启动子或基因结构表',
+    method: 'POST',
+    path: '/api/biotools/tbtools/gff3-extract',
+    fields: [
+      {
+        name: 'mode',
+        label: '提取模式',
+        kind: 'select',
+        value: 'cds',
+        options: [
+          { label: '剪接 CDS 核酸序列 (cds)', value: 'cds' },
+          { label: '剪接 CDS 并翻译蛋白 (protein)', value: 'protein' },
+          { label: '基因上游启动子 (promoter)', value: 'promoter' },
+          { label: '仅解析外显子/长度基因结构 (gene_structure)', value: 'gene_structure' },
+        ],
+      },
+      { name: 'upstream', label: '启动子上游长度（bp）', kind: 'number', value: 2000, min: 10, max: 20000 },
+      { name: 'gene_ids', label: '限定基因/转录本 ID（留空=全部）', kind: 'text', placeholder: 'ZmRA3, ZmTB1' },
+      { name: 'genome_fasta', label: '参考基因组 FASTA', kind: 'textarea', placeholder: '>chr7\nATGC...' },
+      { name: 'gff3', label: 'GFF3 / GTF 注释文本', kind: 'textarea', placeholder: 'chr7\tB73\tmRNA\t10\t40\t.\t+\t.\tID=tx1;Parent=ZmRA3' },
+    ],
+    sample: {
+      mode: 'cds',
+      upstream: 15,
+      gene_ids: '',
+      genome_fasta: '>chr7\nAAAAATATAACGTCCATGGCCCGCTTTTAAAAGACGAGCTGATCTGA\n',
+      gff3: 'chr7\tB73v5\tmRNA\t16\t47\t.\t+\t.\tID=ZmRA3.T01;Parent=ZmRA3\nchr7\tB73v5\tCDS\t16\t24\t.\t+\t0\tID=cds1;Parent=ZmRA3.T01\nchr7\tB73v5\tCDS\t33\t47\t.\t+\t0\tID=cds2;Parent=ZmRA3.T01\n',
+    },
+    tip: '自动支持负链反向互补剪接，输出 PlotStudio 柱状图 CSV 对比不同转录本的外显子数与 CDS 长度。',
+  },
+  {
+    id: 'tbtools_promoter_extract',
+    name: '基因上游启动子提取',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '依据染色体坐标自动区分正负链（负链自动反向互补）提取基因上游启动子序列',
+    method: 'POST',
+    path: '/api/biotools/tbtools/promoter-extract',
+    fields: [
+      { name: 'upstream', label: '上游长度（bp）', kind: 'number', value: 2000, min: 10, max: 20000 },
+      { name: 'genome_fasta', label: '染色体 / Contig FASTA', kind: 'textarea', placeholder: '>chr1\nATGCGATCG...' },
+      { name: 'coords', label: '基因坐标（chr start end strand gene_id）', kind: 'textarea', placeholder: 'chr1 50 120 + ZmRA3' },
+    ],
+    sample: {
+      upstream: 12,
+      genome_fasta: '>chr7\nGCTATAAAACGTTTAGCGGCTAGCTAGGCCACGTCCATAAAT\n',
+      coords: 'chr7 13 24 + ZmRA3\nchr7 13 24 - ZmSPL14\n',
+    },
+  },
+  {
+    id: 'tbtools_motif_scan',
+    name: '顺式作用元件 / Motif 并行扫描',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: 'Goroutine 多核并行 + IUPAC 位掩码加速：毫秒级扫描数百条启动子正负链顺式元件，直出热图矩阵',
+    method: 'POST',
+    path: '/api/biotools/tbtools/motif-scan',
+    fields: [
+      { name: 'fasta', label: '启动子 FASTA', kind: 'textarea', placeholder: '>ZmRA3_prom\nTATAAAACGTCCGAC...' },
+      { name: 'motifs', label: 'Motif 列表（每行：名称 序列）', kind: 'textarea', placeholder: 'TATA_box TATAWAW\nABRE ACGT\nDRE CCGAC' },
+      { name: 'both_strands', label: '同时扫描负链（反向互补）', kind: 'switch', value: true },
+    ],
+    sample: {
+      fasta:
+        '>ZmRA3_prom\nGGTATAAAAGGCACGTGGCCGACTT\n>ZmTB1_prom\nCCCACGTACGTTATAATATCCGAC\n>ZmKN1_prom\nGGGGCCCCATATATAGGGG\n',
+      motifs: 'TATA_box TATAWAW\nABRE ACGT\nDRE CCGAC\nG_box CACGTG\n',
+      both_strands: true,
+    },
+  },
+  {
+    id: 'tbtools_protein_batch',
+    name: '蛋白理化性质批量计算（ProtParam）',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools Protein Parameter Calc：Goroutine 并行批量算 MW(kDa)、Bjellqvist pI、GRAVY、脂肪系数、芳香性与 280nm 消光系数',
+    method: 'POST',
+    path: '/api/biotools/tbtools/protein-batch',
+    fields: [
+      { name: 'fasta', label: '蛋白质多序列 FASTA', kind: 'textarea', placeholder: '>ZmRA3\nMKTAYIAKQRQISFVKSHFSRQ...' },
+    ],
+    sample: {
+      fasta:
+        '>ZmRA3_TPP\nMKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQQIAAALE\n>ZmTB1_TCP\nMDSPFSSPPQHHQQQQQQKDRHSKICTGAGGRDRRMRLSLDVARKFFALQDMLGFDKASKTVQWLLNTSKAAIQEIMAD\n>ZmKN1_HD\nMEEITQHYHRLLSAYVNCQKVGAPPEVVAKLEEACAASAAAAAGGGGAKKKGKLPKEARQQLLSWWDQHYKWPYPSETQKVALAESTGLDLKQINNWFINQRKRHWKPSE\n',
+    },
+    tip: '结果自动生成 MW vs pI 散点图 CSV，可直接点击「送去 PlotStudio 绘图」。',
+  },
+  {
+    id: 'tbtools_table_merge',
+    name: '表达矩阵与注释表合并',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '哈希索引连接两张 CSV/TSV 表（left / inner / outer），输出 TSV 与 PlotStudio 热图 CSV',
+    method: 'POST',
+    path: '/api/biotools/tbtools/table-merge',
+    fields: [
+      { name: 'key', label: '关联键列名', kind: 'text', value: 'gene' },
+      {
+        name: 'how',
+        label: '合并方式',
+        kind: 'select',
+        value: 'left',
+        options: [
+          { label: '左连接 (left)', value: 'left' },
+          { label: '内连接 (inner)', value: 'inner' },
+          { label: '全外连接 (outer)', value: 'outer' },
+        ],
+      },
+      { name: 'left_table', label: '左表（CSV/TSV，如表达矩阵）', kind: 'textarea', placeholder: 'gene,WT,Mut\nZmRA3,12.4,38.1' },
+      { name: 'right_table', label: '右表（CSV/TSV，如功能注释）', kind: 'textarea', placeholder: 'gene,annotation\nZmRA3,Trehalose-6-phosphate phosphatase' },
+    ],
+    sample: {
+      key: 'gene',
+      how: 'left',
+      left_table: 'gene,WT_Ear,ra3_Ear\nZmRA3,18.5,0.4\nZmTB1,24.2,26.1\nZmKN1,42.0,55.8\n',
+      right_table: 'gene\tpathway\nZmRA3\tTrehalose_Signaling\nZmKN1\tMeristem_Maintenance\n',
+    },
+  },
+  {
+    id: 'tbtools_venn_sets',
+    name: 'Venn / 多集合交并分析',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools Venn / UpSet：一键计算 2~6 组差异基因的核心交集、各组独有基因与两两 Jaccard 相似系数',
+    method: 'POST',
+    path: '/api/biotools/tbtools/venn-sets',
+    fields: [
+      {
+        name: 'sets_text',
+        label: '基因集合（支持 ">组名" 分段或 "组名: g1,g2" 格式）',
+        kind: 'textarea',
+        placeholder: '>Drought_DEG\nZmRA3\nZmDREB1\n>Salt_DEG\nZmRA3\nZmSOS1',
+      },
+    ],
+    sample: {
+      sets_text:
+        '>Drought_DEG\nZmRA3\nZmDREB2A\nZmNAC111\nZmABF2\nZmTPP4\n>Salt_DEG\nZmRA3\nZmSOS1\nZmNHX1\nZmABF2\n>Cold_DEG\nZmRA3\nZmCBF1\nZmDREB2A\nZmCOR15\n',
+    },
+  },
+  {
+    id: 'tbtools_enrichment_ora',
+    name: 'GO / KEGG 超几何富集分析',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools GO/KEGG Enrich：纯 Go 对数 Gamma 精确超几何检验 + BH-FDR 校正 + Rich Factor，直出富集气泡图数据',
+    method: 'POST',
+    path: '/api/biotools/tbtools/enrichment-ora',
+    fields: [
+      { name: 'p_adjust_cutoff', label: 'FDR 显著性阈值', kind: 'number', value: 0.05, min: 0.0001, max: 1 },
+      { name: 'foreground_genes', label: '前景差异基因列表（换行/逗号分隔）', kind: 'textarea', placeholder: 'ZmRA3\nZmTPP4\nZmTPS1' },
+      {
+        name: 'background_table',
+        label: '背景 GO/KEGG 注释表（gene_id<Tab>term_id<Tab>term_name）',
+        kind: 'textarea',
+        placeholder: 'ZmRA3\tGO:0005992\tTrehalose_biosynthesis',
+      },
+    ],
+    sample: {
+      p_adjust_cutoff: 0.05,
+      foreground_genes: 'ZmRA3\nZmTPP4\nZmTPS1\nZmTPS6\nZmDREB2A',
+      background_table: [
+        'ZmRA3\tGO:0005992\tTrehalose_biosynthetic_process',
+        'ZmTPP4\tGO:0005992\tTrehalose_biosynthetic_process',
+        'ZmTPS1\tGO:0005992\tTrehalose_biosynthetic_process',
+        'ZmTPS6\tGO:0005992\tTrehalose_biosynthetic_process',
+        'ZmDREB2A\tGO:0009414\tResponse_to_water_deprivation',
+        'ZmNAC111\tGO:0009414\tResponse_to_water_deprivation',
+        'ZmABF2\tGO:0009414\tResponse_to_water_deprivation',
+        'ZmSOS1\tGO:0006814\tSodium_ion_transport',
+        'ZmNHX1\tGO:0006814\tSodium_ion_transport',
+        'ZmCESA1\tGO:0030244\tCellulose_biosynthetic_process',
+        'ZmCESA3\tGO:0030244\tCellulose_biosynthetic_process',
+        'ZmCESA6\tGO:0030244\tCellulose_biosynthetic_process',
+        'ZmRBCS1\tGO:0015979\tPhotosynthesis',
+        'ZmPSBA\tGO:0015979\tPhotosynthesis',
+        'ZmLHCB1\tGO:0015979\tPhotosynthesis',
+      ].join('\n'),
+    },
+    tip: '结果自动产出 Rich Factor / -log10(FDR) 散点气泡图 CSV，可一键送入 PlotStudio 出图。',
+  },
+  {
+    id: 'tbtools_expr_normalize',
+    name: '表达矩阵标准化（CPM/TPM/Z-score）',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '对标 TBtools Heatmap 预处理：支持原始 Counts 转 CPM / TPM、Log2(x+1) 与按行 Z-score 标准化，直接送热图绘制',
+    method: 'POST',
+    path: '/api/biotools/tbtools/expr-normalize',
+    fields: [
+      {
+        name: 'method',
+        label: '标准化方法',
+        kind: 'select',
+        value: 'tpm',
+        options: [
+          { label: 'TPM（需含 length_bp 列）', value: 'tpm' },
+          { label: 'CPM（每百万读段计数）', value: 'cpm' },
+          { label: 'Log2(x + 1) 对数变换', value: 'log2p1' },
+          { label: '行 Z-score（热图聚类推荐）', value: 'zscore' },
+        ],
+      },
+      {
+        name: 'matrix',
+        label: '表达矩阵（CSV 或 TSV；TPM 模式请包含 length_bp 列）',
+        kind: 'textarea',
+        placeholder: 'gene,length_bp,CK_1,CK_2,Treat_1,Treat_2\nZmRA3,1250,120,135,480,510',
+      },
+    ],
+    sample: {
+      method: 'tpm',
+      matrix:
+        'gene,length_bp,Ear_V5,Ear_V7,Tassel_V7,Leaf_V7\nZmRA3,1250,420,980,610,12\nZmTB1,1100,150,210,85,340\nZmKN1,1480,860,720,540,18\nZmGAPDH,1020,1200,1180,1240,1150\n',
+    },
+  },
+  {
+    id: 'bioxmd_pdb_stats',
+    name: 'PDB 蛋白结构解析（Rg / 二硫键）',
+    group: 'BioXMD 结构/MD',
+    golangAccelerated: true,
+    summary: 'Golang 原生解析 PDB 坐标，计算回转半径 Rg、B-factor 柔性分布、二硫键候选并提取各链 FASTA',
+    method: 'POST',
+    path: '/api/biotools/bioxmd/pdb-stats',
+    fields: [
+      { name: 'pdb', label: 'PDB 结构文本', kind: 'textarea', placeholder: '粘贴 ATOM 记录...' },
+    ],
+    sample: {
+      pdb: [
+        'ATOM      1  CA  CYS A   1       0.000   0.000   0.000  1.00 18.50           C',
+        'ATOM      2  SG  CYS A   1       1.000   0.000   0.000  1.00 19.20           S',
+        'ATOM      3  CA  ALA A   2       3.800   0.500   0.000  1.00 26.40           C',
+        'ATOM      4  CA  CYS A   3       2.100   0.000   0.000  1.00 20.10           C',
+        'ATOM      5  SG  CYS A   3       3.020   0.000   0.000  1.00 21.00           S',
+      ].join('\n'),
+    },
+    tip: '提取的蛋白链 FASTA 可一键用于多序列比对或转交 AI 助手分析结构域。',
+  },
+  {
+    id: 'bioxmd_xvg_analyze',
+    name: 'GROMACS .xvg 轨迹分析（RMSD/RMSF）',
+    group: 'BioXMD 结构/MD',
+    golangAccelerated: true,
+    summary: 'Golang 原生解析 GROMACS .xvg 轨迹指标，自动统计全局与后半段稳态均值±SD，并输出 PlotStudio 折线图 CSV',
+    method: 'POST',
+    path: '/api/biotools/bioxmd/xvg-analyze',
+    fields: [
+      { name: 'xvg', label: 'GROMACS .xvg 数据文本', kind: 'textarea', placeholder: '@ title "Backbone RMSD"\n0.0 0.00\n10.0 0.18\n20.0 0.21' },
+    ],
+    sample: {
+      xvg: [
+        '# GROMACS Backbone RMSD',
+        '@    title "ZmRA3 Backbone RMSD (100 ns)"',
+        '@    xaxis  label "Time (ns)"',
+        '@    yaxis  label "RMSD (nm)"',
+        '0.0   0.000',
+        '20.0  0.145',
+        '40.0  0.192',
+        '60.0  0.211',
+        '80.0  0.208',
+        '100.0 0.214',
+      ].join('\n'),
+    },
+  },
   {
     id: 'sequence_analyze',
     name: '序列分析',
@@ -346,26 +754,364 @@ const TOOLS: Tool[] = [
       { name: 'database', label: '库', kind: 'text', value: 'nt' },
     ],
   },
+  {
+    id: 'tbtools_mcscanx',
+    name: 'MCScanX 共线性 & Circos 环图',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '解析 MCScanX .collinearity 与 .gff 基因坐标，输出共线性区块表与明暗自适应矢量 Circos 环图',
+    method: 'POST',
+    path: '/api/biotools/tbtools/mcscanx-collinearity',
+    fields: [
+      { name: 'min_pairs', label: '最小同源基因对数', kind: 'number', value: 2, min: 1 },
+      { name: 'collinearity', label: 'MCScanX .collinearity 内容', kind: 'textarea', placeholder: '## Alignment 0: score=245 e_value=1e-18 N=3 ZmChr1&OsChr3 plus' },
+      { name: 'gff', label: '四列 GFF 基因坐标（chr gene start end）', kind: 'textarea', placeholder: 'ZmChr1\tZmG1\t1000\t2500' },
+    ],
+    sample: {
+      min_pairs: 2,
+      collinearity:
+        '## Alignment 0: score=320.0 e_value=1.2e-24 N=3 ZmChr1&OsChr3 plus\n  0-  0:\tZmG1\tOsG1\t1e-45\n  0-  1:\tZmG2\tOsG2\t2e-38\n  0-  2:\tZmG3\tOsG3\t5e-31\n## Alignment 1: score=210.5 e_value=3.4e-15 N=3 ZmChr7&SbChr2 minus\n  1-  0:\tZmRA3\tSbRA3\t1e-50\n  1-  1:\tZmG4\tSbG4\t4e-29\n  1-  2:\tZmG5\tSbG5\t9e-22\n',
+      gff:
+        'ZmChr1\tZmG1\t10000\t15000\nZmChr1\tZmG2\t28000\t34000\nZmChr1\tZmG3\t52000\t58000\nOsChr3\tOsG1\t12000\t17000\nOsChr3\tOsG2\t31000\t36000\nOsChr3\tOsG3\t55000\t60000\nZmChr7\tZmRA3\t8000\t14000\nZmChr7\tZmG4\t24000\t30000\nZmChr7\tZmG5\t42000\t49000\nSbChr2\tSbRA3\t46000\t51000\nSbChr2\tSbG4\t26000\t31000\nSbChr2\tSbG5\t9000\t13000\n',
+    },
+    tip: '对标 TBtools One Step MCScanX + Advanced Circos，由 Go 原生解析并直出可导出 SVG。',
+  },
+  {
+    id: 'tbtools_kaks',
+    name: 'Ka/Ks 进化速率与分化时间',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '精确 Nei–Gojobori (1986) + JC69 校正并行计算 Ka、Ks、Ka/Ks 选择压力与分化时间（Mya）',
+    method: 'POST',
+    path: '/api/biotools/tbtools/kaks-calc',
+    fields: [
+      { name: 'mutation_rate', label: '同义替代率 μ（默认禾本科 6.5e-9）', kind: 'number', value: 6.5e-9 },
+      { name: 'cds_fasta', label: '密码子对齐 CDS FASTA', kind: 'textarea', placeholder: '>ZmRA3\nATGGCT...\n>SbRA3\nATGGCA...' },
+      { name: 'pairs', label: '指定基因对（可选，每行 geneA geneB）', kind: 'textarea', placeholder: '留空则按相邻序列自动配对' },
+    ],
+    sample: {
+      mutation_rate: 6.5e-9,
+      cds_fasta:
+        '>ZmRA3_B73\nATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAGGTTTCCGGCGCTACCTAA\n>SbRA3_BTx623\nATGGCAGCATCAGGGACACTAAAAGTATCAGGGACACTAAAAGTATCAGGCGCAACATAA\n>ZmTPP2\nATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAGGTTTCCGGCGCTACCTAA\n>OsTPP2\nATGGCGGCATCGGGTACGCTGAAAGTGTCGGGAACACTGAAAGTTTCAGGTGCTACTTAA\n',
+      pairs: '',
+    },
+  },
+  {
+    id: 'tbtools_gene_structure',
+    name: '三轨基因结构 / Pfam / MEME 图谱',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: '同屏绘制 UTR/CDS 外显子结构、Pfam 保守结构域与 MEME Motif 三轨矢量图（对标 TBtools Gene Structure View）',
+    method: 'POST',
+    path: '/api/biotools/tbtools/gene-structure-viz',
+    fields: [
+      { name: 'gff3', label: 'GFF3 基因结构注释', kind: 'textarea', placeholder: 'chr7\tB73\tgene\t100\t1200\t.\t+\t.\tID=ZmRA3' },
+      { name: 'domains', label: 'Pfam 结构域（gene domain start_aa end_aa）', kind: 'textarea', placeholder: 'ZmRA3 TPP_enzyme 20 140 1e-32' },
+      { name: 'motifs', label: 'MEME Motif（gene motif start end）', kind: 'textarea', placeholder: 'ZmRA3 Motif_1 180 260' },
+    ],
+    sample: {
+      gff3:
+        'chr7\tB73v5\tgene\t100\t1250\t.\t+\t.\tID=ZmRA3\nchr7\tB73v5\tmRNA\t100\t1250\t.\t+\t.\tID=ZmRA3.T01;Parent=ZmRA3\nchr7\tB73v5\tfive_prime_UTR\t100\t190\t.\t+\t.\tParent=ZmRA3.T01\nchr7\tB73v5\tCDS\t191\t520\t.\t+\t0\tParent=ZmRA3.T01\nchr7\tB73v5\tCDS\t680\t1120\t.\t+\t0\tParent=ZmRA3.T01\nchr7\tB73v5\tthree_prime_UTR\t1121\t1250\t.\t+\t.\tParent=ZmRA3.T01\nchr2\tB73v5\tgene\t200\t1100\t.\t-\t.\tID=ZmTPP4\nchr2\tB73v5\tmRNA\t200\t1100\t.\t-\t.\tID=ZmTPP4.T01;Parent=ZmTPP4\nchr2\tB73v5\tCDS\t240\t620\t.\t-\t0\tParent=ZmTPP4.T01\nchr2\tB73v5\tCDS\t740\t1050\t.\t-\t0\tParent=ZmTPP4.T01\n',
+      domains: 'ZmRA3 Trehalose_PPase 40 240 1.2e-48\nZmTPP4 Trehalose_PPase 35 210 4.5e-41\n',
+      motifs: 'ZmRA3 Motif_1 210 290\nZmRA3 Motif_2 720 820\nZmTPP4 Motif_1 140 220\nZmTPP4 Motif_2 600 700\n',
+    },
+  },
+  {
+    id: 'tbtools_phylo_tree',
+    name: '快速 NJ / UPGMA 系统发育建树',
+    group: 'TBtools 基因组',
+    golangAccelerated: true,
+    summary: 'Goroutine 并行计算 JC69 / p-dist / Poisson 进化距离矩阵并构建 Neighbor-Joining 或 UPGMA Newick 进化树',
+    method: 'POST',
+    path: '/api/biotools/tbtools/phylo-tree',
+    fields: [
+      {
+        name: 'method',
+        label: '建树算法',
+        kind: 'select',
+        value: 'nj',
+        options: [
+          { label: 'Neighbor-Joining (NJ)', value: 'nj' },
+          { label: 'UPGMA', value: 'upgma' },
+        ],
+      },
+      {
+        name: 'model',
+        label: '进化距离模型',
+        kind: 'select',
+        value: 'jc69',
+        options: [
+          { label: 'Jukes-Cantor (JC69)', value: 'jc69' },
+          { label: 'p-distance', value: 'p_dist' },
+          { label: 'Poisson (蛋白)', value: 'poisson' },
+        ],
+      },
+      { name: 'fasta', label: '多序列比对 FASTA（至少 3 条）', kind: 'textarea', placeholder: '>ZmRA3\nATGGCT...' },
+    ],
+    sample: {
+      method: 'nj',
+      model: 'jc69',
+      fasta:
+        '>ZmRA3\nATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAGGTTTAA\n>SbRA3\nATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAAGTTTAA\n>OsTPP1\nATGGCCGCCTCGGGGACCCTGAAGGTTTCGGGCACCCTGAAGGTCTAA\n>AtTPPB\nATGGCGGCATCGGGTTCCCTGAAAGTATCAGGTACGCTGAAAGTATAA\n',
+    },
+    tip: '结果可一键点击「送去 PlotStudio 绘图」直接渲染出版级进化树。',
+  },
+  {
+    id: 'cloning_parse_gjson',
+    name: 'GJSON 质粒编辑器（环形/线性 + AI 闭环）',
+    group: '分子克隆与图谱',
+    golangAccelerated: true,
+    summary: '借鉴 OVE / SeqViz：统一解析 GenBank / FASTA / GJSON 渲染双视图质粒图谱，支持选区 AI 设计 sgRNA/ORF/引物并一键写入图谱',
+    method: 'POST',
+    path: '/api/biotools/cloning/parse-gjson',
+    fields: [
+      {
+        name: 'format',
+        label: '输入格式',
+        kind: 'select',
+        value: 'auto',
+        options: [
+          { label: '自动识别 (auto)', value: 'auto' },
+          { label: 'GJSON 统一格式', value: 'gjson' },
+          { label: 'GenBank (.gb)', value: 'genbank' },
+          { label: 'FASTA (.fa)', value: 'fasta' },
+        ],
+      },
+      {
+        name: 'topology',
+        label: '拓扑结构（可选覆盖）',
+        kind: 'select',
+        value: 'circular',
+        options: [
+          { label: '环形质粒 (circular)', value: 'circular' },
+          { label: '线性片段 (linear)', value: 'linear' },
+        ],
+      },
+      { name: 'name', label: '质粒名称（可选覆盖）', kind: 'text', placeholder: 'pLabSpace-GFP' },
+      { name: 'content', label: 'GenBank / FASTA / GJSON 文本', kind: 'textarea', placeholder: '{"name":"pLab-GFP","topology":"circular","sequence":"..."}' },
+    ],
+    sample: {
+      format: 'auto',
+      topology: 'circular',
+      name: 'pLab-ZmRA3-GFP',
+      content: JSON.stringify(
+        {
+          name: 'pLab-ZmRA3-GFP',
+          topology: 'circular',
+          sequence:
+            'TTATATAAGGGAATTCATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAGGTTTCCGGCGCTACCAGGTTCCGGATGGTGAGCAAGGGCGAGGAGCTGTTCACCGGGGTGGTGCCCATCCTGGTCGAGCTGGACGGCGACGTAAACGGCCACAAGTTCAGCGTGTCCGGCGAGGGCGAGGGCGATGCCACCTACGGCAAGCTGACCCTGAAGTTCATCTGCACCGGATCCTCGAG',
+          features: [
+            { id: 'f_prom', name: '35S_Promoter', type: 'promoter', start: 1, end: 18, strand: 1 },
+            { id: 'f_ra3', name: 'ZmRA3_CDS', type: 'CDS', start: 19, end: 88, strand: 1 },
+            { id: 'f_gfp', name: 'eGFP_Tag', type: 'marker', start: 89, end: 230, strand: 1 },
+            { id: 'f_term', name: 'NOS_Term', type: 'terminator', start: 231, end: 244, strand: 1 },
+          ],
+        },
+        null,
+        2,
+      ),
+    },
+    tip: '运行后可在右侧「AI 读写图谱闭环」面板中设定 [start, end] 选区，调用 sgRNA / ORF / 引物工具并点击「应用到图谱」实时重绘。',
+  },
+  {
+    id: 'cloning_snapgene_upload',
+    name: 'SnapGene .dna / GenBank 上传解析',
+    group: '分子克隆与图谱',
+    golangAccelerated: true,
+    summary: 'Golang 原生二进制 TLV 解析 SnapGene .dna、GenBank .gb 或 FASTA 文件为统一 GJSON 质粒图谱',
+    method: 'POST',
+    path: '/api/biotools/cloning/snapgene-upload',
+    upload: { field: 'file', accept: '.dna,.gb,.gbk,.fa,.fasta,.json', hint: '选择 .dna / .gb / .fasta / .json 文件' },
+    fields: [
+      { name: 'name', label: '自定义质粒名称（留空使用文件名）', kind: 'text', placeholder: 'pUC19' },
+      {
+        name: 'topology',
+        label: '拓扑结构（可选）',
+        kind: 'select',
+        value: 'circular',
+        options: [
+          { label: '环形 (circular)', value: 'circular' },
+          { label: '线性 (linear)', value: 'linear' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cloning_simulate',
+    name: 'OpenCloning 分子克隆模拟（酶切/PCR/Gibson/Golden Gate）',
+    group: '分子克隆与图谱',
+    golangAccelerated: true,
+    summary: '借鉴 OpenCloning：一站式模拟限制性酶切、带 5′ 悬垂端 PCR、Gibson 同源组装与 Type IIS（BsaI/BsmBI）Golden Gate，并联动虚拟凝胶电泳',
+    method: 'POST',
+    path: '/api/biotools/cloning/simulate',
+    fields: [
+      {
+        name: 'operation',
+        label: '克隆反应类型',
+        kind: 'select',
+        value: 'golden_gate',
+        options: [
+          { label: 'Type IIS Golden Gate 组装 (golden_gate)', value: 'golden_gate' },
+          { label: 'Gibson 同源重组组装 (gibson)', value: 'gibson' },
+          { label: '限制性内切酶酶切 (digest)', value: 'digest' },
+          { label: 'PCR 特异性扩增 (pcr)', value: 'pcr' },
+        ],
+      },
+      { name: 'enzymes', label: '内切酶（逗号分隔，digest / golden_gate 使用）', kind: 'text', value: 'BsaI', placeholder: 'EcoRI, BamHI 或 BsaI' },
+      { name: 'agarose_pct', label: '模拟琼脂糖凝胶浓度（%）', kind: 'number', value: 1.2, min: 0.5, max: 3.0 },
+      { name: 'template', label: '模板序列 FASTA（digest / pcr 使用）', kind: 'textarea', placeholder: '>pVector\nATGC...' },
+      { name: 'forward_primer', label: '上游引物 Forward（pcr 使用）', kind: 'text', placeholder: '5′-GAATTCATGGCT...-3′' },
+      { name: 'reverse_primer', label: '下游引物 Reverse（pcr 使用）', kind: 'text', placeholder: '5′-GGATCCGATCGA...-3′' },
+      { name: 'fragments', label: '多片段 FASTA（gibson / golden_gate 使用）', kind: 'textarea', placeholder: '>Part1\n...\n>Part2\n...' },
+    ],
+    sample: {
+      operation: 'golden_gate',
+      enzymes: 'BsaI',
+      agarose_pct: 1.2,
+      fragments:
+        '>Backbone_BsaI\nAAAGGAGGGTCTCAACTGACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTACGTGCTTTGAGACCAAA\n>ZmRA3_Insert\nAAAGGTCTCAGCTTTGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCATGCAACTGTGAGACCAAA\n',
+    },
+    tip: '同时返回重组产物 GJSON 图谱（可继续 AI 设计）与虚拟凝胶电泳图！',
+  },
+  {
+    id: 'cloning_virtual_gel',
+    name: 'DNA 虚拟琼脂糖凝胶电泳',
+    group: '分子克隆与图谱',
+    golangAccelerated: true,
+    summary: '后端基于对数迁移率计算精确条带坐标，前端原生暗黑适配 SVG 渲染多泳道电泳胶图',
+    method: 'POST',
+    path: '/api/biotools/cloning/virtual-gel',
+    fields: [
+      { name: 'agarose_pct', label: '琼脂糖浓度（%）', kind: 'number', value: 1.2, min: 0.5, max: 3.0 },
+      {
+        name: 'ladder',
+        label: 'DNA Marker 标准梯',
+        kind: 'select',
+        value: 'dl2000',
+        options: [
+          { label: 'DL2000 (100–2000 bp)', value: 'dl2000' },
+          { label: 'DL5000 (100–5000 bp)', value: 'dl5000' },
+          { label: '1 kb Plus (500–10000 bp)', value: '1kb_plus' },
+        ],
+      },
+      { name: 'lanes_text', label: '各泳道片段长度（每行 "泳道名: 长度1, 长度2"）', kind: 'textarea', placeholder: 'WT_Control: 3500, 1200\nClone_1: 2000, 750, 350' },
+    ],
+    sample: {
+      agarose_pct: 1.2,
+      ladder: 'dl2000',
+      lanes_text: 'Uncut_pLab: 4800\nEcoRI_BamHI: 3650, 1150\nColony_PCR_1: 1150\nColony_PCR_2: 1150, 480\n',
+    },
+  },
+  {
+    id: 'cloning_ai_design',
+    name: 'AI 选区生信工具调用（sgRNA / ORF / 引物）',
+    group: '分子克隆与图谱',
+    golangAccelerated: true,
+    summary: '在指定序列选区 [start, end] 内并行设计 SpCas9 sgRNA、预测 ORF 或设计扩增引物对，输出可直接写入 GJSON 图谱的结构化 Feature Patch',
+    method: 'POST',
+    path: '/api/biotools/cloning/ai-design',
+    fields: [
+      {
+        name: 'task',
+        label: 'AI 设计任务',
+        kind: 'select',
+        value: 'design_sgrna',
+        options: [
+          { label: 'SpCas9 sgRNA 靶点设计 (design_sgrna)', value: 'design_sgrna' },
+          { label: '开放阅读框预测 (predict_orf)', value: 'predict_orf' },
+          { label: '区域扩增 PCR 引物对 (design_primers)', value: 'design_primers' },
+        ],
+      },
+      { name: 'start', label: '选区起点 start（1-based，0=全长）', kind: 'number', value: 1, min: 0 },
+      { name: 'end', label: '选区终点 end（1-based，0=全长）', kind: 'number', value: 120, min: 0 },
+      { name: 'sequence', label: '目标 DNA 序列', kind: 'textarea', placeholder: 'ATGGCTAGC...' },
+    ],
+    sample: {
+      task: 'design_sgrna',
+      start: 1,
+      end: 126,
+      sequence:
+        'AAAGCTAGCATGGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCGCTAGCTAAAGGTTCCGGATCGATCG',
+    },
+  },
+  {
+    id: 'ngs_fastq_stream',
+    name: 'NGS FASTQ(.gz) 免解压流式分页与 QC',
+    group: '测序与批处理',
+    golangAccelerated: true,
+    summary: 'Golang 原生流式解析 FASTQ / .fastq.gz：游标分页预览 Reads，实时统计 Q20/Q30 与逐位点碱基质量分布 SVG 曲线',
+    method: 'POST',
+    path: '/api/biotools/ngs/fastq-stream',
+    fields: [
+      { name: 'offset', label: '游标起始 Read 偏移（0-based）', kind: 'number', value: 0, min: 0 },
+      { name: 'limit', label: '每页返回 Reads 条数', kind: 'number', value: 5, min: 1, max: 200 },
+      { name: 'fastq_text', label: 'FASTQ 文本（支持直接粘贴）', kind: 'textarea', placeholder: '@READ_001\nATGC...\n+\nIIII...' },
+    ],
+    sample: {
+      offset: 0,
+      limit: 4,
+      fastq_text:
+        '@LH001:1:1101:1001 1:N:0:ATCACG\nATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIHHHHHFFF\n@LH001:1:1101:1002 1:N:0:ATCACG\nGCATGCATGCATGCATGCATGCATGCATGCATGCATGCAT\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIHHHHHFF\n@LH001:1:1101:1003 1:N:0:ATCACG\nTTAGCGATCGATCGATCGATCGATCGATCGATCGATCGAT\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIHHHHHFFFFFFE\n@LH001:1:1101:1004 1:N:0:ATCACG\nCCGGTTAACCGGTTAACCGGTTAACCGGTTAACCGGTTAA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIHHHHHHH\n@LH001:1:1101:1005 1:N:0:ATCACG\nAAGGCCTTAAGGCCTTAAGGCCTTAAGGCCTTAAGGCCTT\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIHH\n@LH001:1:1101:1006 1:N:0:ATCACG\nGCTAGCTAGCTAGCTAGCTAGCTAGCTAGCTAGCTAGCTA\n+\nIIIIIIIIIIIIIIIIIIIIIIIIIIIIHHHHHHHFFFEE\n',
+    },
+    tip: '结果卡片内置「上一页 / 下一页」流式游标翻页按钮与 Q20/Q30 质量分布矢量图。',
+  },
+  {
+    id: 'ngs_fastq_upload',
+    name: '上传 .fastq / .fastq.gz 流式质控',
+    group: '测序与批处理',
+    golangAccelerated: true,
+    summary: '直接上传本地 .fastq 或 .fastq.gz 压缩测序文件，由 Go 网关免解压流式读取前 N 条 Reads 并统计 Q20/Q30',
+    method: 'POST',
+    path: '/api/biotools/ngs/fastq-upload',
+    upload: { field: 'file', accept: '.fq,.fastq,.gz', hint: '选择 .fastq 或 .fastq.gz 文件（最大 64MB）' },
+    fields: [
+      { name: 'offset', label: '游标起始偏移', kind: 'number', value: 0, min: 0 },
+      { name: 'limit', label: '每页预览条数', kind: 'number', value: 50, min: 1, max: 200 },
+    ],
+  },
+  {
+    id: 'sanger_align_trace',
+    name: 'Sanger 四通道峰图与参考序列比对',
+    group: '测序与批处理',
+    golangAccelerated: true,
+    summary: '高精度 Sanger 测序序列与参考序列比对，定位错配突变位点并用明暗主题自适应 SVG 渲染四通道荧光峰图',
+    method: 'POST',
+    path: '/api/biotools/sanger/align-trace',
+    fields: [
+      { name: 'read_seq', label: 'Sanger 测序 Read 序列', kind: 'textarea', placeholder: 'ATGGCTAGCG...' },
+      { name: 'reference', label: '参考载体/目的基因序列', kind: 'textarea', placeholder: 'ATGGCTAGCG...' },
+    ],
+    sample: {
+      read_seq: 'ATGGCTGCTTCCGGAACCCTGAAGGTTTCCGGAACCCTGAAGGTT',
+      reference: 'ATGGCTGCTTCCGGCACCCTGAAGGTTTCCGCAACCCTGAAGGTT',
+    },
+  },
+  {
+    id: 'sanger_ab1_upload',
+    name: '上传 Sanger .ab1 二进制峰图比对',
+    group: '测序与批处理',
+    golangAccelerated: true,
+    summary: 'Golang 原生 ABIF 二进制解析器直读 .ab1 文件 DATA9–12 四通道荧光数组与 Phred 质量值，自动比对参考序列标红错配',
+    method: 'POST',
+    path: '/api/biotools/sanger/ab1-upload',
+    upload: { field: 'file', accept: '.ab1', hint: '选择 Sanger 测序 .ab1 文件' },
+    fields: [
+      { name: 'reference', label: '参考序列（可选，用于错配高亮）', kind: 'textarea', placeholder: '可选填入预期载体/扩增子参考序列' },
+    ],
+  },
 ];
 
-const GROUP_ORDER = ['序列', '克隆', '蛋白与引物', '比对与进化', '测序与批处理', '外部数据库'];
-
-/**
- * 请求端点白名单。
- *
- * 所有请求的 URL 只能来自 `TOOLS` 里声明过的那几条路径：不接受任何运行时
- * 拼出来的地址（哪怕它是从配置表里取的）。这样一个「加工具」的改动必须
- * 同时出现在清单里，也杜绝了把用户输入当 URL 用的写法。
- */
-const ENDPOINTS: ReadonlySet<string> = new Set(TOOLS.map((t) => t.path));
-
-function endpointOf(path: string): string {
-  if (!ENDPOINTS.has(path)) {
-    throw new Error(`未知的工具端点：${path}`);
-  }
-  return path;
-}
-
+const GROUP_ORDER = [
+  'TBtools 基因组',
+  '分子克隆与图谱',
+  'BioXMD 结构/MD',
+  '序列',
+  '克隆',
+  '蛋白与引物',
+  '比对与进化',
+  '测序与批处理',
+  '外部数据库',
+];
 
 function defaultsOf(tool: Tool): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -378,7 +1124,7 @@ function defaultsOf(tool: Tool): Record<string, unknown> {
 /** 把表单值整成后端要的 JSON：空串不传、列表字段拆成数组。 */
 function toPayload(tool: Tool, values: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  let scoring: Record<string, number> = {};
+  const scoring: Record<string, number> = {};
   for (const f of tool.fields) {
     if (f.showWhen && !f.showWhen(values)) continue;
     const raw = values[f.name];
@@ -419,8 +1165,20 @@ function ResultTable({ rows, columns }: { rows: Record<string, unknown>[]; colum
   );
 }
 
-/** 结果展示：优先把"数组对象"自动变成表格，剩下的原文放到折叠区。 */
-function ResultView({ data, tool }: { data: unknown; tool: Tool }) {
+/** 结果展示：优先把数组对象自动变成表格，剩下的原文放到代码预览区。 */
+function ResultView({
+  data,
+  tool,
+  onRunAIDesign,
+  onApplyFeature,
+  onPageFastq,
+}: {
+  data: unknown;
+  tool: Tool;
+  onRunAIDesign: (params: { sequence: string; start: number; end: number; task: string }) => Promise<AIDesignResponse>;
+  onApplyFeature: (feat: GJSONFeature) => void;
+  onPageFastq?: (nextOffset: number) => void;
+}) {
   const pretty = useMemo(() => JSON.stringify(data, null, 2), [data]);
   const table = useMemo(() => {
     if (!data || typeof data !== 'object') return null;
@@ -436,9 +1194,48 @@ function ResultView({ data, tool }: { data: unknown; tool: Tool }) {
   }, [data]);
 
   const alignment = tool.render === 'alignment' ? (data as { aligned?: string[] }).aligned : undefined;
+  const obj = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
+  const circos = obj.viz_type === 'circos_synteny' ? (obj.circos as CircosVizData | undefined) : undefined;
+  const geneTracks =
+    (obj.viz_type === 'gene_structure' || obj.viz_type === 'gene_structure_3track') && Array.isArray(obj.genes)
+      ? (obj.genes as GeneVisualTrack[])
+      : undefined;
+  const gjsonRec = (obj.gjson ?? obj.product_gjson) as GJSONRecord | undefined;
+  const gelData = obj.gel as VirtualGelData | undefined;
+  const sangerTrace = obj.viz_type === 'sanger_trace' ? (obj.trace as SangerTraceData | undefined) : undefined;
+  const fastqData =
+    Array.isArray(obj.reads) && Array.isArray(obj.per_base_qual)
+      ? (obj as unknown as FastqStreamData)
+      : undefined;
 
   return (
     <Flex vertical gap={12}>
+      {circos ? <CircosSyntenySvg data={circos} /> : null}
+      {geneTracks ? (
+        <GeneStructureTrackSvg
+          genes={geneTracks}
+          maxLengthBP={typeof obj.max_length_bp === 'number' ? obj.max_length_bp : 1000}
+        />
+      ) : null}
+      {gjsonRec && typeof gjsonRec.sequence === 'string' && gjsonRec.sequence.length > 0 ? (
+        <VectorMapEditorCard
+          gjson={gjsonRec}
+          onRunAIDesign={onRunAIDesign}
+          onApplyFeature={onApplyFeature}
+        />
+      ) : null}
+      {gelData && Array.isArray(gelData.lanes) && gelData.lanes.length > 0 ? (
+        <VirtualGelSvg gel={gelData} />
+      ) : null}
+      {sangerTrace ? (
+        <SangerTraceSvg
+          trace={sangerTrace}
+          mismatches={Array.isArray(obj.mismatches) ? (obj.mismatches as SangerMismatch[]) : []}
+          identity={typeof obj.identity === 'number' ? obj.identity : 100}
+          meanQual={typeof obj.mean_qual === 'number' ? obj.mean_qual : 0}
+        />
+      ) : null}
+      {fastqData ? <FastqStreamPreviewCard data={fastqData} onPageChange={onPageFastq} /> : null}
       {alignment && alignment.length ? (
         <Card size="small" title="比对结果" styles={{ body: { padding: 12 } }}>
           <pre style={{ margin: 0, fontFamily: 'ui-monospace, monospace', fontSize: 12, overflow: 'auto' }}>
@@ -460,121 +1257,385 @@ function ResultView({ data, tool }: { data: unknown; tool: Tool }) {
   );
 }
 
+const JOB_STATUS_META: Record<BioJobStatus, { label: string; color: string }> = {
+  queued: { label: '排队中', color: 'gold' },
+  running: { label: '运行中', color: 'processing' },
+  completed: { label: '已完成', color: 'success' },
+  failed: { label: '失败', color: 'error' },
+  canceled: { label: '已取消', color: 'default' },
+};
+
+const PRIORITY_META: Record<BioQueuePriority, { label: string; color: string }> = {
+  high: { label: '高优', color: 'magenta' },
+  normal: { label: '普通', color: 'blue' },
+  low: { label: '低优', color: 'default' },
+};
+
+function toolByModule(mod: string): Tool | undefined {
+  const norm = mod.replace(/^\/?(api|v1)\/biotools\//, '').replace(/^\//, '');
+  return TOOLS.find((t) => t.path.replace(/^\/api\/biotools\//, '') === norm);
+}
+
 export default function BioTools() {
-  const [toolId, setToolId] = useState(TOOLS[0].id);
-  const [group, setGroup] = useState(GROUP_ORDER[0]);
-  const [values, setValues] = useState<Record<string, unknown>>(() => defaultsOf(TOOLS[0]));
-  const [file, setFile] = useState<File | null>(null);
-  const [result, setResult] = useState<unknown>(null);
-  const [imageUrl, setImageUrl] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { message } = App.useApp();
+  const navigate = useNavigate();
 
-  const tool = useMemo(() => TOOLS.find((t) => t.id === toolId) ?? TOOLS[0], [toolId]);
-
-  const pickTool = (next: Tool) => {
-    setToolId(next.id);
-    setValues(defaultsOf(next));
-    setFile(null);
-    setResult(null);
-    setImageUrl('');
-    setError('');
-  };
-
-  const groupItems: MenuProps['items'] = GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g)).map(
-    (g) => ({
-      key: g,
-      label: g,
-      children: TOOLS.filter((t) => t.group === g).map((t) => ({ key: t.id, label: t.name })),
-    }),
+  const runCmd = useCallback(
+    async (cmd: BioToolsCmd, dispatch: Dispatch<BioToolsMsg>) => {
+      if (cmd.type === 'NAVIGATE_PLOT') {
+        savePlotHandoff(cmd.payload);
+        navigate('/plot');
+        return;
+      }
+      if (cmd.type === 'PERSIST_FAVORITES') {
+        saveBioFavorites(cmd.ids);
+        return;
+      }
+      if (cmd.type === 'PERSIST_RECENT') {
+        saveBioRecent(cmd.ids);
+        return;
+      }
+      if (cmd.type === 'PROBE_ENGINE') {
+        const status = await fetchBioToolsEngineStatus();
+        dispatch({ type: 'ENGINE_STATUS_OK', status });
+        return;
+      }
+      if (cmd.type === 'FETCH_QUEUE') {
+        const { jobs, metrics } = await fetchBioQueue(30);
+        dispatch({ type: 'QUEUE_SYNCED', jobs, metrics });
+        return;
+      }
+      if (cmd.type === 'ENQUEUE_JOB') {
+        try {
+          const { job, metrics } = await enqueueBioJob(cmd.module, cmd.payload, cmd.priority);
+          dispatch({ type: 'ENQUEUE_OK', job, metrics });
+          message.success(`已提交性能队列（${job.id.slice(0, 12)}）`);
+        } catch (exc) {
+          dispatch({ type: 'SUBMIT_ERR', message: exc instanceof Error ? exc.message : String(exc) });
+        }
+        return;
+      }
+      if (cmd.type === 'CANCEL_JOB_API') {
+        try {
+          const { job, metrics } = await cancelBioJob(cmd.jobId);
+          dispatch({ type: 'JOB_UPDATED', job, metrics });
+          message.info(`任务已取消：${job.id.slice(0, 12)}`);
+        } catch (exc) {
+          message.error(exc instanceof Error ? exc.message : String(exc));
+        }
+        return;
+      }
+      if (cmd.type === 'FETCH_JOB_DETAIL') {
+        try {
+          const job = await fetchBioJob(cmd.jobId);
+          dispatch({ type: 'JOB_DETAIL_OK', job });
+          if (job.status === 'completed') {
+            message.success(`已将队列任务 ${job.id.slice(0, 12)} 的结果载入工作区`);
+          }
+        } catch (exc) {
+          dispatch({ type: 'SUBMIT_ERR', message: exc instanceof Error ? exc.message : String(exc) });
+        }
+        return;
+      }
+      try {
+        const res = await invokeBioTool(cmd.spec);
+        if (res.kind === 'image') {
+          dispatch({ type: 'SUBMIT_IMAGE_OK', objectUrl: res.objectUrl, engine: res.engine });
+        } else {
+          dispatch({ type: 'SUBMIT_JSON_OK', data: res.data, engine: res.engine });
+        }
+      } catch (exc) {
+        dispatch({ type: 'SUBMIT_ERR', message: exc instanceof Error ? exc.message : String(exc) });
+      }
+    },
+    [message, navigate],
   );
 
-  const submit = async () => {
-    setBusy(true);
-    setError('');
-    setResult(null);
-    setImageUrl('');
-    try {
-      const body = toPayload(tool, values);
-      if (tool.upload) {
-        // 上传类工具：文件走 multipart，其余条件放 query，和后端签名一致
-        if (!file) throw new Error('请先选择文件');
-        const qs = new URLSearchParams();
-        for (const [k, v] of Object.entries(body)) qs.set(k, String(v));
-        const target = endpointOf(tool.path);
-        const res = await fetch(qs.toString() ? `${target}?${qs}` : target, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'X-CSRF-Token': readCsrf() },
-          body: (() => {
-            const form = new FormData();
-            form.append(tool.upload.field, file);
-            return form;
-          })(),
-        });
-        const payload = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-        if (!res.ok) throw new Error(payload?.detail || `请求失败（${res.status}）`);
-        setResult(payload);
-        return;
-      }
-      if (tool.render === 'plasmid') {
-        const target = endpointOf(tool.path);
-        const res = await fetch(`${target}?format=png`, {
-          method: 'POST',
-          credentials: 'include',
-          // 代理层对 POST 做 CSRF 双提交校验（和门户其它写接口一致）
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': readCsrf() },
-          body: JSON.stringify(body),
-        });
-        if (!res.ok) {
-          const payload = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-          throw new Error(payload?.detail || `请求失败（${res.status}）`);
-        }
-        const blob = await res.blob();
-        setImageUrl(URL.createObjectURL(blob));
-        return;
-      }
-      const target = endpointOf(tool.path);
-      // GET 类工具（NCBI 检索）参数走 query string —— 后端签名就是 Query 参数
-      const query = tool.method === 'GET' ? new URLSearchParams(
-        Object.entries(body).map(([k, v]) => [k, String(v)]),
-      ).toString() : '';
-      const res = await fetch(query ? `${target}?${query}` : target, {
-        method: tool.method,
-        credentials: 'include',
-        headers:
-          tool.method === 'POST'
-            ? { 'Content-Type': 'application/json', 'X-CSRF-Token': readCsrf() }
-            : undefined,
-        body: tool.method === 'POST' ? JSON.stringify(body) : undefined,
-      });
-      const payload = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
-      if (!res.ok) throw new Error(payload?.detail || `请求失败（${res.status}）`);
-      setResult(payload);
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : String(exc));
-    } finally {
-      setBusy(false);
+  const [model, dispatch] = useMvu(
+    () => createBioToolsModel(GROUP_ORDER[0], TOOLS[0].id, defaultsOf(TOOLS[0])),
+    updateBioTools,
+    runCmd,
+  );
+  const {
+    group,
+    toolId,
+    values,
+    file,
+    result,
+    lastEngine,
+    imageUrl,
+    error,
+    busy,
+    engineStatus,
+    searchQuery,
+    favorites,
+    recentIds,
+    execMode,
+    queuePriority,
+    queueDrawerOpen,
+    queueLoading,
+    queueJobs,
+    queueMetrics,
+    activeJobId,
+  } = model;
+
+  // 页面加载时探测 Golang 原生引擎、恢复收藏/最近偏好，并接收基因组浏览器一键提取序列传递
+  useEffect(() => {
+    dispatch({
+      type: 'HYDRATE_PREFS',
+      favorites: loadBioFavorites(),
+      recentIds: loadBioRecent(),
+    });
+    dispatch({ type: 'CHECK_ENGINE' });
+    const incoming = consumeBioToolsHandoff();
+    if (!incoming) return;
+    const target = TOOLS.find((t) => t.id === incoming.toolId) ?? TOOLS[0];
+    const defaults = defaultsOf(target);
+    const seqField = target.fields.find((f) => f.name === 'sequence' || f.name === 'fasta' || f.name === 'text');
+    if (seqField) {
+      defaults[seqField.name] = incoming.fasta || incoming.sequence;
     }
+    dispatch({ type: 'SELECT_TOOL', group: target.group, toolId: target.id, defaults });
+    message.success(`已从基因组浏览器载入序列：${incoming.label}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const hasPendingJobs = useMemo(
+    () => queueJobs.some((j) => j.status === 'queued' || j.status === 'running'),
+    [queueJobs],
+  );
+
+  // 仅当任务抽屉打开或存在运行/排队中任务时自动轮询队列状态
+  useEffect(() => {
+    if (!queueDrawerOpen && !hasPendingJobs) return;
+    const timer = window.setInterval(() => {
+      dispatch({ type: 'REFRESH_QUEUE' });
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [dispatch, hasPendingJobs, queueDrawerOpen]);
+
+  const tool = useMemo(() => TOOLS.find((t) => t.id === toolId) ?? TOOLS[0], [toolId]);
+  const [openGroups, setOpenGroups] = useState<string[]>([GROUP_ORDER[0], '分子克隆与图谱']);
+  useEffect(() => {
+    setOpenGroups((prev) => (prev.includes(group) ? prev : [...prev, group]));
+  }, [group]);
+
+  const pickTool = useCallback(
+    (next: Tool) => {
+      dispatch({ type: 'SELECT_TOOL', group: next.group, toolId: next.id, defaults: defaultsOf(next) });
+    },
+    [dispatch],
+  );
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredTools = useMemo(() => {
+    if (!normalizedQuery) return TOOLS;
+    return TOOLS.filter(
+      (t) =>
+        t.name.toLowerCase().includes(normalizedQuery) ||
+        t.summary.toLowerCase().includes(normalizedQuery) ||
+        t.group.toLowerCase().includes(normalizedQuery) ||
+        t.path.toLowerCase().includes(normalizedQuery) ||
+        t.id.toLowerCase().includes(normalizedQuery),
+    );
+  }, [normalizedQuery]);
+
+  const groupItems: MenuProps['items'] = useMemo(() => {
+    const groups = GROUP_ORDER.filter((g) => filteredTools.some((t) => t.group === g));
+    return groups.map((g) => ({
+      key: g,
+      label: g,
+      children: filteredTools
+        .filter((t) => t.group === g)
+        .map((t) => ({
+          key: t.id,
+          label: (
+            <Flex align="center" justify="space-between" gap={4}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {favorites.includes(t.id) ? '★ ' : ''}
+                {t.name}
+              </span>
+              {t.golangAccelerated ? (
+                <Tag
+                  color="cyan"
+                  variant="filled"
+                  style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}
+                >
+                  Go
+                </Tag>
+              ) : null}
+            </Flex>
+          ),
+        })),
+    }));
+  }, [favorites, filteredTools]);
+
+  const activeOpenKeys = useMemo(() => {
+    if (normalizedQuery) {
+      return GROUP_ORDER.filter((g) => filteredTools.some((t) => t.group === g));
+    }
+    return openGroups;
+  }, [filteredTools, normalizedQuery, openGroups]);
+
+  const favoriteTools = useMemo(
+    () => favorites.map((id) => TOOLS.find((t) => t.id === id)).filter((t): t is Tool => Boolean(t)),
+    [favorites],
+  );
+  const recentTools = useMemo(
+    () =>
+      recentIds
+        .filter((id) => !favorites.includes(id))
+        .map((id) => TOOLS.find((t) => t.id === id))
+        .filter((t): t is Tool => Boolean(t))
+        .slice(0, 5),
+    [favorites, recentIds],
+  );
+
+  const canUseQueue = Boolean(tool.golangAccelerated && !tool.upload && tool.method === 'POST' && engineStatus?.golang_online);
+
+  const submit = () => {
+    if (execMode === 'queue' && canUseQueue) {
+      dispatch({
+        type: 'ENQUEUE_SUBMIT',
+        module: tool.path,
+        payload: toPayload(tool, values),
+        priority: queuePriority,
+      });
+      return;
+    }
+    dispatch({
+      type: 'SUBMIT',
+      spec: {
+        path: tool.path,
+        method: tool.method,
+        body: toPayload(tool, values),
+        uploadField: tool.upload?.field,
+        file,
+        expectBlob: tool.render === 'plasmid',
+      },
+    });
   };
 
-  const setField = (name: string, value: unknown) => setValues((prev) => ({ ...prev, [name]: value }));
+  const setField = (name: string, value: unknown) => dispatch({ type: 'SET_FIELD', name, value });
+
+  const handleRunAIDesign = useCallback(
+    async (params: { sequence: string; start: number; end: number; task: string }): Promise<AIDesignResponse> => {
+      const res = await invokeBioTool({
+        path: '/api/biotools/cloning/ai-design',
+        method: 'POST',
+        body: params,
+      });
+      if (res.kind !== 'json') throw new Error('AI 设计工具返回格式异常');
+      return res.data as AIDesignResponse;
+    },
+    [],
+  );
+
+  const handleApplyFeature = useCallback(
+    (feat: GJSONFeature) => {
+      dispatch({ type: 'APPLY_GJSON_FEATURE', feature: feat as unknown as Record<string, unknown> });
+      message.success(`已将「${feat.name}」(${feat.start}..${feat.end}) 写入当前 GJSON 质粒图谱`);
+    },
+    [dispatch, message],
+  );
+
+  const handlePageFastq = useCallback(
+    (nextOffset: number) => {
+      if (tool.id !== 'ngs_fastq_stream' && tool.id !== 'ngs_fastq_upload') return;
+      const nextVals = { ...values, offset: nextOffset };
+      dispatch({ type: 'SET_FIELD', name: 'offset', value: nextOffset });
+      dispatch({
+        type: 'SUBMIT',
+        spec: {
+          path: tool.path,
+          method: tool.method,
+          body: toPayload(tool, nextVals),
+          uploadField: tool.upload?.field,
+          file,
+          expectBlob: false,
+        },
+      });
+    },
+    [dispatch, file, tool, values],
+  );
+
+  const [securePickerOpen, setSecurePickerOpen] = useState(false);
+  const isFav = favorites.includes(tool.id);
+  const inflightCount = (queueMetrics?.queued ?? 0) + (queueMetrics?.running ?? 0);
 
   return (
     <PageShell
-      title="生信工具"
-      description="序列·克隆·引物·比对建树·测序批处理，一个入口做完；结果能直接接下一步，不用下载再上传。"
+      title={
+        <Flex gap={10} align="center" wrap>
+          <BioToolsIcon size={28} />
+          <span>生信工具箱</span>
+          {engineStatus?.golang_online ? (
+            <Tag color="cyan" variant="filled" icon={<RocketOutlined />}>
+              Golang 原生引擎在线 · {engineStatus.info?.capabilities?.length ?? 23} 模块 · 零 JVM
+              {engineStatus.info?.go_version ? ` (${engineStatus.info.go_version})` : ''}
+            </Tag>
+          ) : engineStatus ? (
+            <Tag variant="filled">Python 兜底模式（Go 引擎待连接）</Tag>
+          ) : null}
+          {queueMetrics ? (
+            <Tooltip title="打开 Golang 有界优先级性能队列抽屉，查看实时并发 Worker、P95 延迟与异步任务结果">
+              <Badge count={inflightCount} size="small" offset={[-2, 2]}>
+                <Button
+                  size="small"
+                  icon={<UnorderedListOutlined />}
+                  onClick={() => dispatch({ type: 'OPEN_QUEUE_DRAWER', open: true })}
+                >
+                  性能队列 · {queueMetrics.workers}W
+                  {queueMetrics.completed > 0 ? ` · 完成 ${queueMetrics.completed}` : ''}
+                </Button>
+              </Badge>
+            </Tooltip>
+          ) : null}
+        </Flex>
+      }
+      description="对标 TBtools 打造的 Golang 原生并发基因组引擎（23 个零 JVM 毫秒级模块 + 有界优先级性能队列 + 逐用户令牌桶限流与防 IDOR 隔离）+ Biopython 经典克隆/比对/建树工作台，结果一键送 PlotStudio 或 AI 解读。"
       extra={
-        <Flex gap={8}>
+        <Flex gap={8} wrap align="center">
+          {canUseQueue ? (
+            <>
+              <Segmented
+                size="small"
+                value={execMode}
+                onChange={(v) => dispatch({ type: 'SET_EXEC_MODE', mode: v as 'sync' | 'queue' })}
+                options={[
+                  { label: '即时计算', value: 'sync' },
+                  { label: '性能队列', value: 'queue' },
+                ]}
+              />
+              {execMode === 'queue' ? (
+                <Select
+                  size="small"
+                  value={queuePriority}
+                  style={{ width: 84 }}
+                  onChange={(v) => dispatch({ type: 'SET_QUEUE_PRIORITY', priority: v as BioQueuePriority })}
+                  options={[
+                    { label: '高优', value: 'high' },
+                    { label: '普通', value: 'normal' },
+                    { label: '低优', value: 'low' },
+                  ]}
+                />
+              ) : null}
+            </>
+          ) : null}
+          {tool.sample ? (
+            <Button
+              icon={<FileTextOutlined />}
+              onClick={() => {
+                dispatch({ type: 'LOAD_SAMPLE', values: tool.sample! });
+                message.success(`已载入「${tool.name}」科研示例数据`);
+              }}
+            >
+              载入示例
+            </Button>
+          ) : null}
           <Button
             icon={<ReloadOutlined />}
-            onClick={() => {
-              setValues(defaultsOf(tool));
-              setFile(null);
-              setResult(null);
-              setImageUrl('');
-              setError('');
-            }}
+            onClick={() => dispatch({ type: 'RESET', defaults: defaultsOf(tool) })}
           >
             重置
           </Button>
@@ -582,10 +1643,10 @@ export default function BioTools() {
             type="primary"
             icon={<ThunderboltOutlined />}
             loading={busy}
-            onClick={() => void submit()}
+            onClick={submit}
             disabled={tool.upload ? !file : false}
           >
-            运行
+            {execMode === 'queue' && canUseQueue ? '提交队列' : '运行'}
           </Button>
         </Flex>
       }
@@ -593,33 +1654,99 @@ export default function BioTools() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={6}>
           <Card size="small" styles={{ body: { padding: 8 } }}>
-            <Segmented
-              size="small"
-              block
-              value={group}
-              onChange={(v) => {
-                const next = String(v);
-                setGroup(next);
-                const first = TOOLS.find((t) => t.group === next);
-                if (first) pickTool(first);
-              }}
-              options={GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g))}
-            />
-            <Menu
-              mode="inline"
-              selectedKeys={[toolId]}
-              defaultOpenKeys={[group]}
-              style={{ borderInlineEnd: 'none', marginTop: 8 }}
-              items={groupItems}
-              onClick={({ key }) => {
-                const next = TOOLS.find((t) => t.id === key);
-                if (next) pickTool(next);
-              }}
-            />
+            <Flex vertical gap={8}>
+              <Input.Search
+                size="small"
+                allowClear
+                placeholder="检索工具、算法、GJSON / FASTQ / AB1…"
+                value={searchQuery}
+                onChange={(e) => dispatch({ type: 'SET_SEARCH', query: e.target.value })}
+              />
+              <Segmented
+                size="small"
+                block
+                className="d509-biotools-group-seg"
+                value={group}
+                onChange={(v) => {
+                  const next = String(v);
+                  const first = TOOLS.find((t) => t.group === next);
+                  if (first) pickTool(first);
+                }}
+                options={GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g))}
+              />
+              {normalizedQuery ? (
+                <Typography.Text type="secondary" style={{ fontSize: 11, paddingInline: 4 }}>
+                  匹配 {filteredTools.length} / {TOOLS.length} 个生信模块
+                </Typography.Text>
+              ) : null}
+              {groupItems && groupItems.length > 0 ? (
+                <div className="d509-biotools-catalog-scroll">
+                  <Menu
+                    mode="inline"
+                    selectedKeys={[toolId]}
+                    openKeys={activeOpenKeys}
+                    onOpenChange={(keys) => setOpenGroups(keys)}
+                    style={{ borderInlineEnd: 'none' }}
+                    items={groupItems}
+                    onClick={({ key }) => {
+                      const next = TOOLS.find((t) => t.id === key);
+                      if (next) pickTool(next);
+                    }}
+                  />
+                </div>
+              ) : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到匹配的工具" />
+              )}
+            </Flex>
           </Card>
         </Col>
         <Col xs={24} lg={18}>
           <Flex vertical gap={12}>
+            {favoriteTools.length > 0 || recentTools.length > 0 ? (
+              <Card size="small" styles={{ body: { padding: '8px 12px' } }}>
+                <Flex gap={8} align="center" wrap>
+                  {favoriteTools.length > 0 ? (
+                    <Flex gap={4} align="center" wrap>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <StarFilled style={{ color: palette.brand.amber500, marginInlineEnd: 4 }} />
+                        常用：
+                      </Typography.Text>
+                      {favoriteTools.map((ft) => (
+                        <Tag
+                          key={ft.id}
+                          color={ft.id === tool.id ? 'purple' : 'gold'}
+                          variant="filled"
+                          style={{ cursor: 'pointer', marginInlineEnd: 0 }}
+                          onClick={() => pickTool(ft)}
+                        >
+                          {ft.name}
+                        </Tag>
+                      ))}
+                    </Flex>
+                  ) : null}
+                  {recentTools.length > 0 ? (
+                    <Flex gap={4} align="center" wrap>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <HistoryOutlined style={{ marginInlineEnd: 4 }} />
+                        最近：
+                      </Typography.Text>
+                      {recentTools.map((rt) => (
+                        <Tag
+                          key={rt.id}
+                          color={rt.id === tool.id ? 'cyan' : 'default'}
+                          variant="filled"
+                          style={{ cursor: 'pointer', marginInlineEnd: 0 }}
+                          onClick={() => pickTool(rt)}
+                        >
+                          {rt.name}
+                        </Tag>
+                      ))}
+                    </Flex>
+                  ) : null}
+                </Flex>
+              </Card>
+            ) : null}
+
             <Card
               size="small"
               title={
@@ -627,9 +1754,42 @@ export default function BioTools() {
                   <ExperimentOutlined />
                   <span>{tool.name}</span>
                   <Tag variant="filled">{tool.group}</Tag>
+                  {tool.golangAccelerated ? (
+                    <Tag color="cyan" variant="filled" icon={<RocketOutlined />}>
+                      Golang 并发加速
+                    </Tag>
+                  ) : null}
                 </Flex>
               }
-              extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>{tool.method} {tool.path}</Typography.Text>}
+              extra={
+                <Flex gap={8} align="center">
+                  <Button
+                    size="small"
+                    icon={<SafetyCertificateOutlined />}
+                    onClick={() => setSecurePickerOpen(true)}
+                  >
+                    从安全空间选取
+                  </Button>
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={isFav ? <StarFilled style={{ color: palette.brand.amber500 }} /> : <StarOutlined />}
+                    onClick={() => {
+                      dispatch({ type: 'TOGGLE_FAVORITE', toolId: tool.id });
+                      message.success(isFav ? `已取消收藏「${tool.name}」` : `已收藏「${tool.name}」到顶部快捷栏`);
+                    }}
+                  >
+                    {isFav ? '已收藏' : '收藏'}
+                  </Button>
+                  <Typography.Text
+                    type="secondary"
+                    className="d509-hide-mobile"
+                    style={{ fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}
+                  >
+                    {tool.method} {tool.path}
+                  </Typography.Text>
+                </Flex>
+              }
             >
               <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
                 {tool.summary}
@@ -645,9 +1805,9 @@ export default function BioTools() {
                     beforeUpload={() => false}
                     onChange={({ fileList }) => {
                       const next = fileList[0]?.originFileObj as File | undefined;
-                      setFile(next ?? null);
+                      dispatch({ type: 'SET_FILE', file: next ?? null });
                     }}
-                    onRemove={() => setFile(null)}
+                    onRemove={() => dispatch({ type: 'SET_FILE', file: null })}
                     fileList={file ? [{ uid: '1', name: file.name, size: file.size }] : []}
                   >
                     <Button icon={<CloudUploadOutlined />}>{tool.upload.hint}</Button>
@@ -682,21 +1842,339 @@ export default function BioTools() {
                 <Image src={imageUrl} alt="质粒图谱" style={{ maxHeight: 520 }} />
               </Card>
             ) : null}
-            {result ? <ResultView data={result} tool={tool} /> : null}
+            {result
+              ? (() => {
+                  const resObj = (typeof result === 'object' && result !== null ? result : {}) as Record<
+                    string,
+                    unknown
+                  >;
+                  const plotCsv = typeof resObj.plot_csv === 'string' ? resObj.plot_csv : '';
+                  const newickStr = typeof resObj.newick === 'string' ? resObj.newick : '';
+                  const fastaStr = typeof resObj.fasta === 'string' ? resObj.fasta : '';
+                  const tsvStr = typeof resObj.tsv === 'string' ? resObj.tsv : '';
+                  const plotChart =
+                    typeof resObj.plot_chart === 'string' ? resObj.plot_chart : newickStr ? 'tree' : 'bar';
+                  const runEngine =
+                    typeof resObj.engine === 'string' && resObj.engine ? resObj.engine : lastEngine;
+                  const elapsedMs = typeof resObj.elapsed_ms === 'number' ? resObj.elapsed_ms : null;
+
+                  return (
+                    <Flex vertical gap={8}>
+                      <Card size="small" styles={{ body: { padding: '8px 12px' } }}>
+                        <Flex align="center" justify="space-between" wrap gap={8}>
+                          <Flex align="center" gap={8} wrap>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              跨模块联动：将「{tool.name}」结果一键流转至下一步
+                            </Typography.Text>
+                            {runEngine ? (
+                              <Tag
+                                color={runEngine === 'labgo-golang' ? 'cyan' : 'default'}
+                                variant="filled"
+                                style={{ marginInlineEnd: 0 }}
+                              >
+                                {runEngine === 'labgo-golang' ? 'Golang 原生引擎' : runEngine}
+                                {elapsedMs !== null ? ` · ${elapsedMs} ms` : ''}
+                              </Tag>
+                            ) : null}
+                          </Flex>
+                          <Flex gap={8} wrap>
+                            {plotCsv || newickStr ? (
+                              <Button
+                                size="small"
+                                type="primary"
+                                onClick={() =>
+                                  dispatch({
+                                    type: 'HANDOFF_PLOT',
+                                    payload: {
+                                      title: tool.name,
+                                      chart: plotChart,
+                                      csv: plotCsv,
+                                      newick: newickStr,
+                                    },
+                                  })
+                                }
+                              >
+                                送去 PlotStudio 绘图
+                              </Button>
+                            ) : null}
+                            {fastaStr ? (
+                              <>
+                                <Button
+                                  size="small"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(fastaStr);
+                                    message.success('已复制 FASTA，可直接粘贴到比对/进化树或保存至文件空间');
+                                  }}
+                                >
+                                  复制 FASTA
+                                </Button>
+                                <Button
+                                  size="small"
+                                  icon={<DownloadOutlined />}
+                                  onClick={() => triggerTextDownload(`${tool.id}.fasta`, fastaStr)}
+                                >
+                                  下载 FASTA
+                                </Button>
+                              </>
+                            ) : null}
+                            {tsvStr ? (
+                              <Button
+                                size="small"
+                                icon={<DownloadOutlined />}
+                                onClick={() =>
+                                  triggerTextDownload(
+                                    `${tool.id}.tsv`,
+                                    tsvStr,
+                                    'text/tab-separated-values;charset=utf-8',
+                                  )
+                                }
+                              >
+                                下载 TSV
+                              </Button>
+                            ) : null}
+                            {plotCsv ? (
+                              <Button
+                                size="small"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(plotCsv);
+                                  message.success('已复制 CSV，可直接导入多维表格');
+                                }}
+                              >
+                                复制 CSV（进多维表格）
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="small"
+                              onClick={() =>
+                                navigate(
+                                  handoffToAgent({
+                                    source: '/bio-tools',
+                                    title: `生信工具 · ${tool.name}`,
+                                    prompt: `请基于「${tool.name}」的计算结果进行科研解读，并给出下一步实验或可视化建议：\n${JSON.stringify(result).slice(0, 1800)}`,
+                                  }),
+                                )
+                              }
+                            >
+                              转交 AI 科研助手解读
+                            </Button>
+                          </Flex>
+                        </Flex>
+                      </Card>
+                      <ResultView
+                        data={result}
+                        tool={tool}
+                        onRunAIDesign={handleRunAIDesign}
+                        onApplyFeature={handleApplyFeature}
+                        onPageFastq={
+                          tool.id === 'ngs_fastq_stream' || tool.id === 'ngs_fastq_upload'
+                            ? handlePageFastq
+                            : undefined
+                        }
+                      />
+                    </Flex>
+                  );
+                })()
+              : null}
             {!result && !imageUrl && !busy && !error ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="填好参数后点「运行」，结果会显示在这里" />
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  tool.sample
+                    ? '点右上角「载入示例」可一键填入测试数据，然后点「运行」或切换「性能队列」体验 Golang 并发引擎'
+                    : '填好参数后点「运行」，结果会显示在这里'
+                }
+              />
             ) : null}
           </Flex>
         </Col>
       </Row>
+
+      <Drawer
+        title={
+          <Flex gap={8} align="center">
+            <RocketOutlined />
+            <span>Golang 有界优先级性能队列</span>
+            <Tag color="cyan" variant="filled">
+              防 IDOR 租户隔离
+            </Tag>
+          </Flex>
+        }
+        open={queueDrawerOpen}
+        onClose={() => dispatch({ type: 'OPEN_QUEUE_DRAWER', open: false })}
+        size="large"
+        extra={
+          <Button
+            size="small"
+            icon={<ReloadOutlined />}
+            loading={queueLoading}
+            onClick={() => dispatch({ type: 'REFRESH_QUEUE' })}
+          >
+            刷新
+          </Button>
+        }
+      >
+        <Flex vertical gap={12}>
+          {queueMetrics ? (
+            <Row gutter={[8, 8]}>
+              <Col span={6}>
+                <Card size="small" styles={{ body: { padding: 10 } }}>
+                  <Statistic title="并发 Worker" value={queueMetrics.workers} />
+                </Card>
+              </Col>
+              <Col span={6}>
+                <Card size="small" styles={{ body: { padding: 10 } }}>
+                  <Statistic title="排队 / 运行" value={`${queueMetrics.queued} / ${queueMetrics.running}`} />
+                </Card>
+              </Col>
+              <Col span={6}>
+                <Card size="small" styles={{ body: { padding: 10 } }}>
+                  <Statistic title="已完成" value={queueMetrics.completed} />
+                </Card>
+              </Col>
+              <Col span={6}>
+                <Card size="small" styles={{ body: { padding: 10 } }}>
+                  <Statistic
+                    title="P95 耗时"
+                    value={queueMetrics.p95_elapsed_ms}
+                    suffix="ms"
+                    precision={2}
+                  />
+                </Card>
+              </Col>
+            </Row>
+          ) : null}
+
+          <Alert
+            type="info"
+            showIcon
+            title="队列安全与背压策略"
+            description={`队列容量上限 ${queueMetrics?.max_queue_size ?? 128}，支持高/中/低优先级抢占调度、单任务 45s 超时保护与逐用户防 IDOR 访问隔离。`}
+          />
+
+          <Table
+            size="small"
+            rowKey="id"
+            loading={queueLoading && queueJobs.length === 0}
+            pagination={{ pageSize: 8 }}
+            dataSource={queueJobs}
+            locale={{ emptyText: '暂无队列任务，可在右上角切换「性能队列」并点击「提交队列」' }}
+            columns={[
+              {
+                title: '模块',
+                dataIndex: 'module',
+                key: 'module',
+                render: (mod: string, rec) => {
+                  const matched = toolByModule(mod);
+                  return (
+                    <Flex vertical gap={2}>
+                      <Typography.Text strong={rec.id === activeJobId} style={{ fontSize: 12 }}>
+                        {matched ? matched.name : mod}
+                      </Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                        {rec.id}
+                      </Typography.Text>
+                    </Flex>
+                  );
+                },
+              },
+              {
+                title: '优先级',
+                dataIndex: 'priority',
+                key: 'priority',
+                width: 68,
+                render: (p: BioQueuePriority) => {
+                  const meta = PRIORITY_META[p] ?? PRIORITY_META.normal;
+                  return (
+                    <Tag color={meta.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                      {meta.label}
+                    </Tag>
+                  );
+                },
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                key: 'status',
+                width: 82,
+                render: (s: BioJobStatus) => {
+                  const meta = JOB_STATUS_META[s] ?? JOB_STATUS_META.queued;
+                  return (
+                    <Tag color={meta.color} variant="filled" style={{ marginInlineEnd: 0 }}>
+                      {meta.label}
+                    </Tag>
+                  );
+                },
+              },
+              {
+                title: '耗时',
+                dataIndex: 'elapsed_ms',
+                key: 'elapsed_ms',
+                width: 76,
+                render: (ms?: number) => (ms !== undefined && ms > 0 ? `${ms} ms` : '—'),
+              },
+              {
+                title: '操作',
+                key: 'actions',
+                width: 112,
+                render: (_: unknown, rec) => {
+                  if (rec.status === 'queued' || rec.status === 'running') {
+                    return (
+                      <Button
+                        size="small"
+                        danger
+                        icon={<StopOutlined />}
+                        onClick={() => dispatch({ type: 'CANCEL_JOB', jobId: rec.id })}
+                      >
+                        取消
+                      </Button>
+                    );
+                  }
+                  if (rec.status === 'completed') {
+                    return (
+                      <Button
+                        size="small"
+                        type="primary"
+                        onClick={() => {
+                          const matched = toolByModule(rec.module);
+                          if (matched && matched.id !== toolId) {
+                            pickTool(matched);
+                          }
+                          dispatch({ type: 'LOAD_JOB_RESULT', jobId: rec.id });
+                        }}
+                      >
+                        载入结果
+                      </Button>
+                    );
+                  }
+                  return (
+                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                      {rec.error ? rec.error.slice(0, 28) : '—'}
+                    </Typography.Text>
+                  );
+                },
+              },
+            ]}
+          />
+        </Flex>
+      </Drawer>
+      <SecureFilePickerModal
+        open={securePickerOpen}
+        onClose={() => setSecurePickerOpen(false)}
+        accept={tool.upload?.accept}
+        selectLabel="解密载入当前工具"
+        onSelect={({ file: pickedFile, text }) => {
+          if (tool.upload) {
+            dispatch({ type: 'SET_FILE', file: pickedFile });
+          } else if (text !== null) {
+            const targetField = tool.fields.find((f) => f.kind === 'textarea') ?? tool.fields[0];
+            if (targetField) {
+              dispatch({ type: 'SET_FIELD', name: targetField.name, value: text });
+            }
+          } else {
+            message.warning('当前工具需要文本格式输入，所选文件为二进制格式');
+          }
+        }}
+      />
     </PageShell>
   );
 }
-
-/** 读门户的 CSRF cookie：上传类请求要双提交。 */
-function readCsrf(): string {
-  const hit = document.cookie.split('; ').find((c) => c.startsWith('labspace_csrf='));
-  return hit ? decodeURIComponent(hit.split('=')[1] ?? '') : '';
-}
-
-void message;

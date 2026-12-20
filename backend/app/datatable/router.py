@@ -567,7 +567,7 @@ async def api_import_table(
     return {
         "created": int(result.get("imported", 0)),
         "fields_added": [],
-        "skipped": 0,
+        "skipped": int(result.get("skipped", 0)),
     }
 
 

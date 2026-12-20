@@ -41,7 +41,9 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { formatSize } from '../utils/format';
+import { SafetyCertificateOutlined } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
+import SecureFilePickerModal from '../components/SecureFilePickerModal';
 import PdfViewer from '../components/PdfViewer';
 import {
   api,
@@ -174,6 +176,7 @@ const REVIEW_STATUS_META: Record<LatexReviewStatus, { label: string; color: stri
 };
 
 export default function LatexStudio() {
+  const [securePickerOpen, setSecurePickerOpen] = useState(false);
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
 
@@ -735,6 +738,9 @@ export default function LatexStudio() {
       description="在线 LaTeX 写作与编译预览，支持 DOCX 导入与公共模板库"
       extra={
         <Flex gap={8} wrap>
+          <Button icon={<SafetyCertificateOutlined />} onClick={() => setSecurePickerOpen(true)}>
+            从安全空间载入
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={() => void qc.invalidateQueries({ queryKey: ['latex-docs'] })}>
             刷新
           </Button>
@@ -778,11 +784,15 @@ export default function LatexStudio() {
             <Flex vertical align="center" style={{ padding: '36px 12px' }}>
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={q ? '没有匹配的文稿' : '还没有文稿，从模板新建一份'}
+                description={q ? '没有匹配的文稿，可清除搜索词查看全部' : '还没有文稿，从模板新建一份'}
               >
-                <Button type="primary" icon={<FileAddOutlined />} onClick={() => setCreateOpen(true)}>
-                  新建文稿
-                </Button>
+                {q ? (
+                  <Button onClick={() => setQ('')}>清除搜索</Button>
+                ) : (
+                  <Button type="primary" icon={<FileAddOutlined />} onClick={() => setCreateOpen(true)}>
+                    新建文稿
+                  </Button>
+                )}
               </Empty>
             </Flex>
           </Card>
@@ -1038,7 +1048,7 @@ export default function LatexStudio() {
                         <PdfViewer
                           src={pdfUrl}
                           name={`${draft.title || 'document'}.pdf`}
-                          height={fullscreen ? 'calc(100vh - 230px)' : 720}
+                          height={fullscreen ? 'calc(100dvh - 230px)' : 640}
                         />
                       </div>
                     </Flex>
@@ -1049,7 +1059,7 @@ export default function LatexStudio() {
                       justify="center"
                       gap={12}
                       style={{
-                        minHeight: fullscreen ? 'calc(100vh - 200px)' : 720,
+                        minHeight: fullscreen ? 'calc(100dvh - 200px)' : 640,
                         border: '1px dashed var(--ant-color-border-secondary)',
                         borderRadius: 10,
                       }}
@@ -1234,11 +1244,7 @@ export default function LatexStudio() {
             {reviews.map((r) => {
               const meta = REVIEW_STATUS_META[r.status] ?? REVIEW_STATUS_META.open;
               return (
-                <Card
-                  key={r.id}
-                  size="small"
-                  style={{ borderLeft: `3px solid var(--ant-color-${meta.color})` }}
-                >
+                <Card key={r.id} size="small">
                   <Flex vertical gap={6}>
                     <Flex gap={8} align="center" wrap>
                       <Tag color={meta.color} style={{ margin: 0 }}>
@@ -1411,6 +1417,21 @@ export default function LatexStudio() {
           )}
         </Flex>
       </Modal>
+      <SecureFilePickerModal
+        open={securePickerOpen}
+        onClose={() => setSecurePickerOpen(false)}
+        accept=".tex,.bib,.docx,.txt"
+        selectLabel="解密载入编辑器"
+        onSelect={({ file: pickedFile, text }) => {
+          if (pickedFile.name.toLowerCase().endsWith('.docx')) {
+            void importDocx(pickedFile);
+          } else if (text !== null) {
+            setDraft((prev) => (prev ? { ...prev, source: text } : prev));
+          } else {
+            message.info('已选择二进制文件，可通过 DOCX 导入或下载后作为插图上传');
+          }
+        }}
+      />
     </PageShell>
   );
 }

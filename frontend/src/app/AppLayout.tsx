@@ -1,12 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BellOutlined,
-  BookOutlined,
   CloudServerOutlined,
   CompassOutlined,
-  DashboardOutlined,
-  FolderOpenOutlined,
   HomeOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -18,49 +15,25 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Avatar, Breadcrumb, Button, ColorPicker, Descriptions, Drawer, Dropdown, Flex, Grid, Input, Layout, Menu, Modal, Popover, Space, Spin, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Breadcrumb, Button, Descriptions, Drawer, Dropdown, Flex, Grid, Layout, Menu, Modal, Popover, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { api, loginUrl } from '../services/api';
 import { useAuth } from './AuthContext';
-import { PRIMARY_PRESETS, useThemeMode } from '../theme/ThemeContext';
+import { useThemeMode } from '../theme/ThemeContext';
+import { LabSpaceBrandIcon } from '../components/BrandIcons';
 import { navBreadcrumb, resolveNavPath, sidebarSections, subKeyOfPath } from './navigation';
 import CommandPalette from '../components/CommandPalette';
 import AnnouncementsPanel from '../components/AnnouncementsPanel';
 import HelpOnboarding from '../components/HelpOnboarding';
 import OnboardingTour from '../components/OnboardingTour';
 import { requestTour } from '../components/onboardingState';
-import { handoffToAgent } from '../utils/agentHandoff';
+import GlobalAgentDrawer from '../components/GlobalAgentDrawer';
+import { openGlobalAgentCopilot } from '../utils/agentPageContext';
 import ForcePasswordChange from '../components/ForcePasswordChange';
 
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
-
-/**
- * 顶栏搜索：受控输入 + 提交跳转。
- *
- * 旧实现把 Input.Search 直接内联在 render 体内，任何一次 keystroke 触发的
- * 重渲染都会重建整棵 Header 子树；这里独立成组件并做浅比较，输入过程中
- * Header 不再重渲染。
- */
-const HeaderSearch = memo(function HeaderSearch({ onSearch }: { onSearch: (q: string) => void }) {
-  const [value, setValue] = useState('');
-  return (
-    <Input.Search
-      allowClear
-      value={value}
-      maxLength={120}
-      placeholder="搜索服务、命令、植物库或资料"
-      aria-label="全站搜索"
-      enterButton={<SearchOutlined />}
-      onChange={(e) => setValue(e.target.value)}
-      onSearch={(v) => {
-        const q = v.trim();
-        if (q) onSearch(q);
-      }}
-    />
-  );
-});
 
 export default function AppLayout() {
   // 默认折叠，仅保留图标栏；鼠标悬浮时以浮层展开显示文字，不挤压内容
@@ -73,7 +46,7 @@ export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { me, isAdmin, isTeacher, loading, mustChangePassword, refetch: refetchMe } = useAuth();
-  const { resolved, setMode, primary, setPrimary, resetPrimary } = useThemeMode();
+  const { resolved, setMode } = useThemeMode();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   /** 实际呈现形态：桌面折叠且未悬浮时收起；移动端 Drawer 始终按展开菜单处理。 */
@@ -158,11 +131,6 @@ export default function AppLayout() {
     }));
   }, [isAdmin, isTeacher, isMobile]);
 
-  const goSearch = useCallback(
-    (q: string) => navigate(`/search?q=${encodeURIComponent(q)}`),
-    [navigate],
-  );
-
   // 高亮项由导航注册表派生：手工映射一份会与注册表漂移（曾经把
   // /docparse 指向 /agent、/drawings 指向 /tools，结果进页面高亮的是别的菜单项）。
   const selectedKey = useMemo(() => resolveNavPath(location.pathname), [location.pathname]);
@@ -199,9 +167,11 @@ export default function AppLayout() {
           ]
         : []),
       { key: 'profile', icon: <UserOutlined />, label: '个人资料' },
-      { key: 'files', icon: <FolderOpenOutlined />, label: <Link to="/files">我的文件</Link> },
-      { key: 'kb', icon: <BookOutlined />, label: <Link to="/agent?mode=kb">知识与记忆</Link> },
-      { key: 'workbench', icon: <DashboardOutlined />, label: <Link to="/workbench">个人工作台</Link> },
+      {
+        key: 'theme',
+        icon: <CloudServerOutlined />,
+        label: resolved === 'dark' ? '切换浅色主题' : '切换深色主题',
+      },
       { key: 'help', icon: <QuestionCircleOutlined />, label: <Link to="/help">帮助中心</Link> },
       // 引导的「重看」入口：移动端顶栏按钮被隐藏，头像菜单是唯一稳定入口
       { key: 'tour', icon: <CompassOutlined />, label: '新手引导' },
@@ -215,19 +185,7 @@ export default function AppLayout() {
       if (key === 'profile') setProfileOpen(true);
       if (key === 'tour') requestTour();
       if (key === 'agent-page') {
-        const title = document.title || location.pathname;
-        navigate(
-          handoffToAgent({
-            source: location.pathname,
-            title,
-            prompt: `请分析当前「${title}」页面，并结合页面内容给出下一步建议。`,
-            context: {
-              path: location.pathname,
-              search: location.search,
-              selectedText: window.getSelection()?.toString().trim().slice(0, 1000) || undefined,
-            },
-          }),
-        );
+        openGlobalAgentCopilot();
       }
       if (key === 'cmdk') setCmdkOpen(true);
       if (key === 'start') navigate('/start');
@@ -275,7 +233,7 @@ export default function AppLayout() {
         // 子菜单就莫名其妙全收起了。传空数组而非 undefined 即可始终受控，
         // 折叠态没有可见子菜单（inlineCollapsed 自动转成悬浮弹层），
         // openKeys 的值不会造成视觉异常，回来时状态还在。
-        openKeys={openKeys}
+        openKeys={siderCollapsed ? [] : openKeys}
         // 桌面折叠态的子菜单弹层挂到侧栏外壳内：鼠标从图标移到弹层时
         // 不会触发外壳 mouseleave 并把 Sider 重新折叠，子弹菜单才点得进去。
         getPopupContainer={(node) =>
@@ -342,7 +300,8 @@ export default function AppLayout() {
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          background: 'var(--ant-color-bg-container, #fff)',
+          background: 'color-mix(in srgb, var(--d509-surface) 88%, transparent)',
+          backdropFilter: 'blur(12px) saturate(1.25)',
           borderBottom: '1px solid var(--ant-color-border-secondary, #eef0f4)',
           position: 'sticky',
           top: 0,
@@ -369,7 +328,7 @@ export default function AppLayout() {
         {/* 页头只保留品牌图形：文字块（工作台名 + 副标题）在宽屏占用三段高度，
             使左侧导航与搜索框基线上下错位；页面标题已由 Breadcrumb 承担。 */}
         <Link to="/" className="d509-brand" aria-label="D509 工作台首页">
-          <img className="d509-logo d509-logo-img" src="/logo.svg" alt="" width={32} height={32} decoding="async" />
+          <LabSpaceBrandIcon size={32} className="d509-logo" />
         </Link>
 
         {!isMobile && (
@@ -378,86 +337,44 @@ export default function AppLayout() {
 
         <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
           {!isMobile && (
-            <Flex gap={8} align="center" style={{ width: '100%', maxWidth: 460 }}>
-              <div style={{ flex: 1 }} data-tour="search">
-                <HeaderSearch onSearch={goSearch} />
-              </div>
-              <Tooltip title="命令面板（⌘K）">
-                <Button icon={<ThunderboltOutlined />} data-tour="cmdk" onClick={() => setCmdkOpen(true)} />
-              </Tooltip>
-            </Flex>
+            <Button
+              type="default"
+              data-tour="cmdk"
+              onClick={() => setCmdkOpen(true)}
+              style={{
+                width: '100%',
+                maxWidth: 420,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                color: 'var(--ant-color-text-tertiary)',
+                background: 'var(--ant-color-fill-quaternary)',
+                borderColor: 'var(--ant-color-border-secondary)',
+                borderRadius: 10,
+                height: 36,
+                paddingInline: 12,
+              }}
+            >
+              <Space size={8}>
+                <SearchOutlined />
+                <span style={{ fontSize: 13 }}>直达功能、文件、命令或文献…</span>
+              </Space>
+              <Tag style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>⌘K</Tag>
+            </Button>
           )}
         </div>
 
-        <Space size={4}>
-        {!isMobile && location.pathname !== '/agent' && (
-          <Tooltip title="让 Agent 分析当前页面">
-            <Button
-              type="text"
-              icon={<RobotOutlined />}
-              aria-label="让 Agent 分析当前页"
-              onClick={() => {
-                const selectedText = window.getSelection()?.toString().trim().slice(0, 1000) ?? '';
-                const title = document.title || location.pathname;
-                navigate(
-                  handoffToAgent({
-                    source: location.pathname,
-                    title,
-                    prompt: `请分析当前「${title}」页面，并结合页面内容给出下一步建议。`,
-                    context: {
-                      path: location.pathname,
-                      search: location.search,
-                      selectedText: selectedText || undefined,
-                    },
-                  }),
-                );
-              }}
-            />
-          </Tooltip>
-        )}
-        {!isMobile && (
-          <>
-            <Tooltip title="浏览器主页">
-              <Button type="text" icon={<HomeOutlined />} aria-label="浏览器主页" onClick={() => navigate('/start')} />
-            </Tooltip>
-              <Tooltip title="帮助中心">
-                <Button
-                  type="text"
-                  icon={<QuestionCircleOutlined />}
-                  data-tour="help"
-                  aria-label="帮助中心"
-                  onClick={() => navigate('/help')}
-                />
-              </Tooltip>
-            </>
-          )}
-          <Tooltip title="主题色（调色盘）">
-            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-              <ColorPicker
-                value={primary}
-                size="small"
-                disabledAlpha
-                showText={false}
-                presets={PRIMARY_PRESETS}
-                onChangeComplete={(c) => setPrimary(c.toHexString())}
-              />
-            </span>
-          </Tooltip>
-          {!isMobile && (
-            <Tooltip title="恢复默认主题色">
-              <Button type="text" size="small" aria-label="恢复默认主题色" onClick={resetPrimary} style={{ paddingInline: 4 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: 'var(--d509-primary, #2B5CE6)' }} />
-              </Button>
-            </Tooltip>
-          )}
-          {!isMobile && (
-            <Tooltip title={resolved === 'dark' ? '切换浅色主题' : '切换深色主题'}>
+        <Space size={6}>
+          {location.pathname !== '/agent' && (
+            <Tooltip title="打开全站 AI 科研副驾（⌘J / Ctrl+J），结合当前页面与选中内容直接提问">
               <Button
                 type="text"
-                icon={resolved === 'dark' ? <DashboardOutlined /> : <CloudServerOutlined />}
-                aria-label={resolved === 'dark' ? '切换浅色主题' : '切换深色主题'}
-                onClick={() => setMode(resolved === 'dark' ? 'light' : 'dark')}
-              />
+                icon={<RobotOutlined />}
+                aria-label="打开全站 AI 科研副驾"
+                onClick={() => openGlobalAgentCopilot()}
+              >
+                {!isMobile ? 'AI 副驾' : null}
+              </Button>
             </Tooltip>
           )}
           <Popover
@@ -473,7 +390,7 @@ export default function AppLayout() {
           {me?.authenticated ? (
             <Dropdown menu={userMenu} placement="bottomRight">
               <Space style={{ cursor: 'pointer' }}>
-                <Avatar size={30} icon={<UserOutlined />} style={{ background: '#2B5CE6' }} />
+                <Avatar size={30} icon={<UserOutlined />} style={{ background: 'var(--d509-brand)' }} />
                 {!isMobile && (
                   <Text strong style={{ fontSize: 13 }}>
                     {me.name || me.email}
@@ -546,11 +463,12 @@ export default function AppLayout() {
           </Descriptions.Item>
         </Descriptions>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          账号、密码与用户组归属由统一身份源管理；如需调整请联系管理员。
+          支持自助修改登录密码（个人设置 / 强制改密入口）；角色权限组与存储配额如需调整请联系平台管理员。
         </Typography.Text>
       </Modal>
 
       <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
+      <GlobalAgentDrawer />
       {/* 强制改密期间不再弹新手引导：两个弹窗叠在一起只会挡住改密框 */}
       {mustChangePassword ? null : <HelpOnboarding />}
       {mustChangePassword ? null : <OnboardingTour />}

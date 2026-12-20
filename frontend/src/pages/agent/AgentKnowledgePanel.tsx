@@ -146,7 +146,7 @@ export default function AgentKnowledgePanel({ view, onChange, memoryCount, narro
           {
             key: 'ask',
             label: '知识库问答',
-            children: <KnowledgeAsk bare height={narrow ? '48vh' : 'calc(100vh - 360px)'} />,
+            children: <KnowledgeAsk bare height={narrow ? '48dvh' : 'calc(100dvh - 360px)'} />,
           },
           {
             key: 'memory',

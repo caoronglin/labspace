@@ -888,6 +888,8 @@ func previewErrorCode(err error) int {
 
 func contentDisposition(name string) string {
 	safe := strings.ReplaceAll(name, `"`, "")
+	safe = strings.ReplaceAll(safe, `\`, "")
+	safe = strings.ReplaceAll(safe, `;`, "")
 	safe = strings.ReplaceAll(safe, "\n", "")
 	safe = strings.ReplaceAll(safe, "\r", "")
 	return `attachment; filename="` + safe + `"; filename*=UTF-8''` + url.PathEscape(name)

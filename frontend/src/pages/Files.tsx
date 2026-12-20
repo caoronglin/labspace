@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { Button, Flex } from 'antd';
+import { SafetyCertificateOutlined } from '@ant-design/icons';
+import SecureFilePickerModal from '../components/SecureFilePickerModal';
 import PageShell from '../components/PageShell';
 import OfficeWorkspace from '../components/office/OfficeWorkspace';
 import TextEditorModal from '../components/files/TextEditorModal';
@@ -34,6 +38,7 @@ import {
  * - 各弹窗：./files/modals
  */
 export default function Files() {
+  const [vaultOpen, setVaultOpen] = useState(false);
   const state = useFilesState();
   const { message, refreshAll, officeTarget, setOfficeTarget, textEditTarget, setTextEditTarget } = state;
   const shareFns = shareActions(state);
@@ -46,7 +51,14 @@ export default function Files() {
     <PageShell
       title="文件共享"
       description="公共资料、质粒与基因组按用户组授权共享；个人文件默认私密，可单独指定共享人。"
-      extra={renderToolbar(ui)}
+      extra={
+        <Flex gap={8} align="center" wrap>
+          <Button icon={<SafetyCertificateOutlined />} onClick={() => setVaultOpen(true)}>
+            安全加密空间
+          </Button>
+          {renderToolbar(ui)}
+        </Flex>
+      }
     >
       {renderFilterCard(ui)}
       {renderUploadAlerts(ui)}
@@ -77,6 +89,7 @@ export default function Files() {
       {renderManageModal(ui)}
       {renderTrashModal(ui)}
       {renderAuditModal(ui)}
+      <SecureFilePickerModal open={vaultOpen} onClose={() => setVaultOpen(false)} />
     </PageShell>
   );
 }

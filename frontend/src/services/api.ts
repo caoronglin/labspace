@@ -5,7 +5,7 @@ export * from './api-types-agent';
 export * from './api-plot';
 import { request, requestBlob, requestFileContentPut } from './api-http';
 import type { AccessPreviewResponse, AccountItem, AccountsResponse, AdminInfo, AdminTaskList, Announcement, AuditResponse, BackupGitStatus, BackupStatus, CorpusItem, DailyPapersResponse, DailySub, DatabaseApiIndex, DatabaseItem, DatabaseQueryResult, EmbedInfo, FileAccessEvent, FileContent, FileEntry, FileGrant, FilePreview, FileSortKey, FileSource, FileTrashItem, FileTrashSummary, FileUsage, GroupPermissionsResponse, IngestResult, IngestSummary, KnowledgeDoc, KnowledgeFacets, KnowledgeSpace, KnowledgeSpaces, Me, MentorBindings, OfficeContent, OfficeSavePayload, PeopleEntry, PersonalShare, RagAnswer, RagStatus, SearchResponse, ServiceItem, SharedEntry, WeComConfig, WorkbenchBrief, WorkbenchCapture, WorkbenchItem, WorkbenchPlan, WorkbenchProject, WorkbenchSummary } from './api-types';
-import type { AgentAdminConfig, AgentMemory, AgentMessage, AgentModel, AgentQuota, AgentSession, AgentSkillOption, AgentStatus, AgentUsageSummary, ColorMatchItem, ColorMeta, ColorPaletteList, LabopsEntry, LabopsLibrary, LabopsLibraryFolder, LabopsLiterature, LabopsPublishResult, LabopsTemplate, TranslateResult, TranslateStatus, WeatherReport } from './api-types-agent';
+import type { AgentAdminConfig, MagpieGatewayStatus, MagpieMaskTestResult, MagpiePrivacyMaskingConfig, MagpieSettingsExport, AgentMemory, AgentMessage, AgentModel, AgentQuota, AgentSession, AgentSkillOption, AgentStatus, AgentUsageSummary, ColorMatchItem, ColorMeta, ColorPaletteList, LabopsEntry, LabopsLibrary, LabopsLibraryFolder, LabopsLiterature, LabopsPublishResult, LabopsTemplate, TranslateResult, TranslateStatus, WeatherReport } from './api-types-agent';
 import type { LatexAsset, LatexDocument, LatexReview, LatexReviewReply, LatexReviewStatus, LatexStatus, LatexTemplate, LatexVersion } from './api-plot';
 
 
@@ -266,9 +266,10 @@ export const api = {
     request<{ categories: { value: string; label: string; hint: string }[]; default: string }>(
       '/api/search/categories',
     ),
-  corpus: (q = '', limit = 30) =>
+  corpus: (q = '', limit = 30, signal?: AbortSignal) =>
     request<{ query: string; count: number; items: CorpusItem[] }>(
       `/api/corpus?q=${encodeURIComponent(q)}&limit=${limit}`,
+      signal ? { signal } : {},
     ),
   /** 每日论文列表：按人按天读取，topic 为空表示当天全部主题。 */
   /** 每日论文订阅：每人每主题一条，开启后由每日维护自动抓取。 */
@@ -762,6 +763,10 @@ export const api = {
   agentAdminConfig: () => request<AgentAdminConfig>('/api/agent/admin/config'),
   agentUpdateAdminConfig: (body: Partial<AgentAdminConfig>) =>
     request<AgentAdminConfig>('/api/agent/admin/config', { method: 'PUT', body: JSON.stringify(body) }),
+  agentAdminMagpieStatus: () => request<MagpieGatewayStatus>('/api/agent/admin/magpie/status'),
+  agentAdminMagpieTestMask: (body: { text: string; privacy_masking?: Partial<MagpiePrivacyMaskingConfig> }) =>
+    request<MagpieMaskTestResult>('/api/agent/admin/magpie/test-mask', { method: 'POST', body: JSON.stringify(body) }),
+  agentAdminMagpieSettingsExport: () => request<MagpieSettingsExport>('/api/agent/admin/magpie/settings-export'),
   agentAdminUsage: () => request<AgentUsageSummary>('/api/agent/admin/usage'),
   agentAdminSkills: () =>
     request<{ roots: string[]; skills: AgentSkillOption[] }>('/api/agent/admin/skills'),

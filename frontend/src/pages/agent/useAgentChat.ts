@@ -7,6 +7,7 @@ import type { AgentMessage, AgentModel, AgentSession } from '../../services/api.
 import { errText } from '../../utils/err.ts';
 import { takeAgentHandoffContext } from '../../utils/agentHandoff.ts';
 import { asRecord, copyText, extractDelta, extractError, pickText, stringify } from './parse.ts';
+import { formatAgentErrorText } from './errorFormat.ts';
 import type { HitlToolCall, LocalMessage, PendingHitl } from './types.ts';
 
 /** Agent 对话状态层：服务端 query + 本地 SSE 流 + HITL 回传。 */
@@ -236,6 +237,13 @@ export function useAgentChat() {
       const es = new EventSource(api.agentStreamUrl(sid));
       esRef.current = es;
 
+      const appendThink = (text: string) => {
+        if (!text) return;
+        setLocalMessages((prev) =>
+          prev ? prev.map((item) => (item.id === assistantId ? { ...item, thinking: (item.thinking || '') + text } : item)) : prev,
+        );
+      };
+
       const appendDelta = (text: string) => {
         if (!text) return;
         gotDelta = true;
@@ -276,6 +284,14 @@ export function useAgentChat() {
       };
 
       es.addEventListener('ready', () => {});
+      es.addEventListener('think', (event) => {
+        const raw = (event as MessageEvent).data;
+        try {
+          appendThink(extractDelta(JSON.parse(String(raw))));
+        } catch {
+          appendThink(extractDelta(String(raw)));
+        }
+      });
       es.addEventListener('delta', (event) => {
         const raw = (event as MessageEvent).data;
         try {
@@ -313,9 +329,9 @@ export function useAgentChat() {
         const messageEvent = event as MessageEvent;
         if (typeof messageEvent.data === 'string' && messageEvent.data) {
           try {
-            settle({ error: extractError(JSON.parse(messageEvent.data)) || '生成出错，请稍后重试' });
+            settle({ error: formatAgentErrorText(extractError(JSON.parse(messageEvent.data))) });
           } catch {
-            settle({ error: extractError(messageEvent.data) || '生成出错，请稍后重试' });
+            settle({ error: formatAgentErrorText(extractError(messageEvent.data)) });
           }
         }
       });
@@ -332,35 +348,56 @@ export function useAgentChat() {
   );
 
   const send = useCallback(
-    async (override?: string) => {
+    async (override?: string, restoreOnError?: string) => {
       const text = (override ?? input).trim();
-      if (!text || generating || !activeId) return;
+      if (!text || generating) return;
+      const fallbackInput = (restoreOnError ?? override ?? input).trim();
       setInput('');
       setStreamError('');
       setStreamNotice('');
       setPendingHitl(null);
 
+      let targetSessionId = activeId;
+      let baseMessages = displayMessages;
+      if (!targetSessionId) {
+        setGenerating(true);
+        try {
+          const title = (text.split(/\n\s*---/)[0] || text).replace(/\s+/g, ' ').trim().slice(0, 36);
+          const { session } = await api.agentCreateSession(title, selectedModel);
+          targetSessionId = session.id;
+          pendingIdsRef.current.add(session.id);
+          setActiveId(session.id);
+          baseMessages = [];
+          void qc.invalidateQueries({ queryKey: ['agent-sessions'] });
+        } catch (error) {
+          setGenerating(false);
+          setInput(fallbackInput);
+          setStreamError(error instanceof Error ? `自动创建会话失败：${error.message}` : '自动创建会话失败，请稍后重试');
+          return;
+        }
+      }
+
       const now = new Date().toISOString();
       const assistantId = `local-assistant-${Date.now()}`;
       const next: LocalMessage[] = [
-        ...displayMessages,
+        ...baseMessages,
         { id: `local-user-${Date.now()}`, role: 'user', content: text, created_at: now },
         { id: assistantId, role: 'assistant', content: '', created_at: now, streaming: true },
       ];
-      setLocalSessionId(activeId);
+      setLocalSessionId(targetSessionId);
       setLocalMessages(next);
       setGenerating(true);
       try {
-        await api.agentSend(activeId, text);
+        await api.agentSend(targetSessionId, text);
       } catch (error) {
         setGenerating(false);
-        setStreamError(error instanceof Error ? error.message : '发送失败，请稍后重试');
-        void syncFromServer(activeId);
+        setStreamError(formatAgentErrorText(error instanceof Error ? error.message : '', '发送失败，请稍后重试'));
+        void syncFromServer(targetSessionId);
         return;
       }
-      openStream(activeId, assistantId);
+      openStream(targetSessionId, assistantId);
     },
-    [activeId, displayMessages, generating, input, openStream, syncFromServer],
+    [activeId, displayMessages, generating, input, openStream, qc, selectedModel, syncFromServer],
   );
 
   const stop = useCallback(async () => {
@@ -391,7 +428,7 @@ export function useAgentChat() {
       await api.agentSend(activeId, lastUser.content, true);
     } catch (error) {
       setGenerating(false);
-      setStreamError(error instanceof Error ? error.message : '重新生成失败，请稍后重试');
+      setStreamError(formatAgentErrorText(error instanceof Error ? error.message : '', '重新生成失败，请稍后重试'));
       void syncFromServer(activeId);
       return;
     }

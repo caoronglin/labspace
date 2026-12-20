@@ -10,6 +10,7 @@ import {
   EyeOutlined,
   FileSearchOutlined,
   HomeOutlined,
+  RobotOutlined,
   SearchOutlined,
   ThunderboltOutlined,
   ToolOutlined,
@@ -18,6 +19,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { api, type CorpusItem } from '../services/api';
 import { requestTour } from './onboardingState';
+import { openGlobalAgentCopilot } from '../utils/agentPageContext';
 import { useAuth } from '../app/AuthContext';
 import { useNavCommands } from '../app/useNavCommands';
 import { nativeRouteOf } from '../utils/serviceRoute';
@@ -61,6 +63,7 @@ export default function CommandPalette({
   const navigate = useNavigate();
   const { isAdmin, isTeacher } = useAuth();
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<InputRef>(null);
 
@@ -70,7 +73,29 @@ export default function CommandPalette({
   // 引导对**所有用户**可见（普通用户更需要知道从哪开始），
   // 诊断/预览是管理员工具，仍按 isAdmin 过滤。
   const panelCommands = useMemo<NavCommandLike[]>(() => {
+    const trimmed = q.trim();
+    const askAiDynamic = trimmed
+      ? [
+          {
+            id: 'panel:ask-ai-query',
+            label: `直接问 AI 副驾：「${trimmed.slice(0, 40)}」`,
+            hint: '在当前页面打开全站 AI 副驾并预填该问题（⌘J）',
+            icon: <RobotOutlined />,
+            run: () => openGlobalAgentCopilot({ prompt: trimmed }),
+            adminOnly: false,
+          },
+        ]
+      : [];
     const all = [
+      ...askAiDynamic,
+      {
+        id: 'panel:agent-copilot',
+        label: '打开全站 AI 科研副驾',
+        hint: '结合当前页面与选中文本即时提问（⌘J / Ctrl+J）',
+        icon: <RobotOutlined />,
+        run: () => openGlobalAgentCopilot(),
+        adminOnly: false,
+      },
       {
         id: 'panel:tour', label: '重新查看新手引导', hint: '一步步认识工作台的几个入口',
         icon: <CompassOutlined />,
@@ -96,9 +121,18 @@ export default function CommandPalette({
       .filter((c) => !needle || `${c.label}${c.hint}`.toLowerCase().includes(needle));
   }, [isAdmin, q]);
 
+  useEffect(() => {
+    if (!open || !q.trim()) {
+      setDebouncedQ('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQ(q.trim()), 180);
+    return () => window.clearTimeout(timer);
+  }, [open, q]);
+
   const { data, isFetching } = useQuery({
-    queryKey: ['corpus', q],
-    queryFn: () => api.corpus(q, 40),
+    queryKey: ['corpus', debouncedQ],
+    queryFn: ({ signal }) => api.corpus(debouncedQ, 40, signal),
     enabled: open,
     staleTime: 30_000,
     retry: false,
@@ -204,8 +238,10 @@ export default function CommandPalette({
     <Modal
       open={open}
       onCancel={onClose}
+      closable={false}
       footer={null}
       width={640}
+      zIndex={1100}
       destroyOnHidden
       styles={{ body: { padding: 0, overflow: 'hidden' } }}
       title={null}

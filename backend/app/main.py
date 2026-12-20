@@ -82,6 +82,12 @@ from . import (
     office as office_mod,
 )
 from . import (
+    genome_browser as genome_browser_mod,
+)
+from . import (
+    pdf_native as pdf_native_mod,
+)
+from . import (
     snapotter as snapotter_mod,
 )
 from . import (
@@ -116,7 +122,7 @@ from .security import (
 
 log = logging.getLogger("labspace.main")
 
-app = FastAPI(title="LabSpace API", version="2026.11.24", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="LabSpace API", version="2026.12.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 
 @app.on_event("startup")
@@ -202,6 +208,8 @@ app.include_router(datatable_mod.router)
 # 生信工具跑在独立的 biotools 容器里，这里只挂代理（鉴权在代理层）
 app.include_router(biotools_proxy_mod.router)
 app.include_router(office_mod.router)
+app.include_router(pdf_native_mod.router)
+app.include_router(genome_browser_mod.router)
 app.include_router(genomes_mod.router)
 app.include_router(labops_mod.router)
 app.include_router(latex_mod.router)
@@ -211,6 +219,8 @@ app.include_router(admin_research_mod.router)
 app.include_router(admin_research_mod.student_router)
 app.include_router(meetings_mod.router)
 app.include_router(lab_shared_mod.router)
+from . import secure_storage as secure_storage_mod
+app.include_router(secure_storage_mod.router)
 
 
 @app.middleware("http")

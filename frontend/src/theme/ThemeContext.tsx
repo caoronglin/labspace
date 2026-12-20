@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { darkTheme, lightTheme, tokens } from './tokens';
+import { buildBrandFaviconDataUrl } from '../components/BrandIcons';
 
 export type ThemeMode = 'light' | 'dark' | 'auto';
 
@@ -51,6 +52,12 @@ export const PRIMARY_PRESETS: { label: string; colors: string[] }[] = [
   },
 ];
 
+function hexToRgba(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!m) return `rgba(43, 92, 230, ${alpha})`;
+  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
+}
+
 function readPrimary(): string {
   const saved = localStorage.getItem(PRIMARY_KEY);
   return saved && /^#[0-9a-f]{6}$/i.test(saved) ? saved : tokens.colorPrimary;
@@ -90,6 +97,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     else root.style.setProperty('--d509-primary', primary);
   }, [primary]);
 
+  // 随主题主色与深浅模式实时更新浏览器标签页 Favicon
+  useEffect(() => {
+    const href = buildBrandFaviconDataUrl(primary, resolved === 'dark');
+    let link = document.querySelector<HTMLLinkElement>('link#d509-dynamic-favicon');
+    if (!link) {
+      link = document.createElement('link');
+      link.id = 'd509-dynamic-favicon';
+      link.rel = 'icon';
+      link.type = 'image/svg+xml';
+      document.head.appendChild(link);
+    }
+    link.href = href;
+  }, [primary, resolved]);
+
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m);
     localStorage.setItem(STORAGE_KEY, m);
@@ -106,7 +127,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const themeConfig = useMemo(() => {
-    const base = resolved === 'dark' ? darkTheme : lightTheme;
+    const isDark = resolved === 'dark';
+    const base = isDark ? darkTheme : lightTheme;
     return {
       ...base,
       token: {
@@ -115,9 +137,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         colorPrimary: primary,
         colorInfo: primary,
         colorLink: primary,
+        controlOutline: hexToRgba(primary, isDark ? 0.24 : 0.18),
       },
       components: {
         ...base.components,
+        Menu: {
+          ...(base.components?.Menu ?? {}),
+          itemSelectedBg: hexToRgba(primary, isDark ? 0.18 : 0.09),
+          darkItemSelectedBg: hexToRgba(primary, 0.2),
+        },
+        Segmented: {
+          ...(base.components?.Segmented ?? {}),
+          ...(isDark
+            ? {
+                itemSelectedBg: hexToRgba(primary, 0.26),
+                itemSelectedColor: '#F8FAFC',
+              }
+            : {}),
+        },
         Progress: { ...(base.components?.Progress ?? {}), defaultColor: primary },
       },
     };

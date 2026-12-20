@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import account_security, audit
+from .. import permissions as permissions_mod
 from .. import accounts as accounts_mod
 from ..config import settings
 from ..routers.deps import client_host as _client_host
@@ -40,7 +41,7 @@ router = APIRouter()
 
 @router.get("/api/health")
 async def api_health() -> dict[str, Any]:
-    return {"status": "ok", "service": "labspace-backend", "version": "2026.11.24"}
+    return {"status": "ok", "service": "labspace-backend", "version": "2026.12.0"}
 
 _DISPATCH_ROLES = {"lab-teacher", "lab-postdoc", "lab-phd", "lab-master", "lab-undergrad"}
 
@@ -213,14 +214,15 @@ async def api_me(user: dict[str, Any] | None = Depends(current_user)) -> dict[st
         #   isSuperAdmin  系统管理员（lab-superadmin）—— 额外能重启/触发运维任务、看诊断诊断
         #   isTeacher     教师（lab-teacher）—— 管学生的课题资料/组会目录
         # 教师判定**不含**管理员：管理员不自动获得教师视图（职责不互相穿透）。
-        "isAdmin": any(r.lower() in [x.lower() for x in settings.admin_roles] for r in roles),
-        "isSuperAdmin": any(
+        "isAdmin": (is_admin := any(r.lower() in [x.lower() for x in settings.admin_roles] for r in roles)),
+        "isSuperAdmin": (is_superadmin := any(
             r.lower() in [x.lower() for x in settings.superadmin_roles] for r in roles
-        ),
-        "isTeacher": any(
+        )),
+        "isTeacher": (is_teacher := any(
             r.lower() in [x.lower() for x in settings.teacher_roles] for r in roles
-        ),
-        "canDispatch": _can_dispatch(roles),
+        )),
+        "canDispatch": (can_dispatch := _can_dispatch(roles)),
+        "permissions": permissions_mod.effective_permissions(roles),
         # 初始口令未改时前端必须弹不可关闭的改密框；存量账号走不到这里。
         "mustChangePassword": account_security.must_change_password(_account_name(user)),
         # 端到端测试账号：前端据此跳过新手引导（见 config.e2e_accounts 的说明）
@@ -329,7 +331,7 @@ def _safe_back(raw: str, request: Request | None = None) -> str:
     带反斜杠或换行的值（防 header 注入与解析歧义）。
     """
     value = (raw or "").strip()
-    if any(ch in value for ch in ("\\", "\n", "\r")):
+    if not value or any(ch == "\\" or ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return ""
     if value.startswith("//"):
         return ""
@@ -340,13 +342,14 @@ def _safe_back(raw: str, request: Request | None = None) -> str:
             return ""
         try:
             target = urlsplit(value)
+            target_port = target.port
         except ValueError:
             return ""
         host = _client_host(request)
         if not host or target.hostname != host:
             return ""
         # 端口保留：同主机不同端口是本平台的不同服务
-        port = f":{target.port}" if target.port else ""
+        port = f":{target_port}" if target_port else ""
         return f"{target.scheme}://{host}{port}{target.path or '/'}"[:4096]
     return ""
 

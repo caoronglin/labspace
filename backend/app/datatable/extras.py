@@ -249,6 +249,7 @@ def import_csv(table_id: int, content: str, user: dict[str, Any]) -> dict[str, A
         raise FieldError(f"单表最多 {MAX_ROWS_PER_TABLE} 行")
     position = store.next_row_position(table_id)
     imported = 0
+    skipped = 0
     for raw in reader:
         if not any(str(cell).strip() for cell in raw):
             continue
@@ -263,12 +264,13 @@ def import_csv(table_id: int, content: str, user: dict[str, Any]) -> dict[str, A
         try:
             data = _coerce_by_name(values, payloads)
         except FieldError:
+            skipped += 1
             continue
         store.create_row(table_id, data, user_id_of(user), position)
         position += 1
         imported += 1
-    _audit(user, "datatable.row.import", f"table:{table_id}", {"count": imported})
-    return {"imported": imported, "skipped": len(unknown) and 0 or 0}
+    _audit(user, "datatable.row.import", f"table:{table_id}", {"count": imported, "skipped": skipped})
+    return {"imported": imported, "skipped": skipped}
 
 
 def _coerce_by_name(values: dict[str, Any], payloads: list[dict[str, Any]]) -> dict[str, Any]:
@@ -297,11 +299,13 @@ def export_excel(table_id: int, user: dict[str, Any]) -> bytes:
     sheet = workbook.active
     if sheet is None:
         sheet = workbook.create_sheet("Sheet1")
-    sheet.title = str(table["name"])[:31] or "Sheet1"
-    sheet.append([str(p["name"]) for p in payloads])
+    from .service import safe_sheet_title, sanitize_export_cell
+
+    sheet.title = safe_sheet_title(str(table["name"]))
+    sheet.append([sanitize_export_cell(str(p["name"])) for p in payloads])
     for row in store.list_rows(table_id):
         payload = row_payload(row, payloads)
-        sheet.append([display(p, payload.get(str(p["name"]))) for p in payloads])
+        sheet.append([sanitize_export_cell(display(p, payload.get(str(p["name"])))) for p in payloads])
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -337,8 +341,12 @@ def import_excel(table_id: int, content: bytes, user: dict[str, Any]) -> dict[st
     if unknown:
         raise FieldError(f"Excel 表头含未知字段：{', '.join(unknown)}")
 
+    if store.count_rows(table_id) >= MAX_ROWS_PER_TABLE:
+        workbook.close()
+        raise FieldError(f"单表最多 {MAX_ROWS_PER_TABLE} 行")
     position = store.next_row_position(table_id)
     imported = 0
+    skipped = 0
     for raw in rows:
         if not any(cell is not None and str(cell).strip() for cell in raw):
             continue
@@ -353,13 +361,14 @@ def import_excel(table_id: int, content: bytes, user: dict[str, Any]) -> dict[st
         try:
             data = _coerce_by_name(values, payloads)
         except FieldError:
+            skipped += 1
             continue
         store.create_row(table_id, data, user_id_of(user), position)
         position += 1
         imported += 1
     workbook.close()
-    _audit(user, "datatable.row.import_excel", f"table:{table_id}", {"count": imported})
-    return {"imported": imported, "fields_added": [], "skipped": 0}
+    _audit(user, "datatable.row.import_excel", f"table:{table_id}", {"count": imported, "skipped": skipped})
+    return {"imported": imported, "fields_added": [], "skipped": skipped}
 
 
 # ------------------------------------------------------------------ 附件
@@ -377,7 +386,8 @@ def upload_file(table_id: int, filename: str, content: bytes, mime: str, user: d
         raise FieldError("附件内容为空")
     if len(content) > MAX_ATTACHMENT_BYTES:
         raise FieldError(f"附件超过 {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MiB 上限")
-    safe = os.path.basename(filename or "attachment.bin").replace("..", "_")[:120]
+    raw_name = (filename or "attachment.bin").replace("\\", "/").replace("\x00", "").replace("\r", "").replace("\n", "")
+    safe = os.path.basename(raw_name).replace("..", "_").lstrip(".")[:120] or "attachment.bin"
 
     from ..config import settings
     from ..routers.deps import safe_component

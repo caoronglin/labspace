@@ -49,7 +49,7 @@ def read_session(token: str | None) -> dict[str, Any] | None:
     if not token:
         return None
     try:
-        return jwt.decode(token, _secret(), algorithms=["HS256"])
+        return jwt.decode(token, _secret(), algorithms=["HS256"], options={"require": ["exp"]})
     except jwt.PyJWTError:
         return None
 
@@ -259,7 +259,7 @@ def verify_csrf(request: Request, x_csrf_token: str | None, csrf_cookie: str | N
     origin = request.headers.get("origin")
     if origin and origin not in settings.allowed_origins:
         raise HTTPException(status_code=403, detail="来源不被允许")
-    if request.headers.get("authorization", "").lower().startswith("bearer "):
+    if _bearer_token(request.headers.get("authorization")) and not request.cookies.get(settings.cookie_name):
         return
     # 内部服务令牌：非浏览器调用，同样豁免双提交 CSRF
     if service_token_valid(request):

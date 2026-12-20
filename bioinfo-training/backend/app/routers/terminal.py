@@ -228,6 +228,7 @@ async def stop_session(
 
 @router.post("/sessions/{session_id}/resize")
 def resize_session(
+    _: None = Depends(require_csrf),
     session_id: str,
     payload: dict,
     db: Session = Depends(get_db),

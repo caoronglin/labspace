@@ -1,0 +1,11 @@
+name: CI bio-svg-kit
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node -e "const fs=require('fs'); const s=fs.readFileSync('src/BioToolsVisualizers.tsx','utf8'); if(s.includes('../../')) process.exit(1); console.log('Decoupling OK')"

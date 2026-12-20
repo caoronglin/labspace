@@ -14,11 +14,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"labspace.local/go-core/internal/biotools"
 	"labspace.local/go-core/internal/catalog"
 	"labspace.local/go-core/internal/colorlab"
 	"labspace.local/go-core/internal/commands"
@@ -54,6 +56,18 @@ func env(key, def string) string {
 }
 
 func main() {
+	// 绑定 Go GC 内存软上限（默认 512 MiB，可通过 LABGO_MEM_LIMIT_MB 覆盖），防止高并发解析触发容器 OOM
+	memMB := int64(512)
+	if v := strings.TrimSpace(os.Getenv("LABGO_MEM_LIMIT_MB")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 128 {
+			memMB = n
+		}
+	}
+	debug.SetMemoryLimit(memMB << 20)
+
+	if len(os.Args) >= 2 && os.Args[1] == "biotools" {
+		os.Exit(biotools.RunCLI(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	// --- PostgreSQL (labspace database). Opened first because the session
 	// verifier needs it to enforce revocation; the workbench and the portal
 	// favorites/recent share the same pool.

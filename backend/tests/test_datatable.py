@@ -915,3 +915,27 @@ def test_scrub_user_removes_dangling_people_ids(dt, monkeypatch):
     refreshed = dt.get_row(row["id"])
     people_field = next(f for f in dt.list_fields(table_id) if f["type"] == "people")
     assert refreshed["data"][str(people_field["id"])] == ["u2"]
+
+
+def test_datatable_export_formula_sanitization_and_sheet_title():
+    from app.datatable.service import _csv_cell, safe_sheet_title, sanitize_export_cell
+
+    # Formula payloads must be neutralized with leading single quote
+    assert sanitize_export_cell("=CMD|' /C calc'!A0").startswith("'")
+    assert sanitize_export_cell("+2+3").startswith("'")
+    assert sanitize_export_cell("-2+3").startswith("'")
+    assert sanitize_export_cell("@SUM(A1:A2)").startswith("'")
+    assert _csv_cell("=1+1").startswith("'")
+
+    # Valid scientific/negative numbers must remain untouched
+    assert sanitize_export_cell("-42") == "-42"
+    assert sanitize_export_cell("-3.1415") == "-3.1415"
+    assert sanitize_export_cell("+1.5e-3") == "+1.5e-3"
+    assert sanitize_export_cell("normal text") == "normal text"
+
+    # openpyxl forbidden characters and 31-char limit
+    title = safe_sheet_title("2026/12:RNA-seq*样本[A]?\\123456789012345")
+    assert len(title) <= 31
+    assert not any(ch in title for ch in "[]:*?/\\")
+    assert safe_sheet_title("///") == "___"
+    assert safe_sheet_title("") == "Sheet1"

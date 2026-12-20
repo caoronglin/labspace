@@ -1,0 +1,128 @@
+name: LabSpace CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene-and-security:
+    name: Hygiene, Route Wiring & Permission Matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check route decorator wiring
+        run: python3 ops/check-route-wiring.py
+      - name: Check AST permission matrix & CSRF coverage
+        run: python3 ops/check-permission-matrix.py
+      - name: Check MVU & frontend-backend isolation
+        run: python3 ops/check-mvu-isolation.py
+      - name: Check documentation links & image digests
+        run: python3 ops/check-docs-links.py
+      - name: Guard against legacy Docker bridge / docker.sock regressions
+        run: |
+          if grep -rn "172\.28\.0\.1\|/var/run/docker\.sock" backend/app/ ; then
+            echo "ERROR: Legacy Docker bridge or docker.sock reference found in backend/app/"
+            exit 1
+          fi
+
+  go-core:
+    name: Go Core (Zero-Dep, Race & Benchmarks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - name: Verify zero external dependencies (go.mod)
+        working-directory: go-core
+        run: |
+          if grep -q "^require" go.mod ; then
+            echo "ERROR: go-core must remain zero-dependency"
+            exit 1
+          fi
+      - name: Vet, Race Test & Static Build
+        working-directory: go-core
+        env:
+          GOPROXY: 'off'
+        run: |
+          go vet ./...
+          go test -race -count=1 -timeout 300s ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/labgo ./cmd/labgo
+      - name: Run ACL & Preview Benchmarks
+        working-directory: go-core
+        env:
+          GOPROXY: 'off'
+        run: go test -run=^$ -bench=. -benchmem -benchtime=500ms ./internal/policy ./internal/preview
+
+  desktop-mygo:
+    name: MyGo Desktop Core Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Run portalclient unit & race tests
+        working-directory: desktop
+        run: go test -race -count=1 ./...
+
+  backend-python:
+    name: Python Backend (Pytest & Security Suite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt -r backend/requirements-biotools.txt
+      - name: Run pytest suite
+        working-directory: backend
+        run: pytest -q
+
+  frontend:
+    name: Frontend (Ant Design CLI Lint, Typecheck & Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - name: Install frontend dependencies
+        run: pnpm --filter labspace-frontend install --no-frozen-lockfile --ignore-scripts
+      - name: Ant Design CLI Doctor & Lint
+        working-directory: frontend
+        run: |
+          npx --no-install antd doctor
+          npx --no-install antd lint ./src
+      - name: Typecheck & Production Build
+        working-directory: frontend
+        run: pnpm --config.verify-deps-before-run=false build
+      - name: Upload frontend dist artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: labspace-frontend-dist
+          path: frontend/dist
+          retention-days: 14

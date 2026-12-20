@@ -28,7 +28,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from psycopg2.extras import Json
 
-from . import db
+from . import db, magpie_gateway
 from .config import settings
 from .security import require_admin, require_csrf, require_user
 
@@ -106,6 +106,13 @@ BUILTIN_SKILLS = [
         "path": f"{SKILL_ROOT}/research-workflow",
         "enabled": True,
     },
+    {
+        "id": f"{SKILL_ROOT}/genome-and-bio-analysis",
+        "name": "基因组与生信分析协同",
+        "description": "联动 LabSpace 基因组与 SNP-index 浏览器、212 项生信资源导航、生信工具箱与 PlotStudio 科研绘图。",
+        "path": f"{SKILL_ROOT}/genome-and-bio-analysis",
+        "enabled": True,
+    },
 ]
 
 MODEL_APIS = {"openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"}
@@ -123,6 +130,7 @@ def _default_config() -> dict[str, Any]:
         "skills": [dict(item) for item in BUILTIN_SKILLS],
         "mcp_servers": [],
         "model_endpoints": [],
+        "magpie": magpie_gateway.default_magpie_config(),
     }
 
 
@@ -136,6 +144,7 @@ def get_config() -> dict[str, Any]:
     quotas = dict(DEFAULT_QUOTAS)
     quotas.update(cfg.get("quotas") or {})
     cfg["quotas"] = quotas
+    cfg["magpie"] = magpie_gateway.normalize_magpie_config(cfg.get("magpie"))
     return cfg
 
 
@@ -315,6 +324,7 @@ def _sanitize_config(cfg: dict[str, Any]) -> dict[str, Any]:
         item["api_key_set"] = bool(ep.get("api_key"))
         endpoints.append(item)
     out["model_endpoints"] = endpoints
+    out["magpie"] = magpie_gateway.sanitize_magpie_config(cfg.get("magpie"))
     return out
 
 
@@ -587,6 +597,28 @@ def _platform_model() -> dict[str, Any]:
     provider_key = default_model.split("/", 1)[0] if "/" in default_model else ""
     model_name = default_model.split("/", 1)[1] if "/" in default_model else default_model
     provider = providers.get(provider_key) or {}
+    # 若启用了 yetone/magpie 模型转发网关，则统一将出站模型请求路由至 Magpie，
+    # 由 Magpie 在本地完成多供应商池化、配额故障转移与隐私脱敏过滤。
+    magpie_cfg = magpie_gateway.normalize_magpie_config(cfg.get("magpie"))
+    if magpie_cfg.get("enabled") and magpie_cfg.get("gateway_url"):
+        routed_model = (
+            magpie_cfg.get("routing_group")
+            or default_model
+            or model_name
+            or settings.agent_model_name
+        )
+        return {
+            "base_url": str(magpie_cfg["gateway_url"]).rstrip("/"),
+            "api_key": str(
+                magpie_cfg.get("gateway_key")
+                or provider.get("api_key")
+                or settings.agent_model_key
+                or ""
+            ),
+            "model": routed_model,
+            "via_magpie": True,
+            "privacy_masking": bool((magpie_cfg.get("privacy_masking") or {}).get("enabled", True)),
+        }
     # 管理员没配 provider 时回落到环境里的平台凭据（/etc/labspace/agent-model.env）。
     return {
         "base_url": str(provider.get("base_url") or settings.agent_model_base or "").rstrip("/"),
@@ -658,6 +690,7 @@ ASSISTANT_GUIDE = """你是 D509 实验室门户的科研助手，服务于实�
 4. 需要数值计算、数据处理或临时脚本时调用 lab_sandbox_run：一次性安全沙箱、无网络、限内存与时长，执行后容器立即销毁；不要臆造计算结果。
 5. 重要结论、用户偏好或可复用方法，调用 lab_memory_save 写入长期记忆；用户明确要求忘记时调用 lab_memory_forget。
 6. 需要持续跟进的事项，调用 lab_workbench_capture 记录到个人工作台。
+7. 熟悉并主动引导使用 LabSpace 全站原生模块：基因组与 SNP-index 浏览器（/genome-browser，支持 9+ 注释格式上传、位点/区间筛选与 FASTA 提取）、生信资源导航（/bio-nav，212 个主流工具）、生信工具箱（/bio-tools，TBtools/BioXMD）、PlotStudio 科研绘图（/plot）、原生 PDF 工具箱（/pdf-tools）与个人工作台（/workbench）。
 回答使用简体中文：先给结论，再给依据；不确定就明确说明。"""
 
 
@@ -689,6 +722,10 @@ def _memory_digest(user_id: str) -> str:
 def _system_prompt(user_id: str, cfg: dict[str, Any]) -> str:
     custom = str(cfg.get("system_prompt") or "").strip()
     base = f"{custom}\n\n{ASSISTANT_GUIDE}" if custom else ASSISTANT_GUIDE
+    magpie_cfg = cfg.get("magpie") if isinstance(cfg.get("magpie"), dict) else {}
+    pm = magpie_cfg.get("privacy_masking") if isinstance(magpie_cfg.get("privacy_masking"), dict) else {}
+    if magpie_cfg.get("enabled") and pm.get("enabled", True) and pm.get("inject_agent_hint", True):
+        base = f"{base}\n\n{magpie_gateway.MAGPIE_PRIVACY_SYSTEM_HINT}"
     return base + _memory_digest(user_id)
 
 
@@ -850,8 +887,52 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
         "memoryCount": int(
             (db.query("SELECT count(*) AS n FROM labspace.agent_memories WHERE user_id=%s", (user["sub"],)) or [{"n": 0}])[0]["n"]
         ),
+        "magpie": {
+            "enabled": bool((cfg.get("magpie") or {}).get("enabled", False)),
+            "privacy_masking_enabled": bool(
+                ((cfg.get("magpie") or {}).get("privacy_masking") or {}).get("enabled", False)
+            ),
+            "fail_closed": bool(
+                ((cfg.get("magpie") or {}).get("privacy_masking") or {}).get("fail_closed", True)
+            ),
+            "routing_group": str((cfg.get("magpie") or {}).get("routing_group") or ""),
+        },
     }
 
+
+
+
+@router.get("/site-context")
+async def agent_site_context(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    """返回全站 AI 副驾能力清单：已启用技能、Magpie 隐私过滤状态与全站原生科研模块入口。"""
+    del user
+    cfg = get_config()
+    magpie_cfg = cfg.get("magpie") if isinstance(cfg.get("magpie"), dict) else {}
+    pm = magpie_cfg.get("privacy_masking") if isinstance(magpie_cfg.get("privacy_masking"), dict) else {}
+    skills = [
+        {"name": s.get("name") or "", "description": s.get("description") or ""}
+        for s in cfg.get("skills") or []
+        if isinstance(s, dict) and s.get("enabled", True) and s.get("name")
+    ]
+    return {
+        "copilot_shortcut": "Mod+J",
+        "magpie": {
+            "enabled": bool(magpie_cfg.get("enabled", False)),
+            "privacy_masking_enabled": bool(pm.get("enabled", False)),
+            "fail_closed": bool(pm.get("fail_closed", True)),
+        },
+        "skills": skills,
+        "modules": [
+            {"path": "/genome-browser", "name": "基因组与 SNP-index 浏览器", "domain": "基因组 / QTL-seq"},
+            {"path": "/bio-nav", "name": "生信资源导航（212 工具）", "domain": "生信工具链"},
+            {"path": "/bio-tools", "name": "生信工具箱（TBtools / BioXMD）", "domain": "序列与结构"},
+            {"path": "/plot", "name": "PlotStudio 科研绘图", "domain": "可视化 / 统计"},
+            {"path": "/pdf-tools", "name": "原生 PDF 工具箱", "domain": "论文与文档"},
+            {"path": "/workbench", "name": "个人科研工作台", "domain": "任务与日程"},
+            {"path": "/literature", "name": "文献检索与每日论文", "domain": "文献调研"},
+            {"path": "/knowledge", "name": "实验室私有知识库", "domain": "私有知识 RAG"},
+        ],
+    }
 
 @router.get("/models")
 async def agent_models(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
@@ -929,6 +1010,8 @@ async def create_session(
                     "parameters": {},
                 },
             )
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=503, detail=f"助手服务不可达：{type(exc).__name__}") from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         sid = str(created.get("session_id") or created.get("id") or "")
@@ -1423,6 +1506,10 @@ async def update_admin_config(
         cfg["model_endpoints"] = _normalize_model_endpoints(
             payload.get("model_endpoints"), cfg.get("model_endpoints")
         )
+    if "magpie" in payload:
+        cfg["magpie"] = magpie_gateway.normalize_magpie_config(
+            payload.get("magpie"), cfg.get("magpie")
+        )
     save_config(cfg)
 
     # 保存后立即推送到网关；网关不可用时配置仍然保留，页面会提示未生效。
@@ -1433,6 +1520,63 @@ async def update_admin_config(
         out["runtime_error"] = runtime_result["error"]
     return out
 
+
+
+
+@router.get("/admin/magpie/status")
+async def admin_magpie_status(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """探测 Magpie 模型转发网关连通性、可用模型目录与隐私过滤状态。"""
+    del user
+    cfg = get_config()
+    return await magpie_gateway.probe_magpie_gateway(cfg.get("magpie") or {})
+
+
+@router.post("/admin/magpie/test-mask")
+async def admin_magpie_test_mask(
+    payload: dict[str, Any] = Body(...),
+    user: dict[str, Any] = Depends(require_admin),
+    _: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """隐私过滤演练（对应 Magpie Settings → Privacy → Try it）：不落盘、仅内存往返校验。"""
+    del user
+    text = str(payload.get("text") or "")
+    if len(text) > 20000:
+        raise HTTPException(status_code=413, detail="测试文本过长（上限 20000 字符）")
+    cfg = get_config()
+    magpie_cfg = magpie_gateway.normalize_magpie_config(
+        {"privacy_masking": payload.get("privacy_masking")} if isinstance(payload.get("privacy_masking"), dict) else {},
+        existing=cfg.get("magpie"),
+    )
+    pm = magpie_cfg["privacy_masking"]
+    masker = magpie_gateway.PrivacyMasker(pm)
+    try:
+        masked, records = masker.mask(text)
+    except magpie_gateway.PrivacyMaskingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    restored = masker.unmask(masked)
+    return {
+        "enabled": bool(pm["enabled"]),
+        "fail_closed": bool(pm["fail_closed"]),
+        "masked_text": masked,
+        "redactions": records,
+        "redaction_count": len(records),
+        "roundtrip_ok": restored == text,
+    }
+
+
+@router.get("/admin/magpie/settings-export")
+async def admin_magpie_settings_export(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """导出与 yetone/magpie 容器 `/config/magpie/settings.json` 对齐的隐私过滤配置文件。"""
+    del user
+    cfg = get_config()
+    magpie_cfg = magpie_gateway.normalize_magpie_config(cfg.get("magpie"))
+    return {
+        "filename": "settings.json",
+        "target_path": "/config/magpie/settings.json",
+        "image": magpie_gateway.MAGPIE_IMAGE,
+        "repo_url": magpie_gateway.MAGPIE_REPO_URL,
+        "settings": magpie_gateway.export_magpie_settings_json(magpie_cfg),
+    }
 
 @router.get("/admin/skills")
 async def admin_skills(user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:

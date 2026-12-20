@@ -53,7 +53,8 @@ import type {
   AgentUsageRow,
 } from '../../services/api';
 import { tokens } from '../../theme/tokens';
-import { palette } from '../../theme/palette';
+import MagpieGatewayCard, { DEFAULT_MAGPIE_CONFIG, normalizeMagpieForm } from './MagpieGatewayCard';
+import type { MagpieGatewayConfig } from '../../services/api-types-agent';
 
 /** 该组件由 /admin 以 Tab 形式嵌入，故接收一个可选 prop，但不自行处理路由。 */
 export interface AgentAdminProps {
@@ -87,6 +88,7 @@ interface FormState {
   skills: AgentSkillConfig[];
   mcp_servers: AgentMcpServerConfig[];
   model_endpoints: AgentModelEndpoint[];
+  magpie: MagpieGatewayConfig;
 }
 
 interface KeyValueDraft {
@@ -250,6 +252,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
     skills: [],
     mcp_servers: [],
     model_endpoints: [],
+    magpie: DEFAULT_MAGPIE_CONFIG,
   });
   const [initial, setInitial] = useState<FormState>(form);
   const initialized = useRef(false);
@@ -295,6 +298,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
         clear_api_key: false,
         models: (item.models ?? []).map((m) => ({ ...m })),
       })),
+      magpie: normalizeMagpieForm(cfg.magpie),
     };
     setForm(next);
     setInitial(next);
@@ -611,6 +615,11 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
           models: e.models,
           enabled: e.enabled,
         })),
+        magpie: {
+          ...payload.magpie,
+          ...(payload.magpie.gateway_key ? { gateway_key: payload.magpie.gateway_key } : {}),
+          ...(payload.magpie.clear_gateway_key ? { clear_gateway_key: true } : {}),
+        },
       }),
     onSuccess: (data: AgentAdminConfig) => {
       const next: FormState = {
@@ -962,6 +971,12 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
           </Flex>
         )}
       </Card>
+
+      {/* 1.5 Magpie 模型转发与隐私过滤网关 */}
+      <MagpieGatewayCard
+        value={form.magpie}
+        onChange={(magpie) => setForm((f) => ({ ...f, magpie }))}
+      />
 
       {/* 2. 模型端点 */}
       <Card
@@ -1323,7 +1338,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
           position: 'sticky',
           bottom: 0,
           zIndex: 5,
-          background: palette.white,
+          background: tokens.colorBgContainer,
           border: `1px solid ${tokens.colorBorder}`,
           borderRadius: 14,
           padding: 12,

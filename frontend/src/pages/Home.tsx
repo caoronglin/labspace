@@ -42,7 +42,6 @@ import {
   ExperimentOutlined,
   FilePdfOutlined,
   FileSearchOutlined,
-  FileTextOutlined,
   FolderOpenOutlined,
   GlobalOutlined,
   NotificationOutlined,
@@ -50,7 +49,6 @@ import {
   ProfileOutlined,
   RobotOutlined,
   ScanOutlined,
-  ScheduleOutlined,
   SearchOutlined,
   StarFilled,
   StarOutlined,
@@ -58,10 +56,10 @@ import {
 } from "@ant-design/icons";
 import { api, type ServiceItem } from "../services/api";
 import AcademicSearch from "../components/AcademicSearch";
-import PlantDatabasePanel from "../components/PlantDatabasePanel";
 import { CATEGORY_LABEL } from "../components/ServiceCard";
 import { serviceTarget } from "../utils/serviceRoute";
 import { useAuth } from "../app/AuthContext";
+import { LabSpaceHeroSvg } from "../components/ThemeIllustrations";
 import { tokens } from '../theme/tokens';
 import { palette } from '../theme/palette';
 
@@ -118,7 +116,7 @@ const PINNED = [
   "literature-search",
   "jbrowse",
 ];
-const HOME_SERVICE_COUNT = 12;
+const HOME_SERVICE_COUNT = 6;
 
 /**
  * 首页快捷入口：只放**每天真会用到**的八个。
@@ -126,86 +124,63 @@ const HOME_SERVICE_COUNT = 12;
  * 之前是九个“功能罗列”（含天气、起始页这种浏览器级别的跳转），点开之后
  * 还得再找一次；现在按“今天要干什么”排：找人/找资料 → 存东西 → 开会 → 写作。
  */
-const QUICK_ENTRIES = [
-  {
-    key: "ssh",
-    label: "SSH 工作台",
-    desc: "内网终端 · SFTP 目录",
-    icon: <CodeOutlined />,
-    path: "/ssh",
-    color: tokens.colorPrimary,
-  },
+const QUICK_ENTRIES: Array<{
+  key: string;
+  label: string;
+  desc: string;
+  icon: ReactNode;
+  path: string;
+  color: string;
+  teacherOnly?: boolean;
+}> = [
   {
     key: "agent",
-    label: "AI 助手",
-    desc: "对话 · 检索 · 技能",
+    label: "AI 科研助手",
+    desc: "深度调研 · 知识库 · 技能",
     icon: <RobotOutlined />,
     path: "/agent",
     color: tokens.colorPrimary,
   },
   {
     key: "files",
-    label: "文件空间",
-    desc: "个人 · 共享 · 公共",
+    label: "文件与共享",
+    desc: "个人空间 · 课题共享",
     icon: <FolderOpenOutlined />,
     path: "/files",
     color: tokens.colorAccent,
   },
   {
-    key: "research",
-    label: "课题资料",
-    desc: "进组时间-姓名 · 个人目录",
-    icon: <ProfileOutlined />,
-    path: "/research",
-    color: palette.brand.violet600,
-  },
-  {
-    key: "meetings",
-    label: "组会汇报",
-    desc: "按周归档 · 逐周授权",
-    icon: <ScheduleOutlined />,
-    path: "/meetings",
+    key: "datatable",
+    label: "多维表格",
+    desc: "实验台账 · 样本与库存",
+    icon: <DatabaseOutlined />,
+    path: "/lab",
     color: palette.brand.cyan700,
   },
   {
-    key: "seeds",
-    label: "种子管理",
-    desc: "入库 · 存放 · 备份台账",
+    key: "biotools",
+    label: "生信分析",
+    desc: "序列 · 引物 · 实训平台",
     icon: <ExperimentOutlined />,
-    path: "/seeds",
+    path: "/bio-tools",
     color: tokens.colorSuccess,
   },
   {
-    key: "literature",
-    label: "文献检索",
-    desc: "统一检索 · 每日论文",
-    icon: <BookOutlined />,
-    path: "/literature",
-    color: tokens.colorPrimary,
-  },
-  {
-    key: "latex",
-    label: "LaTeX 写作",
-    desc: "选刊 · 撰写 · 编译",
-    icon: <FileTextOutlined />,
-    path: "/latex",
+    key: "workbench",
+    label: "个人工作台",
+    desc: "今日待办 · 实验记录",
+    icon: <AppstoreOutlined />,
+    path: "/workbench",
     color: tokens.colorWarning,
   },
   {
-    key: "commands",
-    label: "命令速查",
-    desc: "Linux 命令速查表",
-    icon: <ConsoleSqlOutlined />,
-    path: "/commands",
-    color: tokens.colorAccent,
-  },
-  {
-    key: "pdf",
-    label: "PDF 工具箱",
-    desc: "合并 · 拆分 · 压缩",
-    icon: <FilePdfOutlined />,
-    path: "/pdf",
-    color: palette.brand.orange700,
+    key: "research",
+    label: "课题资料",
+    desc: "导师视图 · 成员档案",
+    icon: <ProfileOutlined />,
+    path: "/research",
+    color: palette.brand.violet600,
+    teacherOnly: true,
   },
 ];
 
@@ -500,7 +475,7 @@ function ServiceTile({
 export default function Home() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { me } = useAuth();
+  const { me, isTeacher } = useAuth();
   const [q, setQ] = useState("");
   const heroVars = useHeroBackdrop();
 
@@ -751,7 +726,9 @@ export default function Home() {
     <Flex vertical gap={18} className="d509-enter">
       {/* ---------------------------------------------- ① Hero */}
       <div className="d509-hero" style={heroVars}>
-        <div className="d509-hero-bg" aria-hidden />
+        <div className="d509-hero-bg" aria-hidden style={{ overflow: 'hidden' }}>
+          <LabSpaceHeroSvg />
+        </div>
         <div className="d509-hero-glow" aria-hidden />
         <Row gutter={[24, 16]} align="top">
           <Col xs={24} lg={15}>
@@ -1017,7 +994,7 @@ export default function Home() {
           className="d509-stagger d509-grid d509-quick-grid"
           data-tour="quick"
         >
-          {QUICK_ENTRIES.map((it) => (
+          {QUICK_ENTRIES.filter((entry) => !entry.teacherOnly || isTeacher).map((it) => (
             <button
               key={it.key}
               type="button"
@@ -1164,127 +1141,89 @@ export default function Home() {
               >
                 <Tabs
                   size="small"
-                  defaultActiveKey="search"
+                  defaultActiveKey="recent"
                   tabBarStyle={{ marginBottom: 0, paddingInline: 12 }}
                   items={[
                     {
+                      key: "recent",
+                      label: (
+                        <span>
+                          <ClockCircleOutlined /> 最近
+                        </span>
+                      ),
+                      children:
+                        recent.length === 0 ? (
+                          <Empty
+                            image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description="还没有访问记录"
+                          />
+                        ) : (
+                          <Flex
+                            vertical
+                            gap={8}
+                            style={{ padding: "12px 16px 16px" }}
+                          >
+                            {recent.slice(0, 6).map((s) => (
+                              <Flex key={s.id} gap={8} align="center">
+                                <span
+                                  className={dotClass(s.health?.status)}
+                                />
+                                <Typography.Link
+                                  onClick={() => navigate(serviceTarget(s))}
+                                  style={{ fontSize: 13 }}
+                                >
+                                  {s.name}
+                                </Typography.Link>
+                              </Flex>
+                            ))}
+                          </Flex>
+                        ),
+                    },
+                    {
+                      key: "fav",
+                      label: (
+                        <span>
+                          <StarOutlined /> 收藏
+                          {favorites.size > 0 ? ` (${favorites.size})` : ""}
+                        </span>
+                      ),
+                      children:
+                        favorites.size === 0 ? (
+                          <Empty
+                            image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description="还没有收藏服务"
+                          />
+                        ) : (
+                          <Flex
+                            vertical
+                            gap={8}
+                            style={{ padding: "12px 16px 16px" }}
+                          >
+                            {services
+                              .filter((s) => favorites.has(s.id))
+                              .slice(0, 6)
+                              .map((s) => (
+                                <Flex key={s.id} gap={8} align="center">
+                                  <span
+                                    className={dotClass(s.health?.status)}
+                                  />
+                                  <Typography.Link
+                                    onClick={() => navigate(serviceTarget(s))}
+                                    style={{ fontSize: 13 }}
+                                  >
+                                    {s.name}
+                                  </Typography.Link>
+                                </Flex>
+                              ))}
+                          </Flex>
+                        ),
+                    },
+                    {
                       key: "search",
-                      label: "学术检索",
+                      label: "学术速查",
                       children: (
                         <div style={{ padding: "12px 12px 16px" }}>
                           <AcademicSearch />
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "plant",
-                      label: "植物数据库",
-                      children: (
-                        <div style={{ padding: "12px 12px 16px" }}>
-                          <PlantDatabasePanel />
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "feed",
-                      label: "动态",
-                      children: (
-                        <div style={{ padding: "0 0 8px" }}>
-                          <Tabs
-                            size="small"
-                            defaultActiveKey="notice"
-                            tabBarStyle={{ marginBottom: 0, paddingInline: 12 }}
-                            items={[
-                              {
-                                key: "fav",
-                                label: (
-                                  <span>
-                                    <StarOutlined /> 收藏
-                                    {favorites.size > 0
-                                      ? ` (${favorites.size})`
-                                      : ""}
-                                  </span>
-                                ),
-                                children:
-                                  favorites.size === 0 ? (
-                                    <Empty
-                                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                      description="还没有收藏服务"
-                                    />
-                                  ) : (
-                                    <Flex
-                                      vertical
-                                      gap={8}
-                                      style={{ padding: "12px 16px 16px" }}
-                                    >
-                                      {services
-                                        .filter((s) => favorites.has(s.id))
-                                        .slice(0, 8)
-                                        .map((s) => (
-                                          <Flex
-                                            key={s.id}
-                                            gap={8}
-                                            align="center"
-                                          >
-                                            <span
-                                              className={dotClass(
-                                                s.health?.status,
-                                              )}
-                                            />
-                                            <Typography.Link
-                                              onClick={() =>
-                                                navigate(serviceTarget(s))
-                                              }
-                                              style={{ fontSize: 13 }}
-                                            >
-                                              {s.name}
-                                            </Typography.Link>
-                                          </Flex>
-                                        ))}
-                                    </Flex>
-                                  ),
-                              },
-                              {
-                                key: "recent",
-                                label: (
-                                  <span>
-                                    <ClockCircleOutlined /> 最近
-                                  </span>
-                                ),
-                                children:
-                                  recent.length === 0 ? (
-                                    <Empty
-                                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                      description="还没有访问记录"
-                                    />
-                                  ) : (
-                                    <Flex
-                                      vertical
-                                      gap={8}
-                                      style={{ padding: "12px 16px 16px" }}
-                                    >
-                                      {recent.slice(0, 8).map((s) => (
-                                        <Flex key={s.id} gap={8} align="center">
-                                          <span
-                                            className={dotClass(
-                                              s.health?.status,
-                                            )}
-                                          />
-                                          <Typography.Link
-                                            onClick={() =>
-                                              navigate(serviceTarget(s))
-                                            }
-                                            style={{ fontSize: 13 }}
-                                          >
-                                            {s.name}
-                                          </Typography.Link>
-                                        </Flex>
-                                      ))}
-                                    </Flex>
-                                  ),
-                              },
-                            ]}
-                          />
                         </div>
                       ),
                     },

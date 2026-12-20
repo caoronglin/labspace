@@ -1,55 +1,29 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Alert, Flex, Spin, Typography } from 'antd';
-import type { PreviewPlugin } from '@open-file-viewer/core';
-import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
-import legacyWorkerSrc from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
-import '@open-file-viewer/core/style.css';
+/**
+ * 原生科研文件预览组件（完全移除重型第三方 @open-file-viewer 全家桶）。
+ * 覆盖实验室核心高频格式：PDF / 图片 / CSV-TSV 表格 / 生信与代码文本 / 音视频；
+ * 其余专有格式（如 Office）干净回调 onUnsupported 交由服务端原生转换链路处理。
+ */
+import { useEffect, useRef, useState } from 'react';
+import { Alert, App, Button, Flex, Image, Spin, Table, Tag, Typography } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
+import PdfViewer from './PdfViewer';
+import {
+  detectPreviewKind,
+  fetchAuthorizedBlob,
+  fileDownloadUrl,
+  parseDelimitedText,
+  type NativePreviewKind,
+  type ParsedDelimitedTable,
+} from '../services/filePreviewGateway';
 
-const FileViewer = lazy(() =>
-  import('@open-file-viewer/react').then((m) => ({ default: m.FileViewer })),
-);
-
-type ViewerCore = typeof import('@open-file-viewer/core');
-
-let viewerCorePromise: Promise<{ core: ViewerCore; plugins: PreviewPlugin[] }> | null = null;
-
-function loadViewerCore() {
-  viewerCorePromise ??= import('@open-file-viewer/core').then((core) => ({
-    core,
-    plugins: [
-      core.imagePlugin(),
-      core.pdfPlugin({
-        workerSrc,
-        legacyWorkerSrc,
-        cMapUrl: '/pdfjs/cmaps/',
-        standardFontDataUrl: '/pdfjs/standard_fonts/',
-        wasmUrl: '/pdfjs/wasm/',
-        useFetchData: true,
-        webFallbackScripts: 'never',
-      }),
-      core.officePlugin(),
-      core.textPlugin(),
-      core.epubPlugin(),
-      core.xpsPlugin(),
-      core.ofdPlugin(),
-      core.archivePlugin(),
-      core.emailPlugin(),
-      core.drawingPlugin(),
-      core.xmindPlugin(),
-      core.gisPlugin(),
-      core.model3dPlugin(),
-      core.videoPlugin(),
-      core.audioPlugin(),
-      core.assetPlugin(),
-      core.cadPlugin({ libreDwg: false }),
-    ],
-  }));
-  return viewerCorePromise;
-}
-
-type ViewerState =
+type PreviewState =
   | { phase: 'loading' }
-  | { phase: 'ready'; file: File; plugins: PreviewPlugin[] }
+  | { phase: 'pdf'; src: string }
+  | { phase: 'image'; objectUrl: string }
+  | { phase: 'audio'; objectUrl: string }
+  | { phase: 'video'; objectUrl: string }
+  | { phase: 'table'; table: ParsedDelimitedTable; rawText: string }
+  | { phase: 'text'; text: string; truncated: boolean }
   | { phase: 'error'; message: string };
 
 type Props = {
@@ -58,45 +32,67 @@ type Props = {
   onUnsupported: () => void;
 };
 
-/** 使用 Open File Viewer（React 原生适配）渲染文件；不支持的格式交回原生预览 */
+const MAX_TEXT_PREVIEW_CHARS = 200_000;
+
 export default function OpenFilePreview({ id, name, onUnsupported }: Props) {
-  const [state, setState] = useState<ViewerState>({ phase: 'loading' });
-  const [renderError, setRenderError] = useState('');
+  const { message } = App.useApp();
+  const [state, setState] = useState<PreviewState>({ phase: 'loading' });
   const unsupportedRef = useRef(onUnsupported);
   unsupportedRef.current = onUnsupported;
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    let createdObjectUrl = '';
+    const url = fileDownloadUrl(id);
+    const initialKind: NativePreviewKind = detectPreviewKind(name);
+
+    if (initialKind === 'pdf') {
+      setState({ phase: 'pdf', src: url });
+      return () => controller.abort();
+    }
+
     setState({ phase: 'loading' });
-    setRenderError('');
 
     (async () => {
-      const [{ core, plugins }, res] = await Promise.all([
-        loadViewerCore(),
-        fetch(`/api/files/${encodeURIComponent(id)}/download`, { credentials: 'same-origin' }),
-      ]);
-      if (!res.ok) throw new Error(`文件下载失败（HTTP ${res.status}）`);
-      const blob = await res.blob();
-      if (cancelled) return;
-      const type = blob.type && blob.type !== 'application/octet-stream' ? blob.type : '';
-      const file = new File([blob], name, { type });
-      const supported = await core.isPreviewSupported(file, plugins, {
-        fileName: name,
-        mimeType: type || undefined,
-      });
-      if (cancelled) return;
-      if (!supported) {
+      const blob = await fetchAuthorizedBlob(url, controller.signal);
+      if (controller.signal.aborted) return;
+
+      const kind = detectPreviewKind(name, blob.type);
+      if (kind === 'unsupported') {
         unsupportedRef.current();
         return;
       }
-      setState({ phase: 'ready', file, plugins });
+      if (kind === 'pdf') {
+        setState({ phase: 'pdf', src: url });
+        return;
+      }
+      if (kind === 'image' || kind === 'audio' || kind === 'video') {
+        createdObjectUrl = URL.createObjectURL(blob);
+        setState({ phase: kind, objectUrl: createdObjectUrl });
+        return;
+      }
+      const raw = await blob.text();
+      if (controller.signal.aborted) return;
+
+      if (kind === 'table') {
+        const parsed = parseDelimitedText(raw, name, 500);
+        setState({ phase: 'table', table: parsed, rawText: raw });
+        return;
+      }
+      const truncated = raw.length > MAX_TEXT_PREVIEW_CHARS;
+      setState({
+        phase: 'text',
+        text: truncated ? raw.slice(0, MAX_TEXT_PREVIEW_CHARS) : raw,
+        truncated,
+      });
     })().catch((err: unknown) => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       setState({ phase: 'error', message: err instanceof Error ? err.message : String(err) });
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl);
     };
   }, [id, name]);
 
@@ -120,38 +116,124 @@ export default function OpenFilePreview({ id, name, onUnsupported }: Props) {
     );
   }
 
+  if (state.phase === 'pdf') {
+    return <PdfViewer src={state.src} name={name} height="min(66vh, 640px)" />;
+  }
+
+  if (state.phase === 'image') {
+    return (
+      <Flex
+        align="center"
+        justify="center"
+        style={{
+          minHeight: 360,
+          maxHeight: 'min(66vh, 640px)',
+          overflow: 'auto',
+          background: '#fafafa',
+          borderRadius: 8,
+          padding: 16,
+        }}
+      >
+        <Image src={state.objectUrl} alt={name} style={{ maxHeight: 580, objectFit: 'contain' }} />
+      </Flex>
+    );
+  }
+
+  if (state.phase === 'audio') {
+    return (
+      <Flex align="center" justify="center" style={{ minHeight: 160, padding: 24 }}>
+        <audio controls src={state.objectUrl} style={{ width: '100%', maxWidth: 520 }} />
+      </Flex>
+    );
+  }
+
+  if (state.phase === 'video') {
+    return (
+      <Flex align="center" justify="center" style={{ background: '#000', borderRadius: 8, overflow: 'hidden' }}>
+        <video controls src={state.objectUrl} style={{ width: '100%', maxHeight: 560 }} />
+      </Flex>
+    );
+  }
+
+  if (state.phase === 'table') {
+    const { table } = state;
+    return (
+      <Flex vertical gap={8}>
+        <Flex align="center" justify="space-between" wrap gap={8}>
+          <Flex gap={8} align="center">
+            <Tag variant="filled">{table.columns.length} 列</Tag>
+            <Tag variant="filled">共 {table.totalRows} 行</Tag>
+            {table.truncated ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                预览已截取前 500 行，完整数据请下载查看
+              </Typography.Text>
+            ) : null}
+          </Flex>
+          <Button
+            size="small"
+            icon={<CopyOutlined />}
+            onClick={() => {
+              void navigator.clipboard?.writeText(state.rawText);
+              message.success('已复制原始表格文本');
+            }}
+          >
+            复制原始文本
+          </Button>
+        </Flex>
+        <Table
+          size="small"
+          bordered
+          rowKey={(_, idx) => String(idx)}
+          dataSource={table.rows}
+          columns={table.columns.map((col) => ({
+            title: col,
+            dataIndex: col,
+            key: col,
+            ellipsis: true,
+            width: 150,
+          }))}
+          scroll={{ x: 'max-content', y: 440 }}
+          pagination={{ pageSize: 50, showSizeChanger: false }}
+        />
+      </Flex>
+    );
+  }
+
   return (
     <Flex vertical gap={8}>
-      <div style={{ height: 'min(66vh, 640px)', minHeight: 380 }}>
-        <Suspense
-          fallback={
-            <Flex align="center" justify="center" style={{ height: '100%' }}>
-              <Spin size="large" />
-            </Flex>
-          }
+      <Flex align="center" justify="space-between" wrap gap={8}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {state.text.split('\n').length} 行{state.truncated ? '（仅显示前 200,000 字符）' : ''}
+        </Typography.Text>
+        <Button
+          size="small"
+          icon={<CopyOutlined />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(state.text);
+            message.success('已复制文本内容');
+          }}
         >
-          <FileViewer
-            file={state.file}
-            fileName={name}
-            height="100%"
-            width="100%"
-            theme="light"
-            locale="zh-CN"
-            toolbar
-            plugins={state.plugins}
-            onError={(err: Error) => setRenderError(err.message)}
-          />
-        </Suspense>
-      </div>
-      {renderError && (
-        <Alert
-          type="warning"
-          showIcon
-          title="渲染过程中出现问题"
-          description={`${renderError}。可以下载原文件后使用本地软件查看。`}
-          closable={{ onClose: () => setRenderError('') }}
-        />
-      )}
+          复制内容
+        </Button>
+      </Flex>
+      <pre
+        style={{
+          margin: 0,
+          padding: 14,
+          maxHeight: 'min(62vh, 580px)',
+          overflow: 'auto',
+          background: '#fafafa',
+          border: '1px solid #f0f0f0',
+          borderRadius: 8,
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontSize: 12,
+          lineHeight: 1.55,
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+        }}
+      >
+        {state.text}
+      </pre>
     </Flex>
   );
 }

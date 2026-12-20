@@ -474,18 +474,24 @@ export default function LiteratureLibrary() {
             )}
           </Card>
           <Card style={{ flex: 1, minWidth: 320 }} styles={{ body: { paddingTop: 8 } }}>
-            <Flex gap={10} align="center" style={{ marginBottom: 8 }}>
-              <Checkbox
-                checked={items.length > 0 && selectedIds.length === items.length}
-                indeterminate={selectedIds.length > 0 && selectedIds.length < items.length}
-                onChange={(e) => setSelectedIds(e.target.checked ? items.map((i) => i.id) : [])}
-              >
-                全选当前列表
-              </Checkbox>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                已选 {selectedIds.length} 篇
-              </Typography.Text>
-            </Flex>
+            {items.length > 0 && (() => {
+              const visibleIdSet = new Set(items.map((i) => i.id));
+              const visibleSelectedCount = selectedIds.filter((id) => visibleIdSet.has(id)).length;
+              return (
+                <Flex gap={10} align="center" style={{ marginBottom: 8 }}>
+                  <Checkbox
+                    checked={visibleSelectedCount === items.length}
+                    indeterminate={visibleSelectedCount > 0 && visibleSelectedCount < items.length}
+                    onChange={(e) => setSelectedIds(e.target.checked ? items.map((i) => i.id) : [])}
+                  >
+                    全选当前列表
+                  </Checkbox>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    已选 {visibleSelectedCount} 篇
+                  </Typography.Text>
+                </Flex>
+              );
+            })()}
             <Spin spinning={literatureLoading}>
               {items.length === 0 ? (
                 <Empty description={literatureEmptyText}>

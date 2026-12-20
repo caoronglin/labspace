@@ -293,6 +293,23 @@ body,
   background: rgba(255, 255, 255, 0.08);
 }
 
+
+/* 轻压微反馈与清晰焦点环（遵循科研克制动效原则） */
+.bio-card-press {
+  transition:
+    transform var(--bio-dur-fast) var(--bio-ease-out),
+    box-shadow var(--bio-dur-base) var(--bio-ease-out),
+    border-color var(--bio-dur-fast) var(--bio-ease-out);
+}
+.bio-card-press:active {
+  transform: scale(0.992);
+}
+:focus-visible {
+  outline: 2px solid var(--bio-brand);
+  outline-offset: 2px;
+  transition: outline-offset var(--bio-dur-fast) var(--bio-ease-out);
+}
+
 /* ------------------------------------------------------------------
  * 降级：系统开启「减少动态效果」时，只保留颜色 / 边框类反馈
  * ------------------------------------------------------------------ */

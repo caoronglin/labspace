@@ -29,12 +29,12 @@ def get_pool() -> pgpool.ThreadedConnectionPool:
     if _pool is None:
         with _lock:
             if _pool is None:
-                _pool = pgpool.ThreadedConnectionPool(
+                candidate = pgpool.ThreadedConnectionPool(
                     settings.db_pool_min,
                     settings.db_pool_max,
                     dsn=settings.db_dsn,
                 )
-                conn = _pool.getconn()
+                conn = candidate.getconn()
                 try:
                     # 结构变更走版本化迁移（app/migrations/*.sql），执行过的记在
                     # labspace.schema_migrations：重复启动不会重放，日志里也能看到
@@ -42,8 +42,13 @@ def get_pool() -> pgpool.ThreadedConnectionPool:
                     from . import migrate
 
                     migrate.apply(conn)
-                finally:
-                    _pool.putconn(conn)
+                except Exception:
+                    candidate.putconn(conn)
+                    candidate.closeall()
+                    raise
+                else:
+                    candidate.putconn(conn)
+                    _pool = candidate
     return _pool
 
 

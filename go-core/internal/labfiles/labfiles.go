@@ -1046,9 +1046,17 @@ func (r *Registry) SetPersonalShare(actor Identity, rel string, recipients []str
 		return PersonalShare{}, fmt.Errorf("%w: a path inside the personal space is required", ErrInvalidPath)
 	}
 	full := owner + "/" + clean
+	ownerRoot := filepath.Join(r.root, "users", owner)
 	disk := filepath.Join(r.root, "users", filepath.FromSlash(full))
 	if info, statErr := os.Stat(disk); statErr != nil || info == nil {
 		return PersonalShare{}, fmt.Errorf("%w: unknown personal path", ErrNotFound)
+	}
+	// Reject symlinks that resolve outside the owner's personal home directory.
+	if realOwner, err1 := filepath.EvalSymlinks(ownerRoot); err1 == nil {
+		realDisk, err2 := filepath.EvalSymlinks(disk)
+		if err2 != nil || (realDisk != realOwner && !strings.HasPrefix(realDisk, realOwner+string(filepath.Separator))) {
+			return PersonalShare{}, fmt.Errorf("%w: shared path escapes personal directory", ErrInvalidPath)
+		}
 	}
 
 	seen := map[string]bool{}
@@ -1066,6 +1074,9 @@ func (r *Registry) SetPersonalShare(actor Identity, rel string, recipients []str
 		}
 		seen[name] = true
 		people = append(people, name)
+	}
+	if len(people) > 100 {
+		return PersonalShare{}, fmt.Errorf("%w: too many share recipients (max 100)", ErrInvalidPath)
 	}
 	sort.Strings(people)
 

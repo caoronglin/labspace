@@ -1,18 +1,22 @@
 /**
- * 门户原生的 PDF 阅读器（与「文件存储」里的预览同一套内核）。
- *
- * 为什么不用 <iframe src="...pdf">：iframe 依赖浏览器内置阅读器，
- * 翻页/缩放/文字层都不可控，且在外面套「整屏」时高度计算会互相打架。
- * 这里用 @open-file-viewer 的 pdf 插件，工具栏与缩放由组件自己管。
+ * 原生轻量 PDF 阅读器（直接基于 pdfjs-dist Canvas 渲染，零第三方套壳依赖）。
+ * 支持翻页、页码直达、缩放（50%–250%）、高分屏 DPR 清晰渲染与干净卸载。
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Alert, Flex, Spin, Typography } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, Flex, InputNumber, Space, Spin, Typography } from 'antd';
+import {
+  DownloadOutlined,
+  LeftOutlined,
+  RightOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
+} from '@ant-design/icons';
+import * as pdfjs from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import { fetchAuthorizedArrayBuffer } from '../services/filePreviewGateway';
 
-import { loadViewerCore } from './preview/viewerCore';
-
-const FileViewer = lazy(() =>
-  import('@open-file-viewer/react').then((m) => ({ default: m.FileViewer })),
-);
+pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 interface Props {
   /** PDF 地址（同源，带 cookie）。 */
@@ -24,44 +28,86 @@ interface Props {
 }
 
 export default function PdfViewer({ src, name, height = 720 }: Props) {
-  const [file, setFile] = useState<File | null>(null);
-  const [plugins, setPlugins] = useState<Awaited<ReturnType<typeof loadViewerCore>>['plugins']>([]);
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  const [pageNum, setPageNum] = useState(1);
+  const [numPages, setNumPages] = useState(0);
+  const [scale, setScale] = useState(1.2);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setFile(null);
+    const controller = new AbortController();
+    let activeTask: PDFDocumentLoadingTask | null = null;
+    setLoading(true);
     setError('');
+    setDoc(null);
+    setPageNum(1);
+    setNumPages(0);
+
     (async () => {
-      const [{ core, plugins: loaded }, res] = await Promise.all([
-        loadViewerCore(),
-        fetch(src, { credentials: 'same-origin' }),
-      ]);
-      if (!res.ok) throw new Error(`PDF 加载失败（HTTP ${res.status}）`);
-      const blob = await res.blob();
-      if (cancelled) return;
-      const fileObj = new File([blob], name.toLowerCase().endsWith('.pdf') ? name : `${name}.pdf`, {
-        type: 'application/pdf',
+      const buf = await fetchAuthorizedArrayBuffer(src, controller.signal);
+      if (controller.signal.aborted) return;
+      const task = pdfjs.getDocument({
+        data: new Uint8Array(buf),
+        cMapUrl: '/pdfjs/cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: '/pdfjs/standard_fonts/',
       });
-      const supported = await core.isPreviewSupported(fileObj, loaded, {
-        fileName: fileObj.name,
-        mimeType: 'application/pdf',
-      });
-      if (cancelled) return;
-      if (!supported) {
-        // 走到这里说明 pdf 插件没被加载成功，宁可明说也不静默降级成 iframe
-        throw new Error('PDF 渲染内核未就绪');
+      activeTask = task;
+      const loaded = await task.promise;
+      if (controller.signal.aborted) {
+        await task.destroy();
+        return;
       }
-      setPlugins(loaded);
-      setFile(fileObj);
+      setDoc(loaded);
+      setNumPages(loaded.numPages);
+      setLoading(false);
+    })().catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : String(err));
+      setLoading(false);
+    });
+
+    return () => {
+      controller.abort();
+      if (activeTask) void activeTask.destroy();
+    };
+  }, [src]);
+
+  useEffect(() => {
+    if (!doc || !canvasRef.current) return;
+    let cancelled = false;
+    let renderTask: RenderTask | null = null;
+
+    (async () => {
+      const page = await doc.getPage(pageNum);
+      if (cancelled || !canvasRef.current) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const viewport = page.getViewport({ scale });
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      canvas.width = Math.floor(viewport.width * dpr);
+      canvas.height = Math.floor(viewport.height * dpr);
+      canvas.style.width = `${Math.floor(viewport.width)}px`;
+      canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+      await renderTask.promise;
     })().catch((err: unknown) => {
       if (cancelled) return;
+      if (err instanceof Error && err.name === 'RenderingCancelledException') return;
       setError(err instanceof Error ? err.message : String(err));
     });
+
     return () => {
       cancelled = true;
+      renderTask?.cancel();
     };
-  }, [src, name]);
+  }, [doc, pageNum, scale]);
 
   if (error) {
     return (
@@ -74,35 +120,98 @@ export default function PdfViewer({ src, name, height = 720 }: Props) {
     );
   }
 
-  if (!file) {
-    return (
-      <Flex align="center" justify="center" vertical gap={10} style={{ height, minHeight: 320 }}>
-        <Spin />
-        <Typography.Text type="secondary">正在加载 PDF…</Typography.Text>
-      </Flex>
-    );
-  }
-
   return (
-    <div style={{ height, minHeight: 320 }}>
-      <Suspense
-        fallback={
-          <Flex align="center" justify="center" style={{ height: '100%' }}>
-            <Spin />
-          </Flex>
-        }
+    <Flex
+      vertical
+      style={{
+        height,
+        minHeight: 340,
+        border: '1px solid #f0f0f0',
+        borderRadius: 8,
+        overflow: 'hidden',
+        background: '#fafafa',
+      }}
+    >
+      <Flex
+        align="center"
+        justify="space-between"
+        wrap
+        gap={8}
+        style={{
+          padding: '8px 12px',
+          background: '#fff',
+          borderBottom: '1px solid #f0f0f0',
+        }}
       >
-        <FileViewer
-          file={file}
-          fileName={name}
-          height="100%"
-          width="100%"
-          theme="light"
-          locale="zh-CN"
-          toolbar
-          plugins={plugins}
-        />
-      </Suspense>
-    </div>
+        <Space size={6}>
+          <Button
+            size="small"
+            icon={<LeftOutlined />}
+            disabled={!doc || pageNum <= 1}
+            onClick={() => setPageNum((p) => Math.max(1, p - 1))}
+          />
+          <InputNumber
+            size="small"
+            min={1}
+            max={Math.max(1, numPages)}
+            value={pageNum}
+            disabled={!doc}
+            style={{ width: 64 }}
+            onChange={(v) => {
+              if (typeof v === 'number' && v >= 1 && v <= numPages) setPageNum(v);
+            }}
+          />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            / {numPages || '—'} 页
+          </Typography.Text>
+          <Button
+            size="small"
+            icon={<RightOutlined />}
+            disabled={!doc || pageNum >= numPages}
+            onClick={() => setPageNum((p) => Math.min(numPages, p + 1))}
+          />
+        </Space>
+
+        <Space size={6}>
+          <Button
+            size="small"
+            icon={<ZoomOutOutlined />}
+            disabled={!doc || scale <= 0.5}
+            onClick={() => setScale((s) => Math.max(0.5, Number((s - 0.2).toFixed(2))))}
+          />
+          <Typography.Text style={{ fontSize: 12, minWidth: 44, textAlign: 'center' }}>
+            {Math.round(scale * 100)}%
+          </Typography.Text>
+          <Button
+            size="small"
+            icon={<ZoomInOutlined />}
+            disabled={!doc || scale >= 2.6}
+            onClick={() => setScale((s) => Math.min(2.6, Number((s + 0.2).toFixed(2))))}
+          />
+          <Button size="small" icon={<DownloadOutlined />} href={src} download={name}>
+            下载
+          </Button>
+        </Space>
+      </Flex>
+
+      <div style={{ flex: 1, overflow: 'auto', padding: 16, textAlign: 'center' }}>
+        {loading ? (
+          <Flex align="center" justify="center" vertical gap={10} style={{ height: '100%', minHeight: 260 }}>
+            <Spin />
+            <Typography.Text type="secondary">正在加载 PDF…</Typography.Text>
+          </Flex>
+        ) : (
+          <canvas
+            ref={canvasRef}
+            style={{
+              display: 'inline-block',
+              background: '#fff',
+              boxShadow: '0 2px 10px rgba(0, 0, 0, 0.08)',
+              borderRadius: 4,
+            }}
+          />
+        )}
+      </div>
+    </Flex>
   );
 }

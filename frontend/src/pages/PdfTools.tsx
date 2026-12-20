@@ -33,8 +33,13 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 
+import { useNavigate } from 'react-router-dom';
+import { TranslationOutlined } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
+import SecureFilePickerModal from '../components/SecureFilePickerModal';
+import { PdfToolsIcon } from '../components/BrandIcons';
 import { tokens } from '../theme/tokens';
+import { fetchIncomingPdfFile, runNativePdfOp } from '../services/pdfGateway';
 
 /**
  * PDF 工具箱（Stirling PDF）—— **antd 原生自绘**，不嵌第三方界面。
@@ -57,20 +62,16 @@ import { tokens } from '../theme/tokens';
 type OpKey =
   | 'merge'
   | 'split'
-  | 'split-count'
   | 'split-chapters'
-  | 'split-poster'
-  | 'auto-split'
   | 'rotate'
   | 'rearrange'
   | 'remove-pages'
   | 'compress'
-  | 'repair'
   | 'add-password'
   | 'remove-password'
   | 'sanitize';
 
-/** 操作分组：按实验室的实际流程排，不按 Stirling 的菜单排。 */
+/** 操作分组：按实验室的实际流程排（全部由门户原生 PDF 引擎处理，零外部容器依赖）。 */
 type GroupKey = 'organize' | 'edit' | 'secure';
 
 interface OpField {
@@ -91,7 +92,6 @@ interface Op {
   icon: React.ReactNode;
   hint: string;
   fields?: OpField[];
-  /** 返回 zip（多文件输出）时给出更准确的措辞 */
   zip?: boolean;
 }
 
@@ -106,7 +106,7 @@ const OPS: Op[] = [
     key: 'merge',
     group: 'organize',
     label: '合并',
-    path: '/api/v1/general/merge-pdfs',
+    path: '/merge',
     multi: true,
     icon: <MergeCellsOutlined />,
     hint: '把多份 PDF 按选择顺序合成一份（顺序 = 上传顺序）。',
@@ -114,84 +114,35 @@ const OPS: Op[] = [
   {
     key: 'split',
     group: 'organize',
-    label: '拆页',
-    path: '/api/v1/general/split-pages',
+    label: '拆分 / 提取页',
+    path: '/split',
     multi: false,
     zip: true,
     icon: <ScissorOutlined />,
-    hint: '按横切/纵切把一页分成多份（海报拼版前的准备）。',
+    hint: '填写「提取页码」输出单份 PDF；留空则按「每份页数」打包成 ZIP。',
     fields: [
-      {
-        name: 'horizontal',
-        label: '切分方向',
-        kind: 'select',
-        options: [
-          { value: 'horizontal', label: '横向（左右分栏）' },
-          { value: 'vertical', label: '纵向（上下分栏）' },
-        ],
-      },
-    ],
-  },
-  {
-    key: 'split-count',
-    group: 'organize',
-    label: '按份数拆',
-    path: '/api/v1/general/split-by-size-or-count',
-    multi: false,
-    zip: true,
-    icon: <ScissorOutlined />,
-    hint: '按"每份几页"或"每份多大"把整份拆成若干份。',
-    fields: [
-      {
-        name: 'splitType',
-        label: '拆分依据',
-        kind: 'select',
-        options: [
-          { value: 'size', label: '按大小' },
-          { value: 'count', label: '按页数' },
-        ],
-      },
-      { name: 'splitValue', label: '数值（MB 或 页数）', kind: 'number' },
+      { name: 'pageNumbers', label: '提取页码（可选，如 1-3,5）', kind: 'text', placeholder: '留空则按每份页数拆分' },
+      { name: 'splitValue', label: '每份页数（留空提取页码时生效）', kind: 'number', placeholder: '默认 1' },
     ],
   },
   {
     key: 'split-chapters',
     group: 'organize',
     label: '按章节拆',
-    path: '/api/v1/general/split-pdf-by-chapters',
+    path: '/split-chapters',
     multi: false,
     zip: true,
     icon: <FolderOpenOutlined />,
-    hint: '按 PDF 书签（大纲）拆成章节 —— 综述、论文的附录最好用。',
-  },
-  {
-    key: 'split-poster',
-    group: 'organize',
-    label: '海报拼版',
-    path: '/api/v1/general/split-for-poster-print',
-    multi: false,
-    zip: true,
-    icon: <ScissorOutlined />,
-    hint: '把几页拼成一张大海报（学术海报）。',
-  },
-  {
-    key: 'auto-split',
-    group: 'organize',
-    label: '自动拆页',
-    path: '/api/v1/misc/auto-split-pdf',
-    multi: false,
-    zip: true,
-    icon: <ScissorOutlined />,
-    hint: '自动识别页面边界拆开（扫描件常见）。',
+    hint: '按 PDF 顶层书签（大纲）拆成章节压缩包 —— 综述与论文附录常用。',
   },
   {
     key: 'rotate',
     group: 'edit',
     label: '旋转',
-    path: '/api/v1/general/rotate-pdf',
+    path: '/rotate',
     multi: false,
     icon: <ToolOutlined />,
-    hint: '把整份转 90/180/270 度（扫描方向反了）。',
+    hint: '顺时针旋转整份 PDF 90° / 180° / 270°。',
     fields: [
       {
         name: 'angle',
@@ -209,19 +160,22 @@ const OPS: Op[] = [
     key: 'rearrange',
     group: 'edit',
     label: '重排',
-    path: '/api/v1/general/rearrange-pages',
+    path: '/rearrange',
     multi: false,
     icon: <MergeCellsOutlined />,
-    hint: '按页码顺序重新排列页面（抽页后重新装订）。',
+    hint: '按自定义页码重排页面（填 reverse 倒序，或 1 基页码如 3,1,2）。',
+    fields: [
+      { name: 'pageOrder', label: '新页码顺序', kind: 'text', placeholder: 'reverse 或 3,1,2' },
+    ],
   },
   {
     key: 'remove-pages',
     group: 'edit',
     label: '删页',
-    path: '/api/v1/general/remove-pages',
+    path: '/remove-pages',
     multi: false,
     icon: <ScissorOutlined />,
-    hint: '删掉指定页（填页码，逗号分隔，如 1,3,5）。',
+    hint: '删掉指定页（支持逗号与区间，如 1,3,5-7）。',
     fields: [
       {
         name: 'pageNumbers',
@@ -236,64 +190,57 @@ const OPS: Op[] = [
     key: 'compress',
     group: 'edit',
     label: '压缩',
-    path: '/api/v1/misc/compress-pdf',
+    path: '/compress',
     multi: false,
     icon: <CompressOutlined />,
-    hint: '降低体积，便于投稿与传阅。',
+    hint: '无损内容流压缩与重复对象去重，便于投稿与传阅。',
     fields: [
       {
         name: 'level',
         label: '压缩强度',
         kind: 'select',
         options: [
-          { value: 1, label: '轻度（几乎无损）' },
+          { value: 1, label: '轻度' },
           { value: 3, label: '中度' },
-          { value: 5, label: '重度（最小体积）' },
+          { value: 5, label: '重度（最高压缩比）' },
         ],
       },
     ],
   },
   {
-    key: 'repair',
-    group: 'edit',
-    label: '修复',
-    path: '/api/v1/misc/repair',
-    multi: false,
-    icon: <ToolOutlined />,
-    hint: '修复损坏的 PDF（有些编辑器的产物会坏）。',
-  },
-  {
     key: 'add-password',
     group: 'secure',
     label: '加密码',
-    path: '/api/v1/security/add-password',
+    path: '/add-password',
     multi: false,
     icon: <SafetyCertificateOutlined />,
-    hint: '给 PDF 加上打开口令（分享敏感材料时用）。',
+    hint: '使用 AES-256 为 PDF 加上打开口令（分享敏感材料时用）。',
     fields: [{ name: 'password', label: '打开口令', kind: 'text', required: true }],
   },
   {
     key: 'remove-password',
     group: 'secure',
     label: '去密码',
-    path: '/api/v1/security/remove-password',
+    path: '/remove-password',
     multi: false,
     icon: <SafetyCertificateOutlined />,
-    hint: '去掉已知的打开口令。',
+    hint: '使用已知口令解除 PDF 加密。',
     fields: [{ name: 'password', label: '原口令', kind: 'text', required: true }],
   },
   {
     key: 'sanitize',
     group: 'secure',
     label: '净化',
-    path: '/api/v1/security/sanitize-pdf',
+    path: '/sanitize',
     multi: false,
     icon: <SafetyCertificateOutlined />,
-    hint: '去掉文档里的脚本与元数据（对外分享前做一次）。',
+    hint: '清除作者/软件元数据、嵌入脚本与批注（对外分享前做一次）。',
   },
 ];
 
 export default function PdfTools() {
+  const navigate = useNavigate();
+  const [securePickerOpen, setSecurePickerOpen] = useState(false);
   const { message } = App.useApp();
   const [searchParams] = useSearchParams();
   /**
@@ -318,16 +265,7 @@ export default function PdfTools() {
   // 从文件存储自动带入的那份文件：取回来放进待处理列表。
   const incomingFile = useQuery({
     queryKey: ['pdf-incoming', incoming.id],
-    queryFn: async () => {
-      const res = await fetch(`/api/files/${encodeURIComponent(incoming.id)}/download`, {
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('取回文件失败');
-      const blob = await res.blob();
-      return new File([blob], incoming.name || 'document.pdf', {
-        type: blob.type || 'application/pdf',
-      });
-    },
+    queryFn: () => fetchIncomingPdfFile(incoming.id, incoming.name),
     enabled: Boolean(incoming.id),
     staleTime: 60_000,
     retry: false,
@@ -359,35 +297,15 @@ export default function PdfTools() {
 
   const run = useMutation({
     mutationFn: async (values: Record<string, unknown>) => {
-      const picked = files.filter((f) => f.originFileObj);
+      const picked = files.map((f) => f.originFileObj as File | undefined).filter((f): f is File => Boolean(f));
       if (!picked.length) throw new Error('请先选择文件');
-      const form = new FormData();
-      for (const f of picked) {
-        // 每个文件都用同一个字段名 fileInput（后端按重复字段收集）
-        form.append('fileInput', f.originFileObj as File);
-      }
+      const fields: Record<string, string> = {};
       for (const f of current.fields ?? []) {
         const v = values[f.name];
         if (v === undefined || v === null || v === '') continue;
-        form.append(f.name, String(v));
+        fields[f.name] = String(v);
       }
-      const res = await fetch(`/pdf-api${current.path.replace(/^\/api\/v1/, '')}`, {
-        method: 'POST',
-        body: form,
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-          const body = await res.json();
-          detail = body?.detail ?? body?.message ?? body?.title ?? detail;
-        } catch {
-          /* 非 JSON 错误体 */
-        }
-        throw new Error(detail);
-      }
-      const blob = await res.blob();
-      return { url: URL.createObjectURL(blob), zip: blob.type.includes('zip') };
+      return runNativePdfOp(current.path, picked, fields);
     },
     onSuccess: (r) => {
       const ext = r.zip ? 'zip' : 'pdf';
@@ -443,8 +361,18 @@ export default function PdfTools() {
 
   return (
     <PageShell
-      title="PDF 工具箱"
+      title={<Space size={10} align="center"><PdfToolsIcon size={28} /><span>PDF 工具箱</span></Space>}
       description="论文 PDF 的整理、编辑与安全处理 —— 全部在本机完成，文件不出内网。"
+      extra={
+        <Space wrap>
+          <Button icon={<SafetyCertificateOutlined />} onClick={() => setSecurePickerOpen(true)}>
+            从安全空间选 PDF
+          </Button>
+          <Button icon={<TranslationOutlined />} onClick={() => navigate('/translate')}>
+            去全文翻译
+          </Button>
+        </Space>
+      }
     >
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={9}>
@@ -552,6 +480,22 @@ export default function PdfTools() {
           </Card>
         </Col>
       </Row>
+      <SecureFilePickerModal
+        open={securePickerOpen}
+        onClose={() => setSecurePickerOpen(false)}
+        accept=".pdf"
+        selectLabel="解密载入 PDF"
+        onSelect={({ file: pickedFile }) => {
+          const item = {
+            uid: `cas-${Date.now()}`,
+            name: pickedFile.name,
+            size: pickedFile.size,
+            type: pickedFile.type || 'application/pdf',
+            originFileObj: pickedFile,
+          } as unknown as UploadFile;
+          setFiles((prev) => (OPS.find((o) => o.key === op)?.multi ? [...prev, item] : [item]));
+        }}
+      />
     </PageShell>
   );
 }

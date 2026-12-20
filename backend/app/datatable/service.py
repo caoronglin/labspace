@@ -847,8 +847,34 @@ def export_rows(table_id: int, user: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_NUMERIC_RE_STR = r"^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$"
+
+
+def sanitize_export_cell(value: Any) -> str:
+    """防 CSV / Excel 公式注入：对以 =/+/-/@/\t/\r 开头的非纯数字文本加前导单引号。"""
+    import re as _re
+
+    text = str(value if value is not None else "")
+    if not text:
+        return ""
+    stripped = text.lstrip(" ")
+    if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
+        if _re.match(_NUMERIC_RE_STR, text.strip()):
+            return text
+        return "'" + text
+    return text
+
+
+def safe_sheet_title(name: str) -> str:
+    """清理 openpyxl 禁止的工作表字符（[ ] : * ? / \\）并截断至 31 字符。"""
+    import re as _re
+
+    cleaned = _re.sub(r"[\[\]:*?\\/]", "_", str(name or "")).strip().strip("'")
+    return cleaned[:31] or "Sheet1"
+
+
 def _csv_cell(value: str) -> str:
-    text = str(value or "")
+    text = sanitize_export_cell(value)
     if any(ch in text for ch in (",", '"', "\n", "\r")):
         return '"' + text.replace('"', '""') + '"'
     return text

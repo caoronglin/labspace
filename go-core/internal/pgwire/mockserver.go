@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -21,6 +22,7 @@ func base64Std(b []byte) string     { return base64.StdEncoding.EncodeToString(b
 func fromBase64Std(s string) []byte { b, _ := base64.StdEncoding.DecodeString(s); return b }
 
 type MockServer struct {
+	mu      sync.Mutex
 	ln      net.Listener
 	t       *testing.T
 	auth    string // trust | cleartext | md5 | scram
@@ -73,13 +75,25 @@ func readStartup(r io.Reader) ([]byte, error) {
 
 // SetReply installs a custom result-set writer for subsequent Sync messages.
 // The callback receives the last Parse'd query text.
-func (m *MockServer) SetReply(fn func(query string, conn net.Conn) error) { m.replyFn = fn }
+func (m *MockServer) SetReply(fn func(query string, conn net.Conn) error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.replyFn = fn
+}
 
 // Queries returns the SQL text of every Parse message seen so far.
-func (m *MockServer) Queries() []string { return append([]string(nil), m.queries...) }
+func (m *MockServer) Queries() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.queries...)
+}
 
 // Params returns the bound parameters of every Bind message seen so far.
-func (m *MockServer) Params() [][]string { return append([][]string(nil), m.params...) }
+func (m *MockServer) Params() [][]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([][]string(nil), m.params...)
+}
 
 func (m *MockServer) serve() {
 	for {
@@ -90,7 +104,9 @@ func (m *MockServer) serve() {
 		go func() {
 			defer conn.Close()
 			if e := m.handle(conn); e != nil && !errors.Is(e, io.EOF) {
+				m.mu.Lock()
 				m.err = e
+				m.mu.Unlock()
 			}
 		}()
 	}
@@ -272,9 +288,14 @@ func (m *MockServer) handle(conn net.Conn) error {
 		switch h[0] {
 		case 'P': // Parse: "" + query + 0,0
 			q := readCString(body, 1) // skip statement name cstring
+			m.mu.Lock()
 			m.queries = append(m.queries, q)
+			m.mu.Unlock()
 		case 'B': // Bind: collect text params
-			m.params = append(m.params, parseBindParams(body))
+			bp := parseBindParams(body)
+			m.mu.Lock()
+			m.params = append(m.params, bp)
+			m.mu.Unlock()
 		case 'D': // Describe: portal/statement kind + name; no reply until Sync
 		case 'E': // Execute: portal name (cstring) + max rows (int32)
 			// Execute 的 body 必须至少 5 字节：portal 名（含结尾 0）+ max rows。
@@ -284,12 +305,15 @@ func (m *MockServer) handle(conn net.Conn) error {
 				return fmt.Errorf("bad Execute message: %d bytes", len(body))
 			}
 		case 'S': // Sync: reply with a result set + ReadyForQuery
+			m.mu.Lock()
 			last := ""
 			if len(m.queries) > 0 {
 				last = m.queries[len(m.queries)-1]
 			}
-			if m.replyFn != nil {
-				if err := m.replyFn(last, conn); err != nil {
+			fn := m.replyFn
+			m.mu.Unlock()
+			if fn != nil {
+				if err := fn(last, conn); err != nil {
 					return err
 				}
 			} else if err := m.reply(conn, last); err != nil {

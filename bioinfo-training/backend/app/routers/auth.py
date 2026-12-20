@@ -22,6 +22,7 @@ from ..models import ROLE_STUDENT, User, UserProfile
 from ..oidc import OidcError, client
 from ..rbac import effective_roles, roles_from_claims
 from ..security import (
+    require_csrf,
     clear_session_cookies,
     create_session,
     current_session,
@@ -132,16 +133,25 @@ def _upsert_user(db: Session, claims: dict[str, Any], userinfo: dict[str, Any]) 
     return user
 
 
+def _safe_redirect_target(raw: str | None) -> str:
+    """只允许站内相对路径，拒绝协议相对地址、反斜杠与 ASCII 控制字符（防开放重定向与头注入）。"""
+    target = (raw or "/").strip()
+    if (
+        not target.startswith("/")
+        or target.startswith("//")
+        or any(ch == "\\" or ord(ch) < 32 or ord(ch) == 127 for ch in target)
+    ):
+        return "/"
+    return target[:2048]
+
+
 @router.get("/login")
 def login(request: Request, redirect: str | None = None, back: str | None = None) -> Response:
     settings = get_settings()
     state = secrets.token_urlsafe(24)
     verifier, challenge = client.make_pkce()
     issuer, redirect_uri = _entry(request)
-    target = redirect or back or "/"
-    # 只允许站内相对路径，避免开放重定向；相对路径同时保留当前访问主机
-    if not target.startswith("/") or target.startswith("//"):
-        target = "/"
+    target = _safe_redirect_target(redirect or back)
     payload = {
         "state": state,
         "verifier": verifier,
@@ -213,7 +223,7 @@ def callback(request: Request, code: str | None = None, state: str | None = None
 
 
 @router.post("/logout")
-def logout(request: Request, db: Session = Depends(get_db)) -> Response:
+def logout(request: Request, db: Session = Depends(get_db), _: None = Depends(require_csrf)) -> Response:
     revoke_session(db, request)
     resp = JSONResponse({"ok": True})
     clear_session_cookies(resp)

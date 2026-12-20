@@ -325,6 +325,7 @@ export interface AdminInfo {
   host?: { platform?: string; python?: string; hostname?: string };
   disk: { total: number; used: number; free: number; mount?: string };
   containers: string[];
+  containersMeta?: { available: boolean; runtime: string; generatedAt: string | null; stale: boolean; count?: number; detail?: string };
   auth: { provider: string; issuer: string; clientId: string };
   roles: { admin: string[]; teacher: string[] };
   [key: string]: unknown;
@@ -753,6 +754,7 @@ export interface Me {
   isTeacher?: boolean;
   /** 系统管理员（lab-superadmin）：在平台管理员之上，能执行平台级运维操作。 */
   isSuperAdmin?: boolean;
+  permissions?: string[];
   canDispatch?: boolean;
   /** 初始口令还没改：前端必须弹不可关闭的改密框。 */
   mustChangePassword?: boolean;

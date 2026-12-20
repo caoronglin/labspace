@@ -19,6 +19,8 @@ const Lab = lazy(() => import('../pages/Lab'));
 const Drawio = lazy(() => import('../pages/Drawio'));
 const PlotStudio = lazy(() => import('../pages/PlotStudio'));
 const BioTools = lazy(() => import('../pages/BioTools'));
+const GenomeBrowser = lazy(() => import('../pages/GenomeBrowser'));
+const BioNav = lazy(() => import('../pages/BioNav'));
 const Genomes = lazy(() => import('../pages/Genomes'));
 const Colors = lazy(() => import('../pages/Colors'));
 const Translate = lazy(() => import('../pages/Translate'));
@@ -148,6 +150,8 @@ export function AppRoutes() {
             <Route path="/databases" element={<Databases />} />
             <Route path="/genomes" element={<Genomes />} />
             <Route path="/bio-tools" element={<BioTools />} />
+            <Route path="/genome-browser" element={<GenomeBrowser />} />
+            <Route path="/bio-nav" element={<BioNav />} />
             <Route path="/help" element={<Help />} />
             <Route path="/files" element={<Files />} />
             <Route path="/seeds" element={<SeedStore />} />

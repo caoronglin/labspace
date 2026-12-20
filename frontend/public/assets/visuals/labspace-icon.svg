@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .bg-top { stop-color: #F4F7FF; }
+    .bg-bot { stop-color: #DCE6FF; }
+    .rim { stroke: #7C9EF8; stroke-opacity: 0.72; }
+    .acc-a { stop-color: #224AC4; }
+    .acc-b { stop-color: #0D9488; }
+    .spark { fill: #EA580C; }
+    @media (prefers-color-scheme: dark) {
+      .bg-top { stop-color: #1D263B; }
+      .bg-bot { stop-color: #0F1524; }
+      .rim { stroke: #4F7DF3; stroke-opacity: 0.48; }
+      .acc-a { stop-color: #60A5FA; }
+      .acc-b { stop-color: #2DD4BF; }
+      .spark { fill: #FF6B4A; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" class="bg-top"/>
+      <stop offset="100%" class="bg-bot"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" class="acc-a"/>
+      <stop offset="100%" class="acc-b"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" class="rim" stroke-width="1.6"/>
+  <path d="M8 42 C14 31, 20 31, 24 41 C28 50, 36 50, 40 41 C44 31, 50 31, 56 42" fill="none" stroke="url(#g)" stroke-width="3.6" stroke-linecap="round" opacity="0.62"/>
+  <path d="M8 34 C14 45, 20 45, 24 34 L30 16 C31 13, 33 13, 34 16 L40 34 C44 45, 50 45, 56 34" fill="none" stroke="url(#g)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="14" r="3.8" class="spark"/>
+</svg>

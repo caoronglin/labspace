@@ -66,7 +66,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="生物信息学实习实训平台 API",
-    version="2026.11.24",
+    version="2026.12.0",
     description="原生 Debian 部署的生物信息学实习实训后端",
     lifespan=lifespan,
 )
@@ -122,7 +122,7 @@ def meta() -> dict:
     settings = get_settings()
     return {
         "appName": settings.app_name,
-        "version": "2026.11.24",
+        "version": "2026.12.0",
         "locale": "zh-CN",
         "environment": {
             "id": settings.mamba_env_name,
@@ -199,17 +199,20 @@ def _seed_resource_profiles() -> None:
 
 
 def _current_env_version() -> str:
-    with SessionLocal() as db:
-        from sqlalchemy import select
+    try:
+        with SessionLocal() as db:
+            from sqlalchemy import select
 
-        from .models import EnvironmentVersion
+            from .models import EnvironmentVersion
 
-        row = db.scalar(
-            select(EnvironmentVersion)
-            .where(EnvironmentVersion.environment_id == get_settings().mamba_env_name)
-            .order_by(EnvironmentVersion.created_at.desc())
-        )
-        return row.version if row else "unknown"
+            row = db.scalar(
+                select(EnvironmentVersion)
+                .where(EnvironmentVersion.environment_id == get_settings().mamba_env_name)
+                .order_by(EnvironmentVersion.created_at.desc())
+            )
+            return row.version if row else "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
 
 
 def _record_environment_version() -> None:

@@ -124,7 +124,7 @@ export default function Commands() {
                   <Card
                     size="small"
                     title={`命令列表（${data?.matched ?? 0}）`}
-                    styles={{ body: { maxHeight: 'calc(100vh - 300px)', minHeight: 420, overflow: 'auto' } }}
+                    styles={{ body: { maxHeight: 'calc(100dvh - 300px)', minHeight: 420, overflow: 'auto' } }}
                   >
                     {isLoading ? (
                       <Flex justify="center" style={{ padding: 30 }}>

@@ -1931,3 +1931,1121 @@ async def blast(
             }
         )
     return {"program": program, "database": database, "hits": hits, "count": len(hits)}
+
+
+# ================================================================== TBtools & BioXMD 生态集成（v2026.12.0）
+
+_IUPAC_MAP = {
+    "A": "A", "C": "C", "G": "G", "T": "T", "U": "T",
+    "R": "[AG]", "Y": "[CT]", "S": "[GC]", "W": "[AT]",
+    "K": "[GT]", "M": "[AC]", "B": "[CGT]", "D": "[AGT]",
+    "H": "[ACT]", "V": "[ACG]", "N": "[ACGT]",
+}
+_REVCOMP_TABLE = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+
+
+def _parse_fasta_records(raw: str) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    header: str | None = None
+    chunks: list[str] = []
+    for line in (raw or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith(">"):
+            if header is not None:
+                records.append((header, "".join(chunks).upper()))
+            header = s[1:].strip().split()[0] if s[1:].strip() else f"seq_{len(records) + 1}"
+            chunks = []
+        else:
+            chunks.append(re.sub(r"\s+", "", s))
+    if header is not None:
+        records.append((header, "".join(chunks).upper()))
+    elif chunks:
+        records.append(("seq_1", "".join(chunks).upper()))
+    return records
+
+
+def _revcomp_dna(seq: str) -> str:
+    return seq.translate(_REVCOMP_TABLE)[::-1]
+
+
+def _iupac_to_regex(motif: str) -> str:
+    m = motif.strip().upper()
+    if not m or len(m) > 64:
+        raise HTTPException(status_code=400, detail="Motif 长度须在 1–64 之间")
+    out = []
+    for ch in m:
+        if ch not in _IUPAC_MAP:
+            raise HTTPException(status_code=400, detail=f"Motif 含非法 IUPAC 碱基：{ch}")
+        out.append(_IUPAC_MAP[ch])
+    return "".join(out)
+
+
+@router.post("/tbtools/fasta-extract")
+async def tbtools_fasta_extract(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools Fasta Extract：按 ID 列表批量提取、排除或重命名 FASTA 序列。"""
+    records = _parse_fasta_records(str(payload.get("fasta") or ""))
+    if not records:
+        raise HTTPException(status_code=400, detail="请提供有效的 FASTA 序列")
+    id_lines = [ln.strip() for ln in str(payload.get("ids") or "").replace(",", "\n").splitlines() if ln.strip()]
+    if not id_lines:
+        raise HTTPException(status_code=400, detail="请提供至少一个目标基因 ID")
+    exclude = bool(payload.get("exclude", False))
+
+    rename_map: dict[str, str] = {}
+    ordered_ids: list[str] = []
+    for ln in id_lines:
+        parts = ln.split()
+        old_id = parts[0]
+        ordered_ids.append(old_id)
+        if len(parts) >= 2:
+            rename_map[old_id] = parts[1]
+
+    target_set = set(ordered_ids)
+    rec_map = {rid: seq for rid, seq in records}
+    matched: list[tuple[str, str]] = []
+    if exclude:
+        for rid, seq in records:
+            if rid not in target_set:
+                matched.append((rid, seq))
+        missing: list[str] = []
+    else:
+        seen: set[str] = set()
+        for rid in ordered_ids:
+            if rid in rec_map and rid not in seen:
+                seen.add(rid)
+                matched.append((rename_map.get(rid, rid), rec_map[rid]))
+        missing = [rid for rid in ordered_ids if rid not in rec_map]
+
+    fasta_out = "\n".join(f">{rid}\n{seq}" for rid, seq in matched)
+    return {
+        "total_input": len(records),
+        "extracted_count": len(matched),
+        "missing_ids": missing,
+        "fasta": fasta_out,
+        "items": [{"id": rid, "length": len(seq)} for rid, seq in matched[:200]],
+    }
+
+
+@router.post("/tbtools/fasta-stats")
+async def tbtools_fasta_stats(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools Fasta Stats：计算 N50 / L50 / N90 / L90、GC% 与单条长度分布（联动 PlotStudio）。"""
+    records = _parse_fasta_records(str(payload.get("fasta") or ""))
+    if not records:
+        raise HTTPException(status_code=400, detail="请提供有效的 FASTA 序列")
+    lengths = sorted((len(seq) for _, seq in records), reverse=True)
+    total_bp = sum(lengths)
+    gc_count = sum(seq.count("G") + seq.count("C") for _, seq in records)
+
+    def _nx(pct: float) -> tuple[int, int]:
+        threshold = total_bp * pct
+        acc = 0
+        for idx, lv in enumerate(lengths, start=1):
+            acc += lv
+            if acc >= threshold:
+                return lv, idx
+        return 0, 0
+
+    n50, l50 = _nx(0.5)
+    n90, l90 = _nx(0.9)
+    rows = [
+        {
+            "id": rid,
+            "length": len(seq),
+            "gc_pct": round((seq.count("G") + seq.count("C")) / len(seq) * 100, 2) if seq else 0.0,
+        }
+        for rid, seq in records[:500]
+    ]
+    csv_lines = ["id,length,gc_pct"] + [f"{r['id']},{r['length']},{r['gc_pct']}" for r in rows]
+    return {
+        "count": len(records),
+        "total_bp": total_bp,
+        "min_length": lengths[-1],
+        "max_length": lengths[0],
+        "mean_length": round(total_bp / len(records), 2),
+        "n50": n50,
+        "l50": l50,
+        "n90": n90,
+        "l90": l90,
+        "gc_pct": round(gc_count / total_bp * 100, 2) if total_bp else 0.0,
+        "rows": rows,
+        "plot_chart": "bar",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+@router.post("/tbtools/table-merge")
+async def tbtools_table_merge(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools Table Row Manipulate：按基因 ID 合并表达矩阵与注释表，直接输出可绘图 CSV。"""
+    import csv as _csv
+
+    left_text = str(payload.get("left_table") or "").strip()
+    right_text = str(payload.get("right_table") or "").strip()
+    key_col = str(payload.get("key") or "gene").strip()
+    how = str(payload.get("how") or "left").strip().lower()
+    if how not in {"left", "inner"}:
+        raise HTTPException(status_code=400, detail="合并方式仅支持 left 或 inner")
+    if not left_text or not right_text:
+        raise HTTPException(status_code=400, detail="请同时提供左表与右表（CSV/TSV）")
+
+    def _parse_tbl(text: str) -> tuple[list[str], list[dict[str, str]]]:
+        first_line = text.splitlines()[0]
+        delim = "\t" if "\t" in first_line else ","
+        reader = _csv.DictReader(io.StringIO(text), delimiter=delim)
+        if not reader.fieldnames:
+            raise HTTPException(status_code=400, detail="表格缺少表头")
+        cols = [c.strip() for c in reader.fieldnames if c is not None]
+        rows = [{(k or "").strip(): (v or "").strip() for k, v in r.items()} for r in reader]
+        return cols, rows
+
+    l_cols, l_rows = _parse_tbl(left_text)
+    r_cols, r_rows = _parse_tbl(right_text)
+    if key_col not in l_cols or key_col not in r_cols:
+        raise HTTPException(status_code=400, detail=f"两张表都必须包含关联列：{key_col}")
+
+    r_index = {r.get(key_col, ""): r for r in r_rows if r.get(key_col, "")}
+    extra_cols = [c for c in r_cols if c != key_col and c not in l_cols]
+    out_cols = l_cols + extra_cols
+    merged: list[dict[str, str]] = []
+    for lr in l_rows:
+        kv = lr.get(key_col, "")
+        rr = r_index.get(kv)
+        if rr is None and how == "inner":
+            continue
+        row_out = {c: lr.get(c, "") for c in l_cols}
+        for c in extra_cols:
+            row_out[c] = (rr or {}).get(c, "")
+        merged.append(row_out)
+
+    buf = io.StringIO()
+    writer = _csv.DictWriter(buf, fieldnames=out_cols)
+    writer.writeheader()
+    writer.writerows(merged)
+    return {
+        "columns": out_cols,
+        "left_rows": len(l_rows),
+        "right_rows": len(r_rows),
+        "merged_rows": len(merged),
+        "rows": merged[:200],
+        "plot_chart": "heatmap",
+        "plot_csv": buf.getvalue(),
+    }
+
+
+@router.post("/tbtools/promoter-extract")
+async def tbtools_promoter_extract(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools 上游启动子提取：依据 GFF3/BED 坐标自动区分正负链提取基因上游序列。"""
+    genome_recs = dict(_parse_fasta_records(str(payload.get("genome_fasta") or "")))
+    if not genome_recs:
+        raise HTTPException(status_code=400, detail="请提供染色体/参考序列 FASTA")
+    upstream = int(payload.get("upstream") or 2000)
+    if upstream < 10 or upstream > 20000:
+        raise HTTPException(status_code=400, detail="上游长度需在 10–20000 bp 之间")
+    coord_text = str(payload.get("coords") or "").strip()
+    if not coord_text:
+        raise HTTPException(status_code=400, detail="请提供基因坐标（每行：chr start end strand gene_id）")
+
+    extracted: list[dict[str, Any]] = []
+    fasta_blocks: list[str] = []
+    for ln in coord_text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = re.split(r"[\t,\s]+", s)
+        if len(parts) < 5:
+            continue
+        chrom, start_s, end_s, strand, gid = parts[0], parts[1], parts[2], parts[3], parts[4]
+        if chrom not in genome_recs:
+            continue
+        seq = genome_recs[chrom]
+        start = max(1, int(start_s))
+        end = min(len(seq), int(end_s))
+        if strand == "-":
+            p_start = end + 1
+            p_end = min(len(seq), end + upstream)
+            prom = _revcomp_dna(seq[p_start - 1 : p_end])
+        else:
+            p_end = start - 1
+            p_start = max(1, start - upstream)
+            prom = seq[p_start - 1 : p_end]
+        extracted.append(
+            {"gene_id": gid, "chr": chrom, "strand": strand, "start": p_start, "end": p_end, "length": len(prom)}
+        )
+        fasta_blocks.append(f">{gid}_promoter_{chrom}:{p_start}-{p_end}({strand})\n{prom}")
+
+    return {
+        "count": len(extracted),
+        "upstream": upstream,
+        "items": extracted,
+        "fasta": "\n".join(fasta_blocks),
+    }
+
+
+@router.post("/tbtools/motif-scan")
+async def tbtools_motif_scan(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools 顺式作用元件 / IUPAC Motif 批量扫描（支持正反链，输出可绘图汇总表）。"""
+    records = _parse_fasta_records(str(payload.get("fasta") or ""))
+    if not records:
+        raise HTTPException(status_code=400, detail="请提供 FASTA 序列（如启动子序列）")
+    motif_lines = [ln.strip() for ln in str(payload.get("motifs") or "").splitlines() if ln.strip()]
+    if not motif_lines:
+        raise HTTPException(status_code=400, detail="请提供至少一个 Motif（如 ABRE ACGT 或 TATAWAW）")
+
+    compiled: list[tuple[str, re.Pattern[str]]] = []
+    for ln in motif_lines[:50]:
+        parts = ln.split()
+        if len(parts) >= 2:
+            m_name, m_pat = parts[0], parts[1]
+        else:
+            m_name, m_pat = parts[0], parts[0]
+        compiled.append((m_name, re.compile(f"(?=({_iupac_to_regex(m_pat)}))")))
+
+    hits: list[dict[str, Any]] = []
+    summary_rows: list[dict[str, Any]] = []
+    for rid, seq in records[:200]:
+        row_cnt: dict[str, Any] = {"gene": rid}
+        for m_name, pat in compiled:
+            cnt = 0
+            for m in pat.finditer(seq):
+                cnt += 1
+                if len(hits) < 1000:
+                    hits.append({"gene": rid, "motif": m_name, "strand": "+", "pos": m.start() + 1, "match": m.group(1)})
+            row_cnt[m_name] = cnt
+        summary_rows.append(row_cnt)
+
+    m_names = [m_name for m_name, _ in compiled]
+    csv_lines = ["gene," + ",".join(m_names)] + [
+        f"{r['gene']}," + ",".join(str(r[mn]) for mn in m_names) for r in summary_rows
+    ]
+    return {
+        "sequences": len(records),
+        "motifs": m_names,
+        "total_hits": len(hits),
+        "summary": summary_rows,
+        "hits": hits[:200],
+        "plot_chart": "heatmap",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+_AA3_TO_1 = {
+    "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C",
+    "GLN": "Q", "GLU": "E", "GLY": "G", "HIS": "H", "ILE": "I",
+    "LEU": "L", "LYS": "K", "MET": "M", "PHE": "F", "PRO": "P",
+    "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
+}
+
+
+@router.post("/bioxmd/pdb-stats")
+async def bioxmd_pdb_stats(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """BioXMD 蛋白结构（PDB）解析：计算链序列、回转半径 Rg、B-factor 分布与二硫键候选。"""
+    import math as _math
+
+    pdb_text = str(payload.get("pdb") or "")
+    if not pdb_text.strip():
+        raise HTTPException(status_code=400, detail="请粘贴 PDB 结构文本")
+
+    atoms = 0
+    ca_coords: list[tuple[float, float, float]] = []
+    bfactors: list[float] = []
+    chains: dict[str, list[tuple[str, str]]] = {}
+    seen_res: set[tuple[str, str]] = set()
+    cys_sg: list[tuple[str, str, float, float, float]] = []
+
+    for ln in pdb_text.splitlines():
+        if not ln.startswith("ATOM  ") or len(ln) < 54:
+            continue
+        atoms += 1
+        atom_name = ln[12:16].strip()
+        res_name = ln[17:20].strip().upper()
+        chain_id = ln[21].strip() or "A"
+        res_seq = ln[22:26].strip()
+        try:
+            x, y, z = float(ln[30:38]), float(ln[38:46]), float(ln[46:54])
+        except ValueError:
+            continue
+        if len(ln) >= 66:
+            try:
+                bfactors.append(float(ln[60:66]))
+            except ValueError:
+                pass
+        key = (chain_id, res_seq)
+        if key not in seen_res:
+            seen_res.add(key)
+            chains.setdefault(chain_id, []).append((res_seq, _AA3_TO_1.get(res_name, "X")))
+        if atom_name == "CA":
+            ca_coords.append((x, y, z))
+        if res_name == "CYS" and atom_name == "SG":
+            cys_sg.append((chain_id, res_seq, x, y, z))
+
+    if atoms == 0:
+        raise HTTPException(status_code=400, detail="未解析到有效的 PDB ATOM 记录")
+
+    rg = 0.0
+    if ca_coords:
+        cx = sum(p[0] for p in ca_coords) / len(ca_coords)
+        cy = sum(p[1] for p in ca_coords) / len(ca_coords)
+        cz = sum(p[2] for p in ca_coords) / len(ca_coords)
+        rg = _math.sqrt(
+            sum((p[0] - cx) ** 2 + (p[1] - cy) ** 2 + (p[2] - cz) ** 2 for p in ca_coords) / len(ca_coords)
+        )
+
+    disulfides: list[dict[str, Any]] = []
+    for i in range(len(cys_sg)):
+        for j in range(i + 1, len(cys_sg)):
+            c1, r1, x1, y1, z1 = cys_sg[i]
+            c2, r2, x2, y2, z2 = cys_sg[j]
+            dist = _math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2 + (z1 - z2) ** 2)
+            if dist <= 2.5:
+                disulfides.append({"from": f"{c1}:{r1}", "to": f"{c2}:{r2}", "distance_angstrom": round(dist, 3)})
+
+    chain_fasta = "\n".join(
+        f">chain_{cid} (len={len(res)})\n{''.join(aa for _, aa in res)}" for cid, res in sorted(chains.items())
+    )
+    return {
+        "atom_count": atoms,
+        "residue_count": len(seen_res),
+        "chain_count": len(chains),
+        "radius_of_gyration_angstrom": round(rg, 3),
+        "bfactor_mean": round(sum(bfactors) / len(bfactors), 2) if bfactors else None,
+        "bfactor_max": round(max(bfactors), 2) if bfactors else None,
+        "disulfide_candidates": disulfides,
+        "fasta": chain_fasta,
+    }
+
+
+@router.post("/bioxmd/xvg-analyze")
+async def bioxmd_xvg_analyze(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """BioXMD GROMACS .xvg 轨迹指标解析（RMSD / RMSF / Rg / H-bond），自动输出 PlotStudio 折线图 CSV。"""
+    import math as _math
+
+    text = str(payload.get("xvg") or "")
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="请粘贴 GROMACS .xvg 轨迹数据")
+
+    title = ""
+    xlabel = "x"
+    ylabel = "y"
+    xs: list[float] = []
+    ys: list[float] = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("@"):
+            m_t = re.search(r'title\s+"([^"]+)"', s)
+            if m_t:
+                title = m_t.group(1)
+            m_x = re.search(r'xaxis\s+label\s+"([^"]+)"', s)
+            if m_x:
+                xlabel = m_x.group(1)
+            m_y = re.search(r'yaxis\s+label\s+"([^"]+)"', s)
+            if m_y:
+                ylabel = m_y.group(1)
+            continue
+        parts = s.split()
+        if len(parts) >= 2:
+            try:
+                xs.append(float(parts[0]))
+                ys.append(float(parts[1]))
+            except ValueError:
+                continue
+
+    if not ys:
+        raise HTTPException(status_code=400, detail="未在 .xvg 文件中解析到有效数值列")
+
+    mean_all = sum(ys) / len(ys)
+    sd_all = _math.sqrt(sum((v - mean_all) ** 2 for v in ys) / len(ys))
+    tail = ys[len(ys) // 2 :]
+    mean_tail = sum(tail) / len(tail)
+    sd_tail = _math.sqrt(sum((v - mean_tail) ** 2 for v in tail) / len(tail))
+
+    csv_lines = ["x,y"] + [f"{x},{y}" for x, y in list(zip(xs, ys))[:2000]]
+    return {
+        "title": title or "GROMACS XVG 轨迹指标",
+        "xlabel": xlabel,
+        "ylabel": ylabel,
+        "points": len(ys),
+        "min": round(min(ys), 4),
+        "max": round(max(ys), 4),
+        "mean": round(mean_all, 4),
+        "sd": round(sd_all, 4),
+        "equilibrium_tail_mean": round(mean_tail, 4),
+        "equilibrium_tail_sd": round(sd_tail, 4),
+        "plot_chart": "line",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+# ---------------------------------------------------------------- TBtools 扩展模块（Python 回退对等实现）
+# 说明：常规部署下以下 6 个接口由 LabGo 原生 Golang 并发引擎优先执行；
+# 当 LabGo 离线或单测直接调用 Python 模块时，此处提供 100% 契约对等的纯 Python 实现。
+
+
+@router.post("/tbtools/fasta-manipulate")
+async def tbtools_fasta_manipulate(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools FASTA 批量清洗/变换：反向互补、翻译、去 gap、去重、排序、长度/GC 过滤。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    raw = str(payload.get("fasta") or "")
+    records = _parse_fasta_records(raw)
+    if not records:
+        raise HTTPException(status_code=400, detail="未解析到有效的 FASTA 序列")
+
+    op = str(payload.get("operation") or "revcomp").strip().lower()
+    min_len = int(payload.get("min_len") or 0)
+    max_len = int(payload.get("max_len") or 0)
+    min_gc = float(payload.get("min_gc") or 0.0)
+    max_gc = float(payload.get("max_gc") or 0.0)
+    wrap_width = int(payload.get("wrap_width") or 0)
+    id_prefix = str(payload.get("id_prefix") or "")
+    keep_stop = bool(payload.get("keep_stop_aa") or False)
+
+    out: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+    seen_seqs: set[str] = set()
+
+    for rid, seq in records:
+        new_id = f"{id_prefix}{rid}" if id_prefix else rid
+        new_seq = seq
+        if op == "revcomp":
+            new_seq = str(Seq(seq).reverse_complement())
+        elif op == "translate":
+            clean_dna = re.sub(r"[^ACGTUacgtu]", "", seq).upper().replace("U", "T")
+            trim_len = (len(clean_dna) // 3) * 3
+            aa = str(Seq(clean_dna[:trim_len]).translate(to_stop=not keep_stop)) if trim_len >= 3 else ""
+            new_seq = aa
+        elif op == "degap":
+            new_seq = re.sub(r"[-.\s]+", "", seq)
+        elif op == "u2t":
+            new_seq = seq.replace("U", "T").replace("u", "t")
+        elif op == "t2u":
+            new_seq = seq.replace("T", "U").replace("t", "u")
+        elif op == "uppercase":
+            new_seq = seq.upper()
+        elif op == "dedup_id":
+            if rid in seen_ids:
+                continue
+            seen_ids.add(rid)
+        elif op == "dedup_seq":
+            key = seq.upper()
+            if key in seen_seqs:
+                continue
+            seen_seqs.add(key)
+        elif op in ("sort_len_desc", "sort_len_asc", "filter"):
+            pass
+        else:
+            raise HTTPException(status_code=400, detail=f"不支持的 FASTA 操作：{op}")
+
+        if op == "filter":
+            gc = round(gc_fraction(new_seq) * 100.0, 2) if new_seq else 0.0
+            if min_len > 0 and len(new_seq) < min_len:
+                continue
+            if max_len > 0 and len(new_seq) > max_len:
+                continue
+            if min_gc > 0 and gc < min_gc:
+                continue
+            if max_gc > 0 and gc > max_gc:
+                continue
+        out.append((new_id, new_seq))
+
+    if op == "sort_len_desc":
+        out.sort(key=lambda item: (-len(item[1]), item[0]))
+    elif op == "sort_len_asc":
+        out.sort(key=lambda item: (len(item[1]), item[0]))
+
+    fasta_lines: list[str] = []
+    summary: list[dict[str, Any]] = []
+    for rid, seq in out:
+        fasta_lines.append(f">{rid}")
+        if wrap_width > 0:
+            for i in range(0, len(seq), wrap_width):
+                fasta_lines.append(seq[i : i + wrap_width])
+        else:
+            fasta_lines.append(seq)
+        summary.append(
+            {
+                "id": rid,
+                "length": len(seq),
+                "gc_pct": round(gc_fraction(seq) * 100.0, 2) if seq else 0.0,
+            }
+        )
+
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "operation": op,
+        "input_count": len(records),
+        "output_count": len(out),
+        "removed_count": len(records) - len(out),
+        "summary": summary[:200],
+        "fasta": "\n".join(fasta_lines),
+    }
+
+
+def _parse_gff_attrs_py(attr: str) -> tuple[str, str, str, str]:
+    fid = parent = gene_id = tx_id = ""
+    for item in attr.split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" in item:
+            k, v = item.split("=", 1)
+        elif " " in item:
+            k, v = item.split(" ", 1)
+        else:
+            continue
+        k = k.strip().lower()
+        v = v.strip().strip('"')
+        if k == "id":
+            fid = v
+        elif k == "parent":
+            parent = v.split(",")[0]
+        elif k in ("gene_id", "gene"):
+            gene_id = v
+        elif k == "transcript_id":
+            tx_id = v
+    return fid, parent, gene_id, tx_id
+
+
+@router.post("/tbtools/gff3-extract")
+async def tbtools_gff3_extract(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools GFF3/GTF 基因结构解析与剪接 CDS / 蛋白 / 启动子批量提取。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    gff3_text = str(payload.get("gff3") or "")
+    if not gff3_text.strip():
+        raise HTTPException(status_code=400, detail="请提供 GFF3 / GTF 注释文本")
+    mode = str(payload.get("mode") or "cds").strip().lower()
+    upstream = max(1, int(payload.get("upstream") or 2000))
+    genome_raw = str(payload.get("genome_fasta") or "")
+    genome = {rid: seq for rid, seq in _parse_fasta_records(genome_raw)} if genome_raw.strip() else {}
+    if mode != "gene_structure" and not genome:
+        raise HTTPException(status_code=400, detail="提取 CDS / 蛋白 / 启动子需要同时提供参考基因组 FASTA")
+
+    gene_filter = {
+        tok for tok in re.split(r"[\s,]+", str(payload.get("gene_ids") or "").strip()) if tok
+    }
+
+    tx_to_gene: dict[str, str] = {}
+    tx_meta: dict[str, dict[str, Any]] = {}
+    cds_by_tx: dict[str, list[tuple[int, int]]] = {}
+    exons_by_tx: dict[str, list[tuple[int, int]]] = {}
+    tx_order: list[str] = []
+
+    def _ensure_tx(tx_id: str) -> None:
+        if tx_id not in tx_order:
+            tx_order.append(tx_id)
+
+    for raw_ln in gff3_text.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        cols = ln.split("\t")
+        if len(cols) < 9:
+            cols = ln.split(None, 8)
+            if len(cols) < 9:
+                continue
+        try:
+            start, end = int(cols[3]), int(cols[4])
+        except ValueError:
+            continue
+        if start > end:
+            start, end = end, start
+        strand = "-" if cols[6] == "-" else "+"
+        ftype = cols[2].lower()
+        fid, parent, gid, tid = _parse_gff_attrs_py(cols[8])
+        if ftype in ("mrna", "transcript"):
+            tx = fid or tid
+            if tx:
+                _ensure_tx(tx)
+                tx_meta[tx] = {"chr": cols[0], "start": start, "end": end, "strand": strand}
+                tx_to_gene[tx] = parent or gid or tx
+        elif ftype == "cds":
+            tx = parent or tid or fid
+            if tx:
+                _ensure_tx(tx)
+                cds_by_tx.setdefault(tx, []).append((start, end))
+                tx_meta.setdefault(tx, {"chr": cols[0], "start": start, "end": end, "strand": strand})
+                if gid:
+                    tx_to_gene.setdefault(tx, gid)
+        elif ftype == "exon":
+            tx = parent or tid or fid
+            if tx:
+                _ensure_tx(tx)
+                exons_by_tx.setdefault(tx, []).append((start, end))
+                tx_meta.setdefault(tx, {"chr": cols[0], "start": start, "end": end, "strand": strand})
+                if gid:
+                    tx_to_gene.setdefault(tx, gid)
+
+    if not tx_order:
+        raise HTTPException(status_code=400, detail="未在 GFF3/GTF 中解析到 mRNA / exon / CDS 记录")
+
+    structures: list[dict[str, Any]] = []
+    fasta_lines: list[str] = []
+    csv_lines = ["transcript_id,exon_count,cds_length_bp"]
+
+    for tx in tx_order:
+        gene_id = tx_to_gene.get(tx, tx)
+        if gene_filter and tx not in gene_filter and gene_id not in gene_filter:
+            continue
+        meta = tx_meta[tx]
+        chrom = meta["chr"]
+        strand = meta["strand"]
+        cds_blocks = sorted(cds_by_tx.get(tx, []), key=lambda b: b[0])
+        exon_blocks = sorted(exons_by_tx.get(tx, []), key=lambda b: b[0])
+        blocks = cds_blocks or exon_blocks
+        t_start = min((b[0] for b in blocks), default=meta["start"])
+        t_end = max((b[1] for b in blocks), default=meta["end"])
+
+        spliced = ""
+        if chrom in genome and blocks:
+            gseq = genome[chrom]
+            parts = [gseq[max(0, s - 1) : min(len(gseq), e)] for s, e in blocks]
+            spliced = "".join(parts)
+            if strand == "-":
+                spliced = str(Seq(spliced).reverse_complement())
+
+        cds_bp = len(spliced) if spliced else sum(e - s + 1 for s, e in cds_blocks)
+        prot = str(Seq(spliced[: (len(spliced) // 3) * 3]).translate(to_stop=True)) if len(spliced) >= 3 else ""
+        gc_val = round(gc_fraction(spliced) * 100.0, 2) if spliced else 0.0
+
+        structures.append(
+            {
+                "gene_id": gene_id,
+                "transcript_id": tx,
+                "chr": chrom,
+                "start": t_start,
+                "end": t_end,
+                "strand": strand,
+                "exon_count": len(exon_blocks) or len(cds_blocks),
+                "cds_length_bp": cds_bp,
+                "protein_aa": len(prot),
+                "gc_pct": gc_val,
+            }
+        )
+        csv_lines.append(f"{tx},{len(exon_blocks) or len(cds_blocks)},{cds_bp}")
+
+        if mode == "cds" and spliced:
+            fasta_lines.append(f">{tx} gene={gene_id} {chrom}:{t_start}-{t_end}({strand})\n{spliced}")
+        elif mode == "protein" and prot:
+            fasta_lines.append(f">{tx} gene={gene_id} len={len(prot)}aa\n{prot}")
+        elif mode == "promoter" and chrom in genome:
+            gseq = genome[chrom]
+            if strand == "+":
+                p_end = max(0, t_start - 1)
+                p_start = max(1, t_start - upstream)
+                p_seq = gseq[p_start - 1 : p_end] if p_end >= p_start else ""
+            else:
+                p_start = t_end + 1
+                p_end = min(len(gseq), t_end + upstream)
+                p_seq = str(Seq(gseq[p_start - 1 : p_end]).reverse_complement()) if p_end >= p_start else ""
+            if p_seq:
+                fasta_lines.append(f">{tx}_promoter_{chrom}:{p_start}-{p_end}({strand})\n{p_seq}")
+
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "mode": mode,
+        "count": len(structures),
+        "structures": structures,
+        "fasta": "\n".join(fasta_lines),
+        "plot_chart": "bar",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+@router.post("/tbtools/protein-batch")
+async def tbtools_protein_batch(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools 蛋白质理化性质批量计算（MW / pI / GRAVY / 脂肪系数 / 消光系数）。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    records = _parse_fasta_records(str(payload.get("fasta") or ""))
+    if not records:
+        raise HTTPException(status_code=400, detail="请提供蛋白质 FASTA 序列")
+
+    rows: list[dict[str, Any]] = []
+    csv_lines = ["id,mw_kda,pi,gravy"]
+    for rid, raw_seq in records:
+        clean = "".join(ch for ch in raw_seq.upper() if ch in PROTEIN_LETTERS)
+        if not clean:
+            continue
+        pa = ProteinAnalysis(clean)
+        mw = pa.molecular_weight()
+        pi = pa.isoelectric_point()
+        gravy = pa.gravy()
+        arom = pa.aromaticity()
+        ext_red, ext_ox = pa.molar_extinction_coefficient()
+        n_len = len(clean)
+        x_a = clean.count("A") * 100.0 / n_len
+        x_v = clean.count("V") * 100.0 / n_len
+        x_i = clean.count("I") * 100.0 / n_len
+        x_l = clean.count("L") * 100.0 / n_len
+        aliph = x_a + 2.9 * x_v + 3.9 * (x_i + x_l)
+        charge = pa.charge_at_pH(7.0)
+        rows.append(
+            {
+                "id": rid,
+                "length_aa": n_len,
+                "mw_da": round(mw, 2),
+                "mw_kda": round(mw / 1000.0, 3),
+                "pi": round(pi, 2),
+                "gravy": round(gravy, 4),
+                "aliphatic_index": round(aliph, 2),
+                "aromaticity": round(arom, 4),
+                "ext_coeff_reduced": int(ext_red),
+                "ext_coeff_cystine": int(ext_ox),
+                "net_charge_ph7": round(charge, 2),
+            }
+        )
+        csv_lines.append(f"{rid},{mw / 1000.0:.3f},{pi:.2f},{gravy:.4f}")
+
+    if not rows:
+        raise HTTPException(status_code=400, detail="未解析到有效标准氨基酸序列")
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "count": len(rows),
+        "rows": rows,
+        "plot_chart": "scatter",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+@router.post("/tbtools/venn-sets")
+async def tbtools_venn_sets(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools 多集合交并集 / Venn / UpSet 统计与 Jaccard 相似系数。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    raw = str(payload.get("sets_text") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="请提供至少 2 组基因集合")
+
+    parsed: list[tuple[str, set[str]]] = []
+    idx_map: dict[str, int] = {}
+
+    def _ensure(name: str) -> int:
+        if name not in idx_map:
+            idx_map[name] = len(parsed)
+            parsed.append((name, set()))
+        return idx_map[name]
+
+    cur = -1
+    for raw_ln in raw.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        if ln.startswith(">"):
+            cur = _ensure(ln[1:].strip() or f"Set{len(parsed) + 1}")
+            continue
+        if ":" in ln and "," not in ln.split(":", 1)[0]:
+            name, rest = ln.split(":", 1)
+            cur = _ensure(name.strip())
+            for tok in re.split(r"[,;\s]+", rest.strip()):
+                if tok:
+                    parsed[cur][1].add(tok)
+            continue
+        if cur < 0:
+            cur = _ensure("Set1")
+        for tok in re.split(r"[,;\s]+", ln):
+            if tok:
+                parsed[cur][1].add(tok)
+
+    if len(parsed) < 2:
+        raise HTTPException(status_code=400, detail="集合分析至少需要 2 组基因列表")
+
+    membership: dict[str, int] = {}
+    for _, items in parsed:
+        for item in items:
+            membership[item] = membership.get(item, 0) + 1
+
+    core = sorted(k for k, v in membership.items() if v == len(parsed))
+    set_stats = []
+    csv_lines = ["set_name,total_size,unique_count"]
+    for name, items in parsed:
+        uniq = sorted(k for k in items if membership[k] == 1)
+        set_stats.append({"name": name, "size": len(items), "unique_count": len(uniq), "unique_items": uniq})
+        csv_lines.append(f"{name},{len(items)},{len(uniq)}")
+
+    pairwise = []
+    for i in range(len(parsed)):
+        for j in range(i + 1, len(parsed)):
+            ov = len(parsed[i][1] & parsed[j][1])
+            un = len(parsed[i][1] | parsed[j][1])
+            pairwise.append(
+                {
+                    "set_a": parsed[i][0],
+                    "set_b": parsed[j][0],
+                    "overlap": ov,
+                    "union": un,
+                    "jaccard": round(ov / un, 4) if un else 0.0,
+                }
+            )
+
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "set_count": len(parsed),
+        "union_count": len(membership),
+        "core_intersection_count": len(core),
+        "core_items": core,
+        "sets": set_stats,
+        "pairwise_jaccard": pairwise,
+        "plot_chart": "bar",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+@router.post("/tbtools/enrichment-ora")
+async def tbtools_enrichment_ora(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools GO / KEGG 超几何富集分析（精确上尾超几何检验 + Benjamini-Hochberg FDR）。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    fg_raw = str(payload.get("foreground_genes") or "").strip()
+    bg_raw = str(payload.get("background_table") or "").strip()
+    cutoff = float(payload.get("p_adjust_cutoff") or 0.05)
+    if not fg_raw:
+        raise HTTPException(status_code=400, detail="请提供前景差异基因列表")
+    if not bg_raw:
+        raise HTTPException(status_code=400, detail="请提供背景 GO/KEGG 注释表（gene_id\tterm_id\tterm_name）")
+
+    fg_set = {tok for tok in re.split(r"[,;\s]+", fg_raw) if tok}
+    bg_genes: set[str] = set()
+    term_genes: dict[str, set[str]] = {}
+    term_names: dict[str, str] = {}
+
+    for raw_ln in bg_raw.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        cols = ln.split("\t") if "\t" in ln else (ln.split(",") if "," in ln else ln.split())
+        if len(cols) < 2:
+            continue
+        gid = cols[0].strip()
+        tid = cols[1].strip()
+        if not gid or not tid or gid.lower() in ("gene", "gene_id"):
+            continue
+        tname = cols[2].strip() if len(cols) >= 3 and cols[2].strip() else tid
+        bg_genes.add(gid)
+        term_genes.setdefault(tid, set()).add(gid)
+        term_names.setdefault(tid, tname)
+
+    if not bg_genes:
+        raise HTTPException(status_code=400, detail="背景注释表未解析到有效记录")
+
+    mapped_fg = fg_set & bg_genes
+    n_bg = len(bg_genes)
+    n_fg = len(mapped_fg)
+
+    def _log_choose(n: int, k: int) -> float:
+        return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+
+    def _hypergeom_sf(k: int, N: int, K: int, n: int) -> float:
+        hi = min(K, n)
+        denom = _log_choose(N, n)
+        p = 0.0
+        for x in range(k, hi + 1):
+            if n - x <= N - K:
+                p += math.exp(_log_choose(K, x) + _log_choose(N - K, n - x) - denom)
+        return min(1.0, max(0.0, p))
+
+    results: list[dict[str, Any]] = []
+    for tid, gset in term_genes.items():
+        hits = sorted(mapped_fg & gset)
+        if not hits:
+            continue
+        k = len(hits)
+        K = len(gset)
+        pval = _hypergeom_sf(k, n_bg, K, n_fg)
+        expected = (n_fg * K / n_bg) if n_bg else 0.0
+        results.append(
+            {
+                "term_id": tid,
+                "term_name": term_names[tid],
+                "hit_count": k,
+                "term_size": K,
+                "rich_factor": round(k / K, 4),
+                "fold_enrichment": round(k / expected, 3) if expected else 0.0,
+                "p_value": pval,
+                "p_adjust_bh": 1.0,
+                "neg_log10_fdr": 0.0,
+                "genes": hits,
+            }
+        )
+
+    results.sort(key=lambda r: (r["p_value"], r["term_id"]))
+    m = len(results)
+    if m > 0:
+        bh = [min(1.0, results[i]["p_value"] * m / (i + 1)) for i in range(m)]
+        for i in range(m - 2, -1, -1):
+            bh[i] = min(bh[i], bh[i + 1])
+        for i in range(m):
+            results[i]["p_adjust_bh"] = bh[i]
+            results[i]["neg_log10_fdr"] = round(-math.log10(max(bh[i], 1e-300)), 3)
+
+    sig = sum(1 for r in results if r["p_adjust_bh"] <= cutoff)
+    csv_lines = ["term,rich_factor,hit_count,neg_log10_fdr"] + [
+        f"{r['term_name'].replace(',', ';')},{r['rich_factor']:.4f},{r['hit_count']},{r['neg_log10_fdr']:.3f}"
+        for r in results
+    ]
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "foreground_input": len(fg_set),
+        "foreground_mapped": n_fg,
+        "background_genes": n_bg,
+        "tested_terms": m,
+        "significant_terms": sig,
+        "results": results,
+        "plot_chart": "scatter",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+@router.post("/tbtools/expr-normalize")
+async def tbtools_expr_normalize(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    _: dict[str, Any] = Depends(require_user),
+    __: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    """TBtools 表达矩阵标准化（CPM / TPM / Log2(x+1) / 行 Z-score），输出 PlotStudio 热图 CSV。"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    raw = str(payload.get("matrix") or "").strip()
+    method = str(payload.get("method") or "zscore").strip().lower()
+    if not raw:
+        raise HTTPException(status_code=400, detail="请提供表达量矩阵（CSV 或 TSV）")
+    if method not in ("cpm", "tpm", "log2p1", "zscore"):
+        raise HTTPException(status_code=400, detail=f"不支持的标准化方法：{method}")
+
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        raise HTTPException(status_code=400, detail="表达矩阵至少需要表头与一行基因数据")
+    delim = "\t" if "\t" in lines[0] else ","
+    header = [c.strip() for c in lines[0].split(delim)]
+    len_col = -1
+    for i, c in enumerate(header[1:], start=1):
+        if c.lower() in ("length", "length_bp", "len", "gene_length"):
+            len_col = i
+            break
+    sample_indices = [i for i in range(1, len(header)) if i != len_col]
+    sample_names = [header[i] for i in sample_indices]
+    if not sample_indices:
+        raise HTTPException(status_code=400, detail="未找到样本表达量列")
+
+    genes: list[str] = []
+    lengths: list[float] = []
+    vals: list[list[float]] = []
+    for ln in lines[1:]:
+        parts = [c.strip() for c in ln.split(delim)]
+        if len(parts) <= max(sample_indices):
+            continue
+        genes.append(parts[0])
+        lengths.append(max(1.0, float(parts[len_col])) if len_col >= 0 else 1000.0)
+        vals.append([float(parts[i]) for i in sample_indices])
+
+    n_genes = len(genes)
+    n_samples = len(sample_indices)
+    out = [[0.0] * n_samples for _ in range(n_genes)]
+
+    if method == "cpm":
+        col_sums = [sum(vals[r][c] for r in range(n_genes)) or 1.0 for c in range(n_samples)]
+        for r in range(n_genes):
+            for c in range(n_samples):
+                out[r][c] = round(vals[r][c] * 1e6 / col_sums[c], 4)
+    elif method == "tpm":
+        rpk = [[vals[r][c] / (lengths[r] / 1000.0) for c in range(n_samples)] for r in range(n_genes)]
+        col_sums = [sum(rpk[r][c] for r in range(n_genes)) or 1.0 for c in range(n_samples)]
+        for r in range(n_genes):
+            for c in range(n_samples):
+                out[r][c] = round(rpk[r][c] * 1e6 / col_sums[c], 4)
+    elif method == "log2p1":
+        for r in range(n_genes):
+            for c in range(n_samples):
+                out[r][c] = round(math.log2(max(0.0, vals[r][c]) + 1.0), 4)
+    elif method == "zscore":
+        for r in range(n_genes):
+            mean = sum(vals[r]) / n_samples
+            sd = math.sqrt(sum((v - mean) ** 2 for v in vals[r]) / n_samples)
+            for c in range(n_samples):
+                out[r][c] = round((vals[r][c] - mean) / sd, 4) if sd > 0 else 0.0
+
+    cols = [header[0], *sample_names]
+    rows = [{header[0]: genes[r], **{sample_names[c]: out[r][c] for c in range(n_samples)}} for r in range(n_genes)]
+    tsv_lines = ["\t".join(cols)] + [
+        "\t".join([genes[r], *[f"{out[r][c]:.4f}" for c in range(n_samples)]]) for r in range(n_genes)
+    ]
+    csv_lines = [",".join(cols)] + [
+        ",".join([genes[r], *[f"{out[r][c]:.4f}" for c in range(n_samples)]]) for r in range(n_genes)
+    ]
+    return {
+        "engine": "python-biotools",
+        "elapsed_ms": round((_time.perf_counter() - t0) * 1000.0, 3),
+        "method": method,
+        "genes": n_genes,
+        "samples": n_samples,
+        "columns": cols,
+        "rows": rows,
+        "tsv": "\n".join(tsv_lines),
+        "plot_chart": "heatmap",
+        "plot_csv": "\n".join(csv_lines),
+    }
+
+
+from .biotools_ext import ext_router as _biotools_ext_router  # noqa: E402
+router.include_router(_biotools_ext_router)

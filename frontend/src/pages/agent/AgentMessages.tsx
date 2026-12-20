@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Actions, Bubble, ThoughtChain } from '@ant-design/x';
-import { Flex, Tag, Typography } from 'antd';
+import { Actions, Bubble, Think, ThoughtChain } from '@ant-design/x';
+import { Alert, Flex, Tag, Typography } from 'antd';
 import { BookOutlined, CopyOutlined, ReloadOutlined, RobotOutlined, SaveOutlined } from '@ant-design/icons';
 import MarkdownView from '../../components/MarkdownView.tsx';
 import { tokens } from '../../theme/tokens.ts';
+import { matchFriendlyAgentError } from './errorFormat.ts';
 import { parseCitations, parseToolCalls } from './parse.ts';
 import type { Citation, LocalMessage, ToolCall } from './types.ts';
 
@@ -20,7 +21,7 @@ function CitationList({ citations }: { citations: Citation[] }) {
   if (citations.length === 0) return null;
   const shown = open ? citations : citations.slice(0, 3);
   return (
-    <Flex vertical gap={6} style={{ marginBottom: 4, maxWidth: 620 }}>
+    <Flex vertical gap={6} style={{ marginBottom: 4, maxWidth: 680 }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         <BookOutlined /> 引用来源 {citations.length} 处
         {citations.length > 3 ? (
@@ -79,8 +80,10 @@ function ToolChain({ tools }: { tools: ToolCall[] }) {
       line="dashed"
       items={tools.map((tool) => {
         const failed = /error|fail|失败/i.test(tool.status);
-        let toolStatus: 'error' | 'success' | undefined;
+        const running = /running|pending|执行中/i.test(tool.status);
+        let toolStatus: 'error' | 'loading' | 'success' | undefined;
         if (failed) toolStatus = 'error';
+        else if (running) toolStatus = 'loading';
         else if (tool.status) toolStatus = 'success';
         return {
           key: tool.key,
@@ -125,7 +128,37 @@ export default function AgentMessages({ messages, onCopy, onRegenerate, onSaveKn
     const isUser = message.role === 'user';
     const isAi = message.role === 'assistant';
     const emptyContent = message.streaming && !message.content ? '' : message.content || '（无内容）';
-    const content = isAi ? <MarkdownView source={emptyContent} /> : emptyContent;
+    const friendlyErr = isAi && !message.streaming ? matchFriendlyAgentError(message.content) : null;
+    const isPureErrorReply = Boolean(friendlyErr?.matched && (message.content || '').trim().length < 240);
+
+    const content = isAi ? (
+      <Flex vertical gap={8}>
+        {message.thinking ? (
+          <Think title={message.streaming ? '正在深度思考…' : '思考过程'} loading={!!message.streaming} defaultExpanded={!!message.streaming}>
+            <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12.5, whiteSpace: 'pre-wrap' }}>
+              {message.thinking}
+            </Typography.Paragraph>
+          </Think>
+        ) : null}
+        {isPureErrorReply && friendlyErr ? (
+          <Alert
+            type="warning"
+            showIcon
+            title={friendlyErr.title}
+            description={
+              <Flex vertical gap={4}>
+                <Typography.Text style={{ fontSize: 13 }}>{friendlyErr.detail}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
+                  原始返回：{message.content}
+                </Typography.Text>
+              </Flex>
+            }
+          />
+        ) : (
+          <MarkdownView source={emptyContent} />
+        )}
+      </Flex>
+    ) : emptyContent;
     return {
       key: message.id,
       role: message.role,
@@ -144,8 +177,12 @@ export default function AgentMessages({ messages, onCopy, onRegenerate, onSaveKn
                 ? []
                 : [
                     { key: 'regenerate', icon: <ReloadOutlined />, label: '重新生成' },
-                    { key: 'knowledge', icon: <BookOutlined />, label: '存入知识库' },
-                    { key: 'memory', icon: <SaveOutlined />, label: '记住' },
+                    ...(!isPureErrorReply
+                      ? [
+                          { key: 'knowledge', icon: <BookOutlined />, label: '存入知识库' },
+                          { key: 'memory', icon: <SaveOutlined />, label: '记住' },
+                        ]
+                      : []),
                   ]),
             ]}
             onClick={({ key }) => {
@@ -163,14 +200,16 @@ export default function AgentMessages({ messages, onCopy, onRegenerate, onSaveKn
 
   return (
     <Bubble.List
+      className="d509-agent-bubbles"
       autoScroll
       items={items}
       role={{
         user: { placement: 'end', variant: 'filled', shape: 'corner' },
         ai: { placement: 'start', variant: 'outlined', shape: 'corner' },
+        assistant: { placement: 'start', variant: 'outlined', shape: 'corner' },
         system: { placement: 'start', variant: 'borderless', shape: 'round' },
       }}
-      style={{ flex: 1 }}
+      style={{ flex: 1, minHeight: 0 }}
     />
   );
 }

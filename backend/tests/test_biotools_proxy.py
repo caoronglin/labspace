@@ -128,3 +128,235 @@ def test_upstream_down_returns_actionable_503(
     resp = client.get("/api/biotools/meta", headers=_headers())
     assert resp.status_code == 503, resp.text
     assert "生信" in resp.json()["detail"]
+
+
+def test_tbtools_routes_prefer_labgo_golang_engine(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    biotools_proxy.reset_go_circuit_breaker()
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/v1/biotools/tbtools/fasta-stats" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"engine": "labgo-golang", "count": 1, "n50": 10},
+                headers={"X-BioTools-Engine": "labgo-golang"},
+            )
+        if "/v1/biotools/meta" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"ok": True, "info": {"engine": "labgo-golang", "zero_jvm": True, "capabilities": ["tbtools/fasta-stats"]}},
+            )
+        return httpx.Response(200, json={"engine": "python-biotools"})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        biotools_proxy.httpx,
+        "AsyncClient",
+        lambda *a, **k: real_client(transport=httpx.MockTransport(handler)),
+    )
+    resp = client.post(
+        "/api/biotools/tbtools/fasta-stats",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"fasta": ">s1\nATGCGTACGT\n"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers.get("X-BioTools-Engine") == "labgo-golang"
+    assert resp.json()["engine"] == "labgo-golang"
+    assert any("/v1/biotools/tbtools/fasta-stats" in u for u in seen)
+
+    eng = client.get("/api/biotools/engine", headers=_headers())
+    assert eng.status_code == 200
+    assert eng.json()["golang_online"] is True
+
+
+def test_tbtools_falls_back_to_python_when_labgo_offline(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    biotools_proxy.reset_go_circuit_breaker()
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/v1/biotools/" in str(request.url):
+            raise httpx.ConnectError("labgo offline", request=request)
+        return httpx.Response(200, json={"engine": "python-biotools", "count": 1})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        biotools_proxy.httpx,
+        "AsyncClient",
+        lambda *a, **k: real_client(transport=httpx.MockTransport(handler)),
+    )
+    resp = client.post(
+        "/api/biotools/tbtools/venn-sets",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"sets_text": ">A\nG1\n>B\nG1\n"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.headers.get("X-BioTools-Engine") == "python-biotools"
+    assert resp.json()["engine"] == "python-biotools"
+    assert len(seen) == 2
+
+
+def test_extended_23_go_native_routes_and_binary_uploads(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    biotools_proxy.reset_go_circuit_breaker()
+    assert len(biotools_proxy.GO_NATIVE_PATHS) == 23
+    assert len(biotools_proxy.GO_UPLOAD_PATHS) == 3
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if "/v1/biotools/cloning/ai-design" in str(request.url):
+            return httpx.Response(200, json={"engine": "labgo-golang", "task": "design_sgrna", "candidates": []})
+        if "/v1/biotools/ngs/fastq-upload" in str(request.url):
+            return httpx.Response(200, json={"engine": "labgo-golang", "total_reads": 2, "compressed": True})
+        return httpx.Response(200, json={"engine": "python-biotools"})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        biotools_proxy.httpx,
+        "AsyncClient",
+        lambda *a, **k: real_client(transport=httpx.MockTransport(handler)),
+    )
+
+    r1 = client.post(
+        "/api/biotools/cloning/ai-design",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"sequence": "ATGGCTAGCGCTAGCGCTAGCGCTAGCAGGTTCCGG", "task": "design_sgrna"},
+    )
+    assert r1.status_code == 200 and r1.headers.get("X-BioTools-Engine") == "labgo-golang"
+
+    r2 = client.post(
+        "/api/biotools/ngs/fastq-upload",
+        headers={**_headers(), "X-CSRF-Token": "t"},
+        cookies={"labspace_csrf": "t"},
+        files={"file": ("reads.fastq.gz", b"\x1f\x8b\x08fake", "application/gzip")},
+    )
+    assert r2.status_code == 200 and r2.headers.get("X-BioTools-Engine") == "labgo-golang"
+    assert any("/v1/biotools/ngs/fastq-upload" in u for u in seen)
+
+
+def test_performance_queue_proxy_routes_and_actor_isolation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    biotools_proxy.reset_go_circuit_breaker()
+    seen_headers: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append(dict(request.headers))
+        path = request.url.path
+        if path == "/v1/biotools/jobs" and request.method == "POST":
+            return httpx.Response(
+                202,
+                json={"ok": True, "job": {"id": "job_abc123", "status": "queued", "module": "tbtools/fasta-stats"}},
+            )
+        if path == "/v1/biotools/jobs" and request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"ok": True, "jobs": [{"id": "job_abc123", "status": "completed"}], "metrics": {"workers": 4, "queued": 0, "running": 0}},
+            )
+        if path == "/v1/biotools/jobs/job_foreign":
+            return httpx.Response(403, json={"error": "无权查看其他用户的计算任务"})
+        if path == "/v1/biotools/jobs/job_abc123/cancel":
+            return httpx.Response(200, json={"ok": True, "job": {"id": "job_abc123", "status": "canceled"}})
+        return httpx.Response(200, json={"ok": True, "metrics": {"workers": 4}})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        biotools_proxy.httpx,
+        "AsyncClient",
+        lambda *a, **k: real_client(transport=httpx.MockTransport(handler)),
+    )
+
+    r_sub = client.post(
+        "/api/biotools/jobs",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"module": "tbtools/fasta-stats", "priority": "high", "payload": {"fasta": ">s\nATGC\n"}},
+    )
+    assert r_sub.status_code == 202, r_sub.text
+    assert r_sub.headers.get("X-Content-Type-Options") == "nosniff"
+    assert r_sub.headers.get("Cache-Control") == "no-store"
+    assert seen_headers[0].get("x-lab-actor-id") == "u1"
+
+    r_list = client.get("/api/biotools/jobs", headers=_headers())
+    assert r_list.status_code == 200 and r_list.json()["metrics"]["workers"] == 4
+
+    r_idor = client.get("/api/biotools/jobs/job_foreign", headers=_headers())
+    assert r_idor.status_code == 403 and "无权查看" in r_idor.json()["detail"]
+
+    r_cancel = client.post(
+        "/api/biotools/jobs/job_abc123/cancel",
+        headers=_headers(),
+        cookies={"labspace_csrf": "t"},
+    )
+    assert r_cancel.status_code == 200 and r_cancel.json()["job"]["status"] == "canceled"
+
+
+def test_rate_limit_429_is_not_bypassed_by_python_fallback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    biotools_proxy.reset_go_circuit_breaker()
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(
+            429,
+            json={"error": "请求过于频繁，请稍后重试"},
+            headers={"Retry-After": "3"},
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        biotools_proxy.httpx,
+        "AsyncClient",
+        lambda *a, **k: real_client(transport=httpx.MockTransport(handler)),
+    )
+    resp = client.post(
+        "/api/biotools/tbtools/fasta-stats",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"fasta": ">s1\nATGC\n"},
+    )
+    assert resp.status_code == 429, resp.text
+    assert resp.headers.get("Retry-After") == "3"
+    assert len(seen) == 1  # Must NOT fall back to Python to bypass 429
+
+
+def test_python_fallback_rejects_gzip_decompression_bomb_with_413() -> None:
+    """验证 Python 兜底端 ngs_fastq_stream 对 65MB 解压炸弹返回 HTTP 413 而非 OOM。"""
+    import base64
+    import gzip
+    import io
+    from fastapi import FastAPI
+    from app.biotools_ext import ext_router
+
+    app = FastAPI()
+    app.include_router(ext_router, prefix="/api/biotools")
+    c = TestClient(app)
+
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
+        chunk = b"A" * (1024 * 1024)
+        for _ in range(65):
+            gz.write(chunk)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    resp = c.post(
+        "/api/biotools/ngs/fastq-stream",
+        headers={**_headers(), "Content-Type": "application/json"},
+        cookies={"labspace_csrf": "t"},
+        json={"fastq_gz_b64": b64, "limit": 5},
+    )
+    assert resp.status_code == 413, resp.text
+    assert "64MB" in resp.json()["detail"]

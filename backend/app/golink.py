@@ -7,23 +7,41 @@ Go 核心接管了服务目录、健康检查、内嵌探测与统一语料 / �
 """
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
 
 from .config import settings
 
-_TIMEOUT = 12.0
+# LabGo 位于本机 Docker 网桥：连接 1.5s 快速失败 + 10s 短路熔断，避免离线时
+# 连续搜索请求堆满浏览器 HTTP/1.1 连接池并阻塞全站其它接口。
+_TIMEOUT = httpx.Timeout(connect=1.5, read=10.0, write=5.0, pool=1.5)
+_CIRCUIT_COOLDOWN_SEC = 10.0
+_UNREACHABLE_UNTIL = 0.0
+
+
+def reset_circuit_breaker() -> None:
+    global _UNREACHABLE_UNTIL
+    _UNREACHABLE_UNTIL = 0.0
 
 
 async def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    global _UNREACHABLE_UNTIL
+    now = time.monotonic()
+    if now < _UNREACHABLE_UNTIL:
+        return None
     url = f"{settings.labgo_base}{path}"
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.get(url, params=params)
+        _UNREACHABLE_UNTIL = 0.0
         if resp.status_code != 200:
             return None
         return resp.json()
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        _UNREACHABLE_UNTIL = time.monotonic() + _CIRCUIT_COOLDOWN_SEC
+        return None
     except Exception:  # noqa: BLE001
         return None
 

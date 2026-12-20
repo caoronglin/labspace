@@ -8,6 +8,12 @@ export interface AgentStatus {
   skills?: AgentSkill[];
   sandbox?: boolean;
   memoryCount?: number;
+  magpie?: {
+    enabled: boolean;
+    privacy_masking_enabled: boolean;
+    fail_closed: boolean;
+    routing_group?: string;
+  };
   quotas: {
     messages_per_hour: number;
     messages_per_day: number;
@@ -121,6 +127,78 @@ export interface AgentModelEndpoint {
   enabled: boolean;
 }
 
+
+export interface MagpieCustomRule {
+  name: string;
+  pattern: string;
+  placeholder_prefix: string;
+}
+
+export interface MagpiePrivacyMaskingConfig {
+  enabled: boolean;
+  fail_closed: boolean;
+  mask_secrets: boolean;
+  mask_pii: boolean;
+  mask_custom_patterns: MagpieCustomRule[];
+  never_mask: string[];
+  local_unmasked_providers: string[];
+  inject_agent_hint: boolean;
+}
+
+export interface MagpieGatewayConfig {
+  enabled: boolean;
+  gateway_url: string;
+  web_ui_url: string;
+  gateway_key?: string;
+  gateway_key_set?: boolean;
+  clear_gateway_key?: boolean;
+  routing_group: string;
+  privacy_masking: MagpiePrivacyMaskingConfig;
+  telemetry_opt_out: boolean;
+  repo_url?: string;
+  image?: string;
+}
+
+export interface MagpieGatewayStatus {
+  enabled: boolean;
+  reachable: boolean;
+  status_code: number;
+  latency_ms: number;
+  gateway_url: string;
+  web_ui_url: string;
+  routing_group: string;
+  model_count: number;
+  models: string[];
+  privacy_masking_enabled: boolean;
+  fail_closed: boolean;
+  telemetry_opt_out: boolean;
+  error?: string;
+}
+
+export interface MagpieMaskRedaction {
+  kind: string;
+  placeholder: string;
+  length: number;
+  preview: string;
+}
+
+export interface MagpieMaskTestResult {
+  enabled: boolean;
+  fail_closed: boolean;
+  masked_text: string;
+  redactions: MagpieMaskRedaction[];
+  redaction_count: number;
+  roundtrip_ok: boolean;
+}
+
+export interface MagpieSettingsExport {
+  filename: string;
+  target_path: string;
+  image: string;
+  repo_url: string;
+  settings: Record<string, unknown>;
+}
+
 export interface AgentAdminConfig {
   models?: AgentModel[];
   default_model?: string;
@@ -135,6 +213,7 @@ export interface AgentAdminConfig {
   skills?: AgentSkillConfig[];
   mcp_servers?: AgentMcpServerConfig[];
   model_endpoints?: AgentModelEndpoint[];
+  magpie?: MagpieGatewayConfig;
   runtime_applied?: boolean;
   runtime_error?: string;
 }

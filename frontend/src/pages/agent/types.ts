@@ -3,6 +3,7 @@ import type { AgentMessage } from '../../services/api';
 /** 流式消息只在本地保存，服务端落库后由 query cache 接管。 */
 export type LocalMessage = Omit<AgentMessage, 'streaming'> & {
   streaming?: boolean;
+  thinking?: string;
 };
 
 export type Citation = {

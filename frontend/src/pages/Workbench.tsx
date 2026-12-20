@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   App,
@@ -12,7 +12,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Row,
   Segmented,
   Select,
@@ -24,18 +23,16 @@ import {
   Typography,
 } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
 import { labSharedApi } from '../services/labShared';
 import {
   BookOutlined,
   CheckOutlined,
-  CloudUploadOutlined,
-  DeleteOutlined,
   EditOutlined,
+  FolderOpenOutlined,
+  CloudUploadOutlined,
   ExperimentOutlined,
   FileTextOutlined,
   FlagOutlined,
-  FolderOpenOutlined,
   InboxOutlined,
   PlusOutlined,
   RocketOutlined,
@@ -52,20 +49,37 @@ import {
   type WorkbenchPlan,
   type WorkbenchProject,
 } from '../services/api';
-import InternsPanel from '../components/workbench/InternsPanel';
-import BriefPanel from '../components/workbench/BriefPanel';
-import DailyReadingPanel from '../components/workbench/DailyReadingPanel';
-import GrowthPanel from '../components/workbench/GrowthPanel';
-import PlanPanel from '../components/workbench/PlanPanel';
-import ProjectsPanel from '../components/workbench/ProjectsPanel';
-import RecordsPanel from '../components/workbench/RecordsPanel';
-import TasksPanel from '../components/workbench/TasksPanel';
+import {
+  HEALTH_CN,
+  KIND_CN,
+  PRIORITY_CN,
+  WorkbenchItemRow as ItemRow,
+  WorkbenchPanel as Panel,
+  WorkbenchTaskFields as TaskFields,
+  type TaskDraft,
+} from '../components/workbench/WorkbenchShared';
+
+// 8 个领域子面板全部按需懒加载，显著降低工作台首屏 chunk 体积
+const InternsPanel = lazy(() => import('../components/workbench/InternsPanel'));
+const BriefPanel = lazy(() => import('../components/workbench/BriefPanel'));
+const DailyReadingPanel = lazy(() => import('../components/workbench/DailyReadingPanel'));
+const GrowthPanel = lazy(() => import('../components/workbench/GrowthPanel'));
+const PlanPanel = lazy(() => import('../components/workbench/PlanPanel'));
+const ProjectsPanel = lazy(() => import('../components/workbench/ProjectsPanel'));
+const RecordsPanel = lazy(() => import('../components/workbench/RecordsPanel'));
+const TasksPanel = lazy(() => import('../components/workbench/TasksPanel'));
+
+const WORKSPACE_GROUPS: { key: string; label: string; tabs: string[] }[] = [
+  { key: 'daily', label: '日常执行', tabs: ['tasks', 'reading', 'records'] },
+  { key: 'planning', label: '课题规划', tabs: ['projects', 'plans'] },
+  { key: 'review', label: '沉淀复盘', tabs: ['growth', 'brief'] },
+  { key: 'team', label: '团队协作', tabs: ['interns'] },
+];
 import { useAuth } from '../app/AuthContext';
 import { useUrlState } from '../hooks/useTableState';
 import { useDebounced } from '../hooks/useDebounced';
 import { errText } from '../utils/err';
-import { tokens } from '../theme/tokens';
-import { palette } from '../theme/palette';
+import { useNavigate } from 'react-router-dom';
 
 dayjs.locale('zh-cn');
 
@@ -78,260 +92,6 @@ dayjs.locale('zh-cn');
 const FILTER_DEFAULTS = { q: '', kind: 'all', tab: 'tasks' };
 
 /* ------------------------------------------------------------------ 词典 */
-
-const KIND_CN: Record<string, string> = {
-  task: '任务',
-  project: '项目',
-  plan: '计划',
-  idea: '想法',
-  knowledge: '知识',
-  memory: '记忆',
-  note: '随手记',
-};
-
-
-const HEALTH_CN: Record<string, string> = {
-  on_track: '正常',
-  at_risk: '有风险',
-  blocked: '受阻',
-  done: '已完成',
-};
-
-const PRIORITY_CN: Record<string, string> = {
-  low: '低',
-  normal: '中',
-  high: '高',
-  urgent: '紧急',
-};
-
-const PRIORITY_COLOR: Record<string, string> = {
-  low: 'default',
-  normal: 'blue',
-  high: 'gold',
-  urgent: 'red',
-};
-
-
-const kindCn = (k?: string) => (k && KIND_CN[k]) || '条目';
-const priorityCn = (p?: string) => (p && PRIORITY_CN[p]) || '中';
-
-/* ------------------------------------------------------------------ 样式 */
-
-const GRADIENT = `linear-gradient(135deg, ${tokens.colorPrimary}, ${tokens.colorAccent})`;
-
-
-/** 卡片外壳：左侧 3px 色条 + 圆角 16 + hover 上浮 2px */
-function Panel({
-  title,
-  extra,
-  color,
-  children,
-  bodyStyle,
-}: {
-  title?: React.ReactNode;
-  extra?: React.ReactNode;
-  color: string;
-  children: React.ReactNode;
-  bodyStyle?: React.CSSProperties;
-}) {
-  return (
-    <Card
-      className="d509-card"
-      variant="outlined"
-      title={title}
-      extra={extra}
-      styles={{ body: { padding: 16, ...bodyStyle } }}
-      style={{
-        borderRadius: 16,
-        borderLeft: `3px solid ${color}`,
-        height: '100%',
-      }}
-    >
-      {children}
-    </Card>
-  );
-}
-
-/** 条目行 */
-function ItemRow({
-  item,
-  onDone,
-  onDelete,
-  onEdit,
-  danger,
-  busy,
-}: {
-  item: WorkbenchItem;
-  onDone?: (item: WorkbenchItem) => void;
-  onDelete?: (item: WorkbenchItem) => void;
-  onEdit?: (item: WorkbenchItem) => void;
-  danger?: boolean;
-  busy?: boolean;
-}) {
-  // ItemRow 是独立组件（不在页面组件内），导航要用自己的 hook
-  const navigate = useNavigate();
-  return (
-    <Flex
-      gap={10}
-      align="flex-start"
-      justify="space-between"
-      style={{
-        padding: '10px 12px',
-        borderRadius: 12,
-        border: '1px solid var(--ant-color-border-secondary)',
-        background: danger ? 'rgba(220, 38, 38, 0.05)' : 'var(--ant-color-bg-container, #fff)',
-      }}
-    >
-      <Flex vertical gap={4} style={{ minWidth: 0, flex: 1 }}>
-        <Flex gap={6} align="center" wrap>
-          <Typography.Text strong style={{ fontSize: 13.5 }}>
-            {item.title}
-          </Typography.Text>
-          <Tag color={PRIORITY_COLOR[item.priority || 'normal']} style={{ margin: 0, fontSize: 11 }}>
-            优先级{priorityCn(item.priority)}
-          </Tag>
-          <Tag style={{ margin: 0, fontSize: 11 }}>{kindCn(item.kind)}</Tag>
-          {/* 待办挂在文件存储里的具体文件/目录上：给一个能跳回去的入口，
-              否则用户看到"处理文件 X"还得自己去翻文件存储。 */}
-          {item.link_path ? (
-            <Typography.Link
-              style={{ fontSize: 11.5 }}
-              onClick={() =>
-                navigate(
-                  `/files?source=${encodeURIComponent(item.link_source || 'users')}&dir=${encodeURIComponent(
-                    item.link_path!.includes('/')
-                      ? item.link_path!.slice(0, item.link_path!.lastIndexOf('/'))
-                      : '',
-                  )}`,
-                )
-              }
-            >
-              <FolderOpenOutlined /> 打开文件位置
-            </Typography.Link>
-          ) : null}
-        </Flex>
-        {item.content ? (
-          <Typography.Paragraph
-            type="secondary"
-            style={{ margin: 0, fontSize: 12.5 }}
-            ellipsis={{ rows: 2 }}
-          >
-            {item.content}
-          </Typography.Paragraph>
-        ) : null}
-        <Flex gap={10} align="center" wrap style={{ fontSize: 11.5 }}>
-          {item.due_date ? (
-            <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-              截止 {dayjs(item.due_date).format('YYYY-MM-DD')}
-            </Typography.Text>
-          ) : null}
-          {(item.tags?.length ?? 0) > 0 ? (
-            <Flex gap={4} wrap>
-              {item.tags!.map((t) => (
-                <Tag key={t} color="cyan" style={{ margin: 0, fontSize: 11 }}>
-                  #{t}
-                </Tag>
-              ))}
-            </Flex>
-          ) : null}
-        </Flex>
-      </Flex>
-      <Flex gap={6} vertical={false}>
-        {onEdit ? (
-          <Button
-            size="small"
-            type="text"
-            icon={<EditOutlined />}
-            aria-label="编辑"
-            onClick={() => onEdit(item)}
-          />
-        ) : null}
-        {onDone ? (
-          <Button
-            size="small"
-            type="text"
-            icon={<CheckOutlined />}
-            loading={busy}
-            onClick={() => onDone(item)}
-          >
-            标记完成
-          </Button>
-        ) : null}
-        {onDelete ? (
-          <Popconfirm
-            title="确定删除这条记录？"
-            description="删除后不可恢复。"
-            okText="删除"
-            cancelText="取消"
-            onConfirm={() => onDelete(item)}
-          >
-            <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label="删除" />
-          </Popconfirm>
-        ) : null}
-      </Flex>
-    </Flex>
-  );
-}
-
-/* ------------------------------------------------------------------ 页面 */
-
-
-/** 点击日历块 / 甘特条后的快捷操作 */
-
-/** 月历视图：按截止日期铺排任务，可前后翻月 */
-
-/** 甘特视图：以创建日期为起点、截止日期为终点绘制任务条 */
-
-/* ------------------------------------------------------------------ 页面 */
-
-/** 项目下的任务草稿：新建项目时随表单一起提交，也可在已有项目上追加。 */
-type TaskDraft = {
-  title?: string;
-  priority?: string;
-  due_date?: Dayjs;
-};
-
-/** 任务行编辑（Form.List），标题必填，优先级与截止日期可选。 */
-function TaskFields() {
-  return (
-    <Form.List name="tasks">
-      {(fields, { add, remove }) => (
-        <Flex vertical gap={8}>
-          {fields.map((field) => (
-            <Flex key={field.key} gap={6} align="flex-start" wrap>
-              <Form.Item
-                name={[field.name, 'title']}
-                rules={[{ required: true, message: '请输入任务标题' }]}
-                style={{ flex: '1 1 200px', marginBottom: 0 }}
-              >
-                <Input placeholder="任务标题，例如：下载 NR 数据库" />
-              </Form.Item>
-              <Form.Item name={[field.name, 'priority']} style={{ width: 84, marginBottom: 0 }}>
-                <Select
-                  options={Object.entries(PRIORITY_CN).map(([value, label]) => ({ value, label }))}
-                  aria-label="优先级"
-                />
-              </Form.Item>
-              <Form.Item name={[field.name, 'due_date']} style={{ width: 150, marginBottom: 0 }}>
-                <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" placeholder="截止日期" />
-              </Form.Item>
-              <Button
-                type="text"
-                danger
-                icon={<DeleteOutlined />}
-                aria-label="删除任务"
-                onClick={() => remove(field.name)}
-              />
-            </Flex>
-          ))}
-          <Button type="dashed" block icon={<PlusOutlined />} onClick={() => add({ priority: 'normal' })}>
-            添加任务
-          </Button>
-        </Flex>
-      )}
-    </Form.List>
-  );
-}
 
 export default function Workbench() {
   // "我的计划"等归属展示要用**姓名**，不是用户名
@@ -445,7 +205,7 @@ export default function Workbench() {
   const confirmCaptureMutation = useMutation({
     mutationFn: async (data: WorkbenchCapture) => {
       const edited = captureForm.getFieldsValue();
-      const created = await api.workbenchCreateItem({
+      return api.workbenchUpdateItem(data.item.id, {
         kind: edited.kind || data.item.kind,
         title: (edited.title || data.item.title || '').trim(),
         content: data.item.content,
@@ -453,13 +213,6 @@ export default function Workbench() {
         tags: edited.tags ?? data.item.tags,
         due_date: edited.due_date ? edited.due_date.format('YYYY-MM-DD') : null,
       });
-      // 捕获阶段的临时条目已落库（source='capture'），写入成功后删除，避免重复
-      try {
-        await api.workbenchDeleteItem(data.item.id);
-      } catch {
-        /* 临时条目清理失败不阻断主流程 */
-      }
-      return created;
     },
     onSuccess: () => {
       message.success('已写入工作台');
@@ -633,12 +386,8 @@ export default function Workbench() {
   const allItems = itemsQuery.data?.items ?? [];
 
   const actionItems = useMemo(() => allItems.filter((i) => i.kind === 'task'), [allItems]);
-  const growthItems = useMemo(
-    () => allItems.filter((i) => i.kind === 'memory' || i.kind === 'knowledge'),
-    [allItems],
-  );
-  const knowledgeItems = useMemo(
-    () => allItems.filter((i) => i.kind === 'idea' || i.kind === 'knowledge'),
+  const growthAndKnowledgeCount = useMemo(
+    () => allItems.filter((i) => i.kind === 'memory' || i.kind === 'knowledge' || i.kind === 'idea').length,
     [allItems],
   );
   const projects: WorkbenchProject[] = summary?.projects ?? [];
@@ -734,57 +483,115 @@ export default function Workbench() {
 
   return (
     <Flex vertical gap={16} className="d509-enter">
-      {/* ------------------------------------------------ 页面标题 */}
+      {/* ------------------------------------------------ 页面标题 + 全局检索 */}
       <Flex align="center" justify="space-between" wrap gap={12}>
         <div>
           <Typography.Title level={3} style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
             个人工作台
           </Typography.Title>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-            记录、聚焦、推进——所有事项都在这里汇合
+            记录、聚焦、推进——任务、文献、实验记录与项目都在这里汇合
           </Typography.Text>
         </div>
         <Flex gap={8} align="center" wrap>
           <Input.Search
             allowClear
-            placeholder="搜索标题或内容…"
+            placeholder="全局检索工作台事项…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 240 }}
+            style={{ width: 260 }}
           />
-          <Segmented
-            value={kindFilter}
-            onChange={(v) => setKindFilter(String(v))}
-            options={[
-              { value: 'all', label: '全部' },
-              { value: 'task', label: '任务' },
-              { value: 'project', label: '项目' },
-              { value: 'idea', label: '想法' },
-              { value: 'knowledge', label: '知识' },
-              { value: 'memory', label: '记忆' },
-              { value: 'note', label: '随手记' },
-            ]}
-          />
+          {searchActive ? (
+            <Select
+              size="middle"
+              value={kindFilter}
+              onChange={(v) => setKindFilter(String(v))}
+              style={{ width: 108 }}
+              options={[
+                { value: 'all', label: '全部类型' },
+                { value: 'task', label: '任务' },
+                { value: 'project', label: '项目' },
+                { value: 'idea', label: '想法' },
+                { value: 'knowledge', label: '知识' },
+                { value: 'memory', label: '记忆' },
+                { value: 'note', label: '随手记' },
+              ]}
+            />
+          ) : null}
         </Flex>
       </Flex>
 
-      {/* --------------------------------------- 组员共享文件：显著入口（v26.11） */}
-      {sharedEntry ? (
-        <Alert
-          type="info"
-          showIcon
-          variant="filled"
-          icon={<FolderOpenOutlined />}
+      {/* --------------------------------------- 检索结果（紧跟顶栏展开，不藏在页底） */}
+      {searchActive ? (
+        <Panel
           title={
-            <Space size={8} align="center" wrap>
-              <Typography.Text strong>组员共享文件</Typography.Text>
-              <Tag color="blue">{sharedEntry.folder ?? ''}</Tag>
-            </Space>
+            <Flex gap={8} align="center">
+              <ExperimentOutlined style={{ color: 'var(--ant-color-primary)' }} />
+              全局检索结果
+              <Tag variant="filled" style={{ margin: 0 }}>{searchTotal} 条</Tag>
+            </Flex>
           }
-          description="上传的材料按学号归位，导师可直接查看与批注；你只能在自己的目录里查看与上传。"
-          action={
+          extra={
+            <Button
+              size="small"
+              type="link"
+              onClick={() => {
+                setSearch('');
+                setKindFilter('all');
+              }}
+            >
+              清除检索
+            </Button>
+          }
+        >
+          {searchQuery.isLoading ? (
+            <Skeleton active paragraph={{ rows: 3 }} />
+          ) : searchQuery.error ? (
+            <Alert
+              type="error"
+              showIcon
+              variant="filled"
+              title="检索失败"
+              description={(searchQuery.error as Error).message}
+              action={
+                <Button size="small" type="primary" onClick={() => void searchQuery.refetch()}>
+                  重试
+                </Button>
+              }
+            />
+          ) : searchItems.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的条目" />
+          ) : (
+            <Flex vertical gap={8}>
+              {searchItems.map((i) => (
+                <ItemRow
+                  key={i.id}
+                  item={i}
+                  busy={updateMutation.isPending}
+                  onDone={(item) => updateMutation.mutate({ id: item.id, body: { status: 'done' } })}
+                  onDelete={(item) => deleteMutation.mutate(item)}
+                />
+              ))}
+            </Flex>
+          )}
+        </Panel>
+      ) : null}
+
+      {/* --------------------------------------- 组员共享文件：紧凑单行快捷栏 */}
+      {sharedEntry ? (
+        <div className="d509-wb-shared-bar">
+          <Flex align="center" justify="space-between" gap={12} wrap>
+            <Flex align="center" gap={10} wrap style={{ minWidth: 0 }}>
+              <FolderOpenOutlined style={{ color: 'var(--ant-color-primary)', fontSize: 16 }} />
+              <Typography.Text strong style={{ fontSize: 13.5 }}>组员共享文件</Typography.Text>
+              <Tag color="blue" variant="filled" style={{ margin: 0 }}>{sharedEntry.folder ?? ''}</Tag>
+              <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
+                按学号归位，导师可直接批注；个人目录互相隔离
+              </Typography.Text>
+            </Flex>
             <Space size={8} wrap>
               <Button
+                size="small"
                 type="primary"
                 icon={<CloudUploadOutlined />}
                 onClick={() =>
@@ -795,10 +602,10 @@ export default function Workbench() {
               >
                 进入上传
               </Button>
-              <Button onClick={() => navigate('/shared')}>看目录</Button>
+              <Button size="small" onClick={() => navigate('/shared')}>看目录</Button>
             </Space>
-          }
-        />
+          </Flex>
+        </div>
       ) : null}
 
       {/* ------------------------------------------------ 错误态 */}
@@ -817,20 +624,19 @@ export default function Workbench() {
         />
       ) : null}
 
-      {/* ------------------------------------------------ 顶部：快速记录 + 概览 */}
-      <Row gutter={[16, 16]} align="stretch">
-        <Col xs={24} xl={15}>
+      {/* ------------------------------------------------ 顶部 Bento：AI 指挥中心 + 今日概览 */}
+      <Row gutter={[14, 14]} align="stretch">
+        <Col xs={24} xl={14}>
           <Panel
-            color={tokens.colorPrimary}
             title={
               <Flex gap={8} align="center">
-                <ThunderboltOutlined style={{ color: tokens.colorPrimary }} />
+                <ThunderboltOutlined style={{ color: 'var(--ant-color-primary)' }} />
                 AI 指挥中心
               </Flex>
             }
             extra={
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                回车即可记录
+                Enter 记录 · Shift+Enter 换行
               </Typography.Text>
             }
           >
@@ -846,49 +652,96 @@ export default function Workbench() {
               }}
               placeholder="例如：明天下午提交论文修改稿 / 想做一个每周复盘模板"
             />
-            <Flex gap={8} align="center" justify="flex-end" style={{ marginTop: 12 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12, marginRight: 'auto' }}>
-                AI 会自动判断类型、截止日期、标签与优先级
+            <Flex gap={8} align="center" justify="space-between" style={{ marginTop: 10 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                AI 自动识别类型、截止日期、标签与优先级
               </Typography.Text>
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
                 loading={captureMutation.isPending}
                 onClick={submitCapture}
-                style={{ background: GRADIENT, border: 'none' }}
               >
-                记录
+                快速记录
               </Button>
             </Flex>
           </Panel>
         </Col>
-        <Col xs={24} xl={9}>
+        <Col xs={24} xl={10}>
           <Panel
-            color={tokens.colorAccent}
             title={
               <Flex gap={8} align="center">
-                <InboxOutlined style={{ color: tokens.colorAccent }} />
-                概览
+                <InboxOutlined style={{ color: 'var(--ant-color-primary)' }} />
+                今日概览
+              </Flex>
+            }
+            extra={
+              <Flex gap={6} align="center">
+                <Tag variant="filled" style={{ margin: 0, fontSize: 11.5 }}>
+                  长期计划 {stats?.activeDirections ?? 0}
+                </Tag>
+                <Tag variant="filled" style={{ margin: 0, fontSize: 11.5 }}>
+                  收件箱 {stats?.inbox ?? 0}
+                </Tag>
               </Flex>
             }
           >
             {loading ? (
               <Skeleton active paragraph={{ rows: 2 }} />
             ) : (
-              <div className="d509-stat-grid">
-                <Statistic title="进行中任务" value={stats?.activeTasks ?? 0} />
-                <Statistic title="进行中项目" value={stats?.activeProjects ?? 0} />
-                <Statistic title="长期计划" value={stats?.activeDirections ?? 0} />
-                <Statistic title="收件箱" value={stats?.inbox ?? 0} />
-                <Statistic title="本周已完成" value={stats?.completedThisWeek ?? 0} />
+              <div className="d509-wb-kpi-grid">
+                <div className="d509-wb-kpi-tile">
+                  <Statistic title="进行中任务" value={stats?.activeTasks ?? 0} />
+                </div>
+                <div className="d509-wb-kpi-tile">
+                  <Statistic
+                    title="逾期 / 今日到期"
+                    value={summary?.today?.overdue?.length ?? 0}
+                    suffix={
+                      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                        / {summary?.today?.dueToday?.length ?? 0}
+                      </Typography.Text>
+                    }
+                    styles={{
+                      content:
+                        (summary?.today?.overdue?.length ?? 0) > 0
+                          ? { color: 'var(--ant-color-error)' }
+                          : undefined,
+                    }}
+                  />
+                </div>
+                <div className="d509-wb-kpi-tile">
+                  <Statistic title="进行中项目" value={stats?.activeProjects ?? 0} />
+                </div>
+                <div className="d509-wb-kpi-tile">
+                  <Statistic title="本周已完成" value={stats?.completedThisWeek ?? 0} />
+                </div>
               </div>
             )}
           </Panel>
         </Col>
       </Row>
 
-      {/* ------------------------------------------------ 主视图分页 */}
-      <Card size="small" className="d509-card" style={{ borderRadius: 16 }}>
+      {/* ------------------------------------------------ 主视图分页（4 大工作域 + 按需懒加载） */}
+      <Card
+        size="small"
+        className="d509-card"
+        style={{ borderRadius: 16 }}
+        title={
+          <Segmented
+            size="small"
+            value={WORKSPACE_GROUPS.find((g) => g.tabs.includes(tab))?.key ?? 'daily'}
+            onChange={(val) => {
+              const target = WORKSPACE_GROUPS.find((g) => g.key === String(val));
+              if (target && !target.tabs.includes(tab)) {
+                setFilters({ tab: target.tabs[0] });
+              }
+            }}
+            options={WORKSPACE_GROUPS.map((g) => ({ value: g.key, label: g.label }))}
+          />
+        }
+      >
+        <Suspense fallback={<Skeleton active paragraph={{ rows: 5 }} style={{ padding: 12 }} />}>
         <Tabs
           activeKey={tab}
           onChange={(k) => setFilters({ tab: k })}
@@ -954,7 +807,7 @@ export default function Workbench() {
               label: (
                 <Flex gap={6} align="center">
                   <ExperimentOutlined /> 成长与知识
-                  <Tag style={{ margin: 0 }}>{growthItems.length + knowledgeItems.length}</Tag>
+                  <Tag style={{ margin: 0 }}>{growthAndKnowledgeCount}</Tag>
                 </Flex>
               ),
               children: <GrowthPanel />,
@@ -968,58 +821,15 @@ export default function Workbench() {
               ),
               children: <BriefPanel />,
             },
-          ]}
+          ].filter((item) => {
+            const activeGroup = WORKSPACE_GROUPS.find((g) => g.tabs.includes(tab)) ?? WORKSPACE_GROUPS[0];
+            return activeGroup.tabs.includes(item.key);
+          })}
         />
+        </Suspense>
       </Card>
 
-      {/* ------------------------------------------------ 检索结果（全局） */}
-            {searchActive ? (
-              <Panel
-                color={palette.brand.sky500}
-                title={
-                  <Flex gap={8} align="center">
-                    <ExperimentOutlined style={{ color: palette.brand.sky500 }} />
-                    检索结果
-                  </Flex>
-                }
-                extra={
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    共 {searchTotal} 条
-                  </Typography.Text>
-                }
-              >
-                {searchQuery.isLoading ? (
-                  <Skeleton active paragraph={{ rows: 3 }} />
-                ) : searchQuery.error ? (
-                  <Alert
-                    type="error"
-                    showIcon
-                    variant="filled"
-                    title="检索失败"
-                    description={(searchQuery.error as Error).message}
-                    action={
-                      <Button size="small" type="primary" onClick={() => void searchQuery.refetch()}>
-                        重试
-                      </Button>
-                    }
-                  />
-                ) : searchItems.length === 0 ? (
-                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的条目" />
-                ) : (
-                  <Flex vertical gap={8}>
-                    {searchItems.map((i) => (
-                      <ItemRow
-                        key={i.id}
-                        item={i}
-                        busy={updateMutation.isPending}
-                        onDone={(item) => updateMutation.mutate({ id: item.id, body: { status: 'done' } })}
-                        onDelete={(item) => deleteMutation.mutate(item)}
-                      />
-                    ))}
-                  </Flex>
-                )}
-              </Panel>
-            ) : null}
+
 
 
       {/* ------------------------------------------------ 新建 / 编辑事项 Modal */}
@@ -1170,7 +980,6 @@ export default function Workbench() {
                 type="primary"
                 icon={<CheckOutlined />}
                 loading={confirmCaptureMutation.isPending}
-                style={{ background: GRADIENT, border: 'none' }}
                 onClick={() => {
                   captureForm
                     .validateFields()

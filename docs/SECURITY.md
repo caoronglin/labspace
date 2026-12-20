@@ -37,3 +37,43 @@
 - 未给普通用户开放服务端 Python Functions（`workspace.tools=false`）。
 - 未引入第二套账号体系或容器编排能力。
 - 未把容器 Socket / 宿主机根目录 / 密钥目录挂载给任何业务容器。
+
+## 4. 自动化权限矩阵（v2026.12.0）
+
+由 `python3 ops/check-permission-matrix.py --markdown` 自动生成并纳入 GitHub Actions CI 门禁：
+
+Scanned **358** FastAPI routes across `backend/app/`:
+
+| 角色级别 | 路由数 |
+| --- | --- |
+| `user` | 291 |
+| `lab-admin` | 34 |
+| `public` | 13 |
+| `user|service` | 8 |
+| `optional-user` | 6 |
+| `lab-superadmin` | 5 |
+| `lab-teacher` | 1 |
+
+写操作 CSRF 覆盖（含文档豁免）：**188/191**
+
+### Go 核心服务令牌（`X-Lab-Service-Token`）只读边界
+
+| 前缀 | `service` 身份 | 说明 |
+| --- | --- | --- |
+| `/v1/services` · `/v1/colors` · `/v1/databases` · `/v1/corpus` · `/v1/portal/search*` · `/v1/catalog` · `/v1/search` · `/v1/platform/manifest` | 仅只读允许 | 公共目录与检索数据 |
+| `/v1/files*` · `/v1/workbench*` · `/v1/plot*` · `/v1/favorites*` · `/v1/recent*` · `/v1/knowledge*` · `/v1/images*` · `/v1/secrets*` · `/v1/admin*` · `/v1/platform/routes` | **强制 403 拒绝** | 含用户/租户/管理数据，由 `TestServiceTokenReadOnlySurface` 回归保护 |
+| `/v1/snapotter*` | GET 目录允许，非 GET **强制 403 拒绝** | 禁止无主令牌触发文件处理任务 |
+
+## v2026.12.0 极端安全审查与加固记录
+
+1. **CSRF 双提交防混用绕过**：修复 `backend/app/security.py` 中 `verify_csrf` 在同时携带有效会话 Cookie 与伪造 `Authorization: Bearer` 头时误豁免 CSRF 的风险；仅在无会话 Cookie 且携带有效非空 Bearer 令牌时豁免。
+2. **JWT 强制 `exp` 声明**：Python 侧 `read_session` 强制 `options={"require": ["exp"]}`，与 `go-core` 保持一致，拒绝无过期时间令牌。
+3. **账号纵深权限边界与邮箱防穿越**：`backend/app/accounts.py` 新增 `_enforce_superadmin_boundary`（禁止普通 `lab-admin` 授予/收回或操作 `lab-superadmin` 账号）、`_validate_email`（拒绝 `..`/`/`/`\` 邮箱路径穿越）及 `provision_user` 失败自动回滚 `must_change_password`。
+4. **开放重定向控制字符加固**：门户 `_safe_back` 与生信实训平台 `_safe_redirect_target` 统一拒绝反斜杠与 ASCII 控制字符（`\x00-\x1f`/`\x7f`），并捕获非法端口导致的异常。
+5. **生信实训平台写路由 CSRF 全覆盖**：为 `POST /logout` 与 `POST /sessions/{session_id}/resize` 补齐 `require_csrf`，并在 `require_csrf` 增加 `Origin` 白名单校验。
+6. **企业微信外发 SSRF 防护**：`backend/app/wecom.py` 严格限定 Webhook 仅允许 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`。
+
+## 企业微信、多维表格与文件分享专项加固（v2026.12.0）
+- **企业微信 SSRF 与防泄漏**：`PUT /api/admin/wecom` 与所有 Webhook 发送入口统一经 `validate_webhook_url` 白名单校验，仅放行 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`；群消息发送前统一经 `redact_sensitive_text` 过滤 JWT、PostgreSQL DSN 与私钥块；`corpSecret`/`botSecret` 读取接口仅返回 `****`。
+- **多维表格导出安全**：`export_rows`（CSV）与 `export_excel`（`.xlsx`）统一通过 `sanitize_export_cell` 拦截 `=`, `+`, `-`, `@`, `\t`, `\r` 开头的公式注入载荷（保留合法负数与科学计数法），并通过 `safe_sheet_title` 过滤 `openpyxl` 禁用字符。
+- **个人文件分享边界**：`labfiles.Registry.SetPersonalShare` 通过 `filepath.EvalSymlinks` 阻止将指向个人主目录之外的符号链接分享给其他用户，并限制单次分享最多 100 名接收方；下载响应头 `contentDisposition` 过滤 `"`, `\`, `;`, `\r`, `\n`。

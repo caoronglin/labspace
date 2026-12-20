@@ -20,7 +20,7 @@ def _csv(name: str, default: str = "") -> tuple[str, ...]:
 def _int(name: str, default: int, low: int, high: int) -> int:
     try:
         value = int(os.getenv(name, str(default)))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return default
     return max(low, min(value, high))
 

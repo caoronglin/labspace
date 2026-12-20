@@ -125,7 +125,7 @@ export default function ServiceDetail() {
 
       {/* 单一服务直接内嵌展示，不再套一层卡片 */}
       {canEmbed ? (
-        <EmbedFrame src={embedSrc} title={service.name} height="calc(100vh - 230px)" />
+        <EmbedFrame src={embedSrc} title={service.name} height="calc(100dvh - 230px)" />
       ) : (
         <Alert
           type="info"

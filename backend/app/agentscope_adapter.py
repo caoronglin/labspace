@@ -25,6 +25,7 @@ AgentScope 用 ``X-User-ID`` 识别用户。这里**只使用门户会话里解�
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -37,6 +38,8 @@ from .config import settings
 log = logging.getLogger("labspace.agentscope")
 
 TIMEOUT = httpx.Timeout(connect=8.0, read=None, write=20.0, pool=8.0)
+# 非流式 JSON RPC 调用必须有有界读超时，避免上游卡死时无限挂起协程
+RPC_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=15.0, pool=5.0)
 
 
 def build_headers(
@@ -93,6 +96,12 @@ def translate(
         if not delta:
             return None
         return sse("delta", {"text": delta})
+
+    if kind in ("THINKING_BLOCK_DELTA", "REASONING_BLOCK_DELTA"):
+        delta = event.get("delta")
+        if not delta:
+            return None
+        return sse("think", {"text": delta})
 
     if kind == "MODEL_CALL_END":
         for key in ("input_tokens", "output_tokens", "cache_input_tokens", "cache_creation_input_tokens"):
@@ -187,7 +196,16 @@ async def stream(
                     detail = "会话不存在或不属于当前用户"
                 yield sse("error", {"message": detail, "status": resp.status_code})
                 return
-            async for line in resp.aiter_lines():
+            lines_iter = resp.aiter_lines().__aiter__()
+            while True:
+                try:
+                    line = await asyncio.wait_for(lines_iter.__anext__(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    # 长耗时工具调用/深度检索期间发送 SSE 注释保活，防止代理空闲断流
+                    yield ": ping\n\n"
+                    continue
+                except StopAsyncIteration:
+                    break
                 if not line.startswith("data:"):
                     continue
                 raw = line[5:].strip()
@@ -235,7 +253,7 @@ async def chat(session_id: str, agent_id: str, user_sub: str, text: str) -> dict
             "content": [{"type": "text", "text": text}],
         },
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.post(
             f"{settings.agentscope_base}/chat/",
             json=payload,
@@ -259,7 +277,7 @@ async def submit_event(
     这里只负责带上调用者的身份转发，不让前端冒充。
     """
     payload = {"agent_id": agent_id, "session_id": session_id, "input": event}
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.post(
             f"{settings.agentscope_base}/chat/",
             json=payload,
@@ -285,7 +303,7 @@ async def create_session(
     body: dict[str, Any] = {"agent_id": agent_id, "name": name or None}
     if model_cfg and model_cfg.get("credential_id"):
         body["chat_model_config"] = model_cfg
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.post(
             f"{settings.agentscope_base}/sessions/",
             json=body,
@@ -297,7 +315,7 @@ async def create_session(
 
 
 async def list_sessions(agent_id: str, user_sub: str) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.get(
             f"{settings.agentscope_base}/sessions/",
             params={"agent_id": agent_id},
@@ -309,7 +327,7 @@ async def list_sessions(agent_id: str, user_sub: str) -> dict[str, Any]:
 
 
 async def list_agents(user_sub: str) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.get(f"{settings.agentscope_base}/agent/", headers=build_headers(user_sub))
     if resp.status_code >= 400:
         raise RuntimeError(f"读取助手失败（{resp.status_code}）")
@@ -317,7 +335,7 @@ async def list_agents(user_sub: str) -> dict[str, Any]:
 
 async def list_credentials(user_sub: str) -> list[dict[str, Any]]:
     """列出该用户在 AgentScope 里的凭据（用于给已存在的 agent 找回 credential_id）。"""
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.get(f"{settings.agentscope_base}/credential/", headers=build_headers(user_sub))
     if resp.status_code >= 400:
         return []

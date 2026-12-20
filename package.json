@@ -15,6 +15,9 @@
     "test:api": "bash e2e/run-regression.sh api-integration.mjs",
     "sync:py": "/usr/local/bin/lab-pyproject-sync",
     "lint:antd": "cd frontend && antd lint ./src",
-    "doctor:antd": "cd frontend && antd doctor"
+    "doctor:antd": "cd frontend && antd doctor",
+    "test:unit": "pnpm --filter labspace-frontend test",
+    "test:suite": "python3 ops/run-test-suite.py",
+    "test:e2e:live": "node ops/e2e-live-cdp.mjs"
   }
 }

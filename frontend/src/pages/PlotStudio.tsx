@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,11 +14,12 @@ import PageShell from '../components/PageShell';
 import ParamPanel from '../components/plot/ParamPanel';
 import PreviewChart from '../components/plot/PreviewChart';
 import { parseTable } from '../components/plot/plotTable';
-import { defaultParams, payloadParams } from '../components/plot/plotParams';
-import {
-  plotApi, type PlotChart, type PlotJob, type PlotSample,
-} from '../services/api';
+import { payloadParams } from '../components/plot/plotParams';
+import { type PlotChart, type PlotJob, type PlotSample } from '../services/api';
 import { palette as uiPalette } from '../theme/palette';
+import { useMvu, type Dispatch } from '../mvu/runtime';
+import { createPlotStudioModel, updatePlotStudio, type PlotStudioCmd, type PlotStudioMsg } from '../mvu/plotStudioMvu';
+import { plotGateway } from '../services/plotGateway';
 
 const STATUS_META: Record<PlotJob['status'], { color: string; text: string }> = {
   queued: { color: 'default', text: '排队中' },
@@ -52,29 +53,29 @@ export default function PlotStudio() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const queryClient = useQueryClient();
-  const [chartId, setChartId] = useState('bar');
-  const [title, setTitle] = useState('未命名图');
-  const [dataText, setDataText] = useState('');
-  const [sampleId, setSampleId] = useState<string>();
-  const [values, setValues] = useState<Record<string, unknown>>({});
-  const [palette, setPalette] = useState('npg');
-  const [width, setWidth] = useState(7.2);
-  const [height, setHeight] = useState(4.8);
-  const [customColors, setCustomColors] = useState<string[]>([]);
-  const [jobId, setJobId] = useState<string>();
-  const [tab, setTab] = useState('preview');
-  const [logOpen, setLogOpen] = useState(false);
-  const [logText, setLogText] = useState('');
-  const [apiOpen, setApiOpen] = useState(false);
-  const [dataOpen, setDataOpen] = useState(false);
-  // 当前生效的预设：用户一旦改了数据或参数就不再算「预设结果」，按钮不再高亮
-  const [activePreset, setActivePreset] = useState<string>();
 
-  const metaQ = useQuery({ queryKey: ['plot-meta'], queryFn: plotApi.meta, staleTime: 5 * 60_000 });
-  const historyQ = useQuery({ queryKey: ['plot-jobs'], queryFn: plotApi.jobs, refetchInterval: 30_000 });
+  const runCmd = useCallback(async (cmd: PlotStudioCmd, dispatch: Dispatch<PlotStudioMsg>) => {
+    if (cmd.type === 'FETCH_LOG') {
+      try {
+        const text = await plotGateway.fetchLog(cmd.jobId);
+        dispatch({ type: 'LOG_LOADED', text });
+      } catch (err) {
+        dispatch({ type: 'LOG_LOADED', text: `读取日志失败：${(err as Error).message}` });
+      }
+    }
+  }, []);
+
+  const [model, dispatch] = useMvu(createPlotStudioModel, updatePlotStudio, runCmd);
+  const {
+    chartId, title, dataText, sampleId, values, palette, width, height,
+    customColors, jobId, tab, logOpen, logText, apiOpen, dataOpen, activePreset,
+  } = model;
+
+  const metaQ = useQuery({ queryKey: ['plot-meta'], queryFn: plotGateway.meta, staleTime: 5 * 60_000 });
+  const historyQ = useQuery({ queryKey: ['plot-jobs'], queryFn: plotGateway.jobs, refetchInterval: 30_000 });
   const jobQ = useQuery({
     queryKey: ['plot-job', jobId],
-    queryFn: () => plotApi.job(jobId as string),
+    queryFn: () => plotGateway.job(jobId as string),
     enabled: Boolean(jobId),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
@@ -90,35 +91,47 @@ export default function PlotStudio() {
   // 从「配色搭配」带色板过来：/plot?colors=%23hex,%23hex
   useEffect(() => {
     const raw = params.get('colors');
-    if (raw) {
-      const list = raw.split(',').map((c) => c.trim()).filter((c) => /^#[0-9a-fA-F]{3,8}$/.test(c));
-      if (list.length) {
-        setCustomColors(list);
-        message.info(`已载入配色搭配中的 ${list.length} 个颜色`);
-      }
+    const list = raw
+      ? raw.split(',').map((c) => c.trim()).filter((c) => /^#[0-9a-fA-F]{3,8}$/.test(c))
+      : [];
+    const p = params.get('palette') || undefined;
+    if (list.length || p) {
+      dispatch({ type: 'APPLY_URL_COLORS', colors: list, palette: p });
+      if (list.length) message.info(`已载入配色搭配中的 ${list.length} 个颜色`);
     }
-    const p = params.get('palette');
-    if (p) setPalette(p);
-  }, [params]);
+  }, [params, dispatch, message]);
+
+  // 从「生信工具（TBtools / BioXMD / 建树）」一键联动带入绘图数据
+  useEffect(() => {
+    const parsed = plotGateway.consumeHandoff();
+    if (!parsed) return;
+    const nextData = (parsed.csv || parsed.newick).trim();
+    dispatch({ type: 'APPLY_HANDOFF', title: parsed.title, chart: parsed.chart, data: nextData });
+    message.success(`已从生信工具载入「${parsed.title || parsed.chart}」数据`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
+    if (model.pendingHandoff && charts.length) {
+      dispatch({ type: 'HYDRATE_HANDOFF_PARAMS', charts });
+    }
+  }, [charts, model.pendingHandoff, dispatch]);
+
+  useEffect(() => {
+    if (model.handoffLoaded) return;
     const initial = samples.find((s) => s.chart === 'bar');
-    if (initial && !dataText) loadSample(initial);
+    if (initial && !dataText) {
+      dispatch({ type: 'LOAD_SAMPLE', sample: initial, charts });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samples.length]);
 
   function pickChart(id: string) {
-    setChartId(id);
-    const next = charts.find((c) => c.id === id);
-    setValues(defaultParams(next, dataText));
-    setSampleId(undefined);
-    setActivePreset(undefined);
+    dispatch({ type: 'PICK_CHART', id, charts });
   }
 
   /**
    * 应用预设：数据、模板、参数、标题一次填好，并直接切到实时预览。
-   * 预设指向后端的示例数据（samples），不在此处再写一份 CSV：
-   * 否则两份数据会漂移，渲染出来的图与「示例数据」下的同一模板不一样。
    */
   function applyPreset(preset: (typeof PRESETS)[number]) {
     const sample = samples.find((s) => s.id === preset.sample);
@@ -127,23 +140,15 @@ export default function PlotStudio() {
       pickChart(preset.chart);
       return;
     }
-    loadSample(sample);
-    setActivePreset(preset.key);
+    dispatch({ type: 'LOAD_SAMPLE', sample, charts, presetKey: preset.key });
   }
 
   function loadSample(sample: PlotSample) {
-    setSampleId(sample.id);
-    setChartId(sample.chart);
-    setTitle(sample.name);
-    setDataText(sample.data ?? '');
-    const next = charts.find((c) => c.id === sample.chart);
-    setValues({ ...defaultParams(next), ...(sample.params ?? {}) });
-    setTab('preview');
+    dispatch({ type: 'LOAD_SAMPLE', sample, charts });
   }
 
   function setValue(key: string, value: unknown) {
-    setValues((prev) => ({ ...prev, [key]: value }));
-    setActivePreset(undefined);
+    dispatch({ type: 'SET_PARAM', key, value });
   }
 
   function payloadParamsOf() {
@@ -152,7 +157,7 @@ export default function PlotStudio() {
 
   const createM = useMutation({
     mutationFn: () =>
-      plotApi.create({
+      plotGateway.create({
         title: title.trim() || '未命名图',
         chart: chartId,
         data: dataText,
@@ -160,8 +165,7 @@ export default function PlotStudio() {
         params: payloadParamsOf(),
       }),
     onSuccess: (job) => {
-      setJobId(job.id);
-      setTab('server');
+      dispatch({ type: 'JOB_CREATED', jobId: job.id });
       message.success('任务已提交，正在渲染');
       queryClient.invalidateQueries({ queryKey: ['plot-jobs'] });
     },
@@ -169,7 +173,7 @@ export default function PlotStudio() {
   });
 
   const cancelM = useMutation({
-    mutationFn: () => plotApi.cancel(jobId as string),
+    mutationFn: () => plotGateway.cancel(jobId as string),
     onSuccess: () => {
       message.info('已取消任务');
       queryClient.invalidateQueries({ queryKey: ['plot-job', jobId] });
@@ -178,9 +182,9 @@ export default function PlotStudio() {
   });
 
   const removeM = useMutation({
-    mutationFn: (id: string) => plotApi.remove(id),
+    mutationFn: (id: string) => plotGateway.remove(id),
     onSuccess: (_, id) => {
-      if (id === jobId) setJobId(undefined);
+      dispatch({ type: 'JOB_REMOVED', jobId: id });
       message.success('已删除');
       queryClient.invalidateQueries({ queryKey: ['plot-jobs'] });
     },
@@ -191,19 +195,12 @@ export default function PlotStudio() {
   const busy = currentJob?.status === 'queued' || currentJob?.status === 'running';
   const png = currentJob?.outputs.find((o) => o.path.endsWith('.png'));
 
-  async function openLog(id: string) {
-    setLogOpen(true);
-    setLogText('加载中…');
-    try {
-      setLogText((await plotApi.log(id)) || '（日志为空）');
-    } catch (err) {
-      setLogText(`读取日志失败：${(err as Error).message}`);
-    }
+  function openLog(id: string) {
+    dispatch({ type: 'OPEN_LOG', jobId: id });
   }
 
   function useJob(job: PlotJob) {
-    setJobId(job.id);
-    setTab('server');
+    dispatch({ type: 'SELECT_JOB', jobId: job.id });
   }
 
   const chartOptions = useMemo(() => {
@@ -228,11 +225,11 @@ export default function PlotStudio() {
           <Button size="small" icon={<BgColorsOutlined />} onClick={() => navigate('/colors')}>配色搭配</Button>
           <Button size="small" icon={<DatabaseOutlined />} onClick={() => navigate('/genomes')}>公共基因组</Button>
           <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate('/files')}>文件空间</Button>
-          <Button size="small" icon={<CodeOutlined />} onClick={() => setApiOpen(true)}>Agent 调用</Button>
+          <Button size="small" icon={<CodeOutlined />} onClick={() => dispatch({ type: 'SET_API_OPEN', open: true })}>Agent 调用</Button>
         </Space>
       )}
     >
-      {metaQ.data && !metaQ.data.libraries.ok && (
+      {metaQ.data?.libraries && !metaQ.data.libraries.ok && (
         <Alert
           type="warning"
           showIcon
@@ -283,7 +280,7 @@ export default function PlotStudio() {
           <Input
             variant="borderless"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => dispatch({ type: 'SET_TITLE', title: e.target.value })}
             placeholder="图表标题"
             maxLength={80}
             style={{ flex: '1 1 180px', minWidth: 160, paddingInline: 6, fontWeight: 600, fontSize: 15 }}
@@ -296,7 +293,7 @@ export default function PlotStudio() {
             popupMatchSelectWidth={340}
             aria-label="图表模板"
           />
-          <Button icon={<DatabaseOutlined />} onClick={() => setDataOpen(true)}>
+          <Button icon={<DatabaseOutlined />} onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: true })}>
             数据{table.rows.length ? ` · ${table.rows.length} 行` : ''}
           </Button>
           <Button
@@ -338,11 +335,11 @@ export default function PlotStudio() {
           onValueChange={setValue}
           palette={palette}
           palettes={metaQ.data?.palettes ?? ['npg']}
-          onPaletteChange={(next) => { setPalette(next); setActivePreset(undefined); }}
+          onPaletteChange={(next) => dispatch({ type: 'SET_PALETTE', palette: next })}
           size={{ width, height }}
-          onSizeChange={(next) => { setWidth(next.width); setHeight(next.height); }}
+          onSizeChange={(next) => dispatch({ type: 'SET_SIZE', width: next.width, height: next.height })}
           customColors={customColors}
-          onClearCustomColors={() => setCustomColors([])}
+          onClearCustomColors={() => dispatch({ type: 'CLEAR_CUSTOM_COLORS' })}
         />
 
         <Flex
@@ -367,7 +364,7 @@ export default function PlotStudio() {
             <Segmented
               size="small"
               value={tab}
-              onChange={(v) => setTab(String(v))}
+              onChange={(v) => dispatch({ type: 'SET_TAB', tab: String(v) })}
               options={[
                 { value: 'preview', label: '实时预览' },
                 { value: 'server', label: '成品' },
@@ -426,7 +423,7 @@ export default function PlotStudio() {
                     {png && (
                       <Flex justify="center">
                         <Image
-                          src={plotApi.fileUrl(currentJob.id, png.path)}
+                          src={plotGateway.fileUrl(currentJob.id, png.path)}
                           alt={currentJob.title}
                           style={{ width: 'min(100%, 1080px)', borderRadius: 8, background: '#fff' }}
                         />
@@ -439,7 +436,7 @@ export default function PlotStudio() {
                             key={o.path}
                             size="small"
                             icon={<DownloadOutlined />}
-                            href={plotApi.fileUrl(currentJob.id, o.path, true)}
+                            href={plotGateway.fileUrl(currentJob.id, o.path, true)}
                             target="_blank"
                           >
                             {o.path.split('.').pop()?.toUpperCase()} · {(o.size / 1024).toFixed(0)} KB
@@ -487,7 +484,7 @@ export default function PlotStudio() {
                         {row.outputs.some((o) => o.path.endsWith('.png')) && (
                           <Button
                             size="small" type="text" icon={<DownloadOutlined />}
-                            href={plotApi.fileUrl(row.id, row.outputs.find((o) => o.path.endsWith('.png'))!.path, true)}
+                            href={plotGateway.fileUrl(row.id, row.outputs.find((o) => o.path.endsWith('.png'))!.path, true)}
                           />
                         )}
                         <Button size="small" type="text" icon={<FileTextOutlined />} onClick={() => openLog(row.id)} />
@@ -510,8 +507,8 @@ export default function PlotStudio() {
         title="数据源"
         size={460}
         open={dataOpen}
-        onClose={() => setDataOpen(false)}
-        extra={<Button type="primary" onClick={() => setDataOpen(false)}>完成</Button>}
+        onClose={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}
+        extra={<Button type="primary" onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}>完成</Button>}
       >
         <Flex vertical gap={12}>
           {samples.length > 0 && (
@@ -523,7 +520,7 @@ export default function PlotStudio() {
               onChange={(v) => {
                 const item = samples.find((x) => x.id === v);
                 if (item) loadSample(item);
-                else setSampleId(undefined);
+                else dispatch({ type: 'CLEAR_SAMPLE' });
               }}
               options={samples.map((x) => ({ value: x.id, label: `${x.name} · ${chartName(charts, x.chart)}` }))}
             />
@@ -531,8 +528,7 @@ export default function PlotStudio() {
           <Input.TextArea
             value={dataText}
             onChange={(e) => {
-              setDataText(e.target.value);
-              setSampleId(undefined);
+              dispatch({ type: 'SET_DATA', dataText: e.target.value });
             }}
             autoSize={{ minRows: 14, maxRows: 24 }}
             style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 }}
@@ -547,8 +543,7 @@ export default function PlotStudio() {
                 return Upload.LIST_IGNORE;
               }
               file.text().then((text) => {
-                setDataText(text);
-                setSampleId(undefined);
+                dispatch({ type: 'SET_DATA', dataText: text });
                 message.success(`已载入 ${file.name}`);
               });
               return false;
@@ -570,7 +565,7 @@ export default function PlotStudio() {
         title="运行日志"
         size={640}
         open={logOpen}
-        onClose={() => setLogOpen(false)}
+        onClose={() => dispatch({ type: 'CLOSE_LOG' })}
         extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => jobId && openLog(jobId)} disabled={!jobId}>刷新</Button>}
       >
         <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{logText}</pre>
@@ -579,8 +574,8 @@ export default function PlotStudio() {
       <Modal
         title="Agent / 脚本调用"
         open={apiOpen}
-        onCancel={() => setApiOpen(false)}
-        footer={<Button onClick={() => setApiOpen(false)}>关闭</Button>}
+        onCancel={() => dispatch({ type: 'SET_API_OPEN', open: false })}
+        footer={<Button onClick={() => dispatch({ type: 'SET_API_OPEN', open: false })}>关闭</Button>}
         width={720}
       >
         <Typography.Paragraph>
@@ -614,7 +609,7 @@ function chartName(charts: PlotChart[], id: string): string {
 async function copyShareLink(job: PlotJob, message: ReturnType<typeof App.useApp>['message']) {
   const png = job.outputs.find((o) => o.path.endsWith('.png'));
   if (!png) return;
-  const url = `${window.location.origin}${plotApi.fileUrl(job.id, png.path)}`;
+  const url = `${window.location.origin}${plotGateway.fileUrl(job.id, png.path)}`;
   try {
     await navigator.clipboard.writeText(url);
     message.success('图片链接已复制');

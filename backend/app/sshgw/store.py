@@ -113,7 +113,7 @@ class Store:
     async def get_connection(self, user_id: str, connection_id: str) -> dict[str, Any] | None:
         try:
             UUID(connection_id)
-        except ValueError, AttributeError:
+        except (ValueError, AttributeError):
             return None
         row = await self.pool.fetchrow(
             "SELECT id, name, host, port, username, auth_type, secret_ciphertext, created_at, updated_at "
@@ -126,7 +126,7 @@ class Store:
     async def delete_connection(self, user_id: str, connection_id: str) -> bool:
         try:
             UUID(connection_id)
-        except ValueError, AttributeError:
+        except (ValueError, AttributeError):
             return False
         # pi-lens-ignore: python-sql-injection -- 静态 DELETE + $1/$2 独立参数，无字符串拼接。
         result = await self.pool.execute(

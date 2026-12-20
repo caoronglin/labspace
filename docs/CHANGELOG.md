@@ -1,5 +1,26 @@
 # CHANGELOG.md
 
+### 2026.12.0-r4（企业微信全链路集成、多维表格与文件分享安全加固）
+- **企业微信集成（`backend/app/wecom.py`）**：修复管理端 `PUT /api/admin/wecom` Webhook SSRF（强制 `validate_webhook_url` 校验 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`）；扩展自建应用与智能机器人配置项及凭据脱敏回显；新增受 CSRF 保护的 `POST /api/admin/wecom/notify/{papers,training,alert}` 与 `POST /api/admin/wecom/app/test` 接口；实现 `WeComAIBotBridge`（`path/101463` 长连接流式帧调度）与群消息敏感信息脱敏（`redact_sensitive_text`）。
+- **多维表格（`backend/app/datatable/`）**：为 CSV 与 Excel 导出加入公式注入防护（`sanitize_export_cell`，保留合法负数与科学计数法）与工作表名称净化（`safe_sheet_title`）；修复 CSV/Excel 导入跳过行计数与 Excel 行数上限校验；加固附件上传文件名净化。
+- **文件存储与分享（`go-core/internal/labfiles/`, `go-core/internal/httpapi/files.go`）**：在 `SetPersonalShare` 中增加 `filepath.EvalSymlinks` 越界软链接拦截与单文件 100 名接收方上限；加固 `contentDisposition` 响应头，过滤 `\` 与 `;`。
+- **消融与冒烟验证（`ops/run-ablation-suite.py`）**：新增受控消融测试套件与三服务真实环境冒烟验证。
+
+### v2026.12.0 — 极端安全加固、生信实训升级、企业微信集成与真实三服务活体验收
+- **安全加固**：修复 Python `verify_csrf` Bearer+Cookie 混用绕过；JWT 强制校验 `exp`；账号管理增加 `lab-superadmin` 权限边界、邮箱路径穿越校验与目录开通失败回滚；门户与生信实训平台统一加固开放重定向控制字符过滤；修复 `go-core/internal/pgwire` 测试服务并发竞态。
+- **生信实训平台（`bioinfo-training/`）**：版本统一升级至 `2026.12.0`，补齐 `POST /logout` 与终端 `resize` 的 CSRF 保护及 `Origin` 校验，新增 `test_bioinfo_security.py`，优化前端动效微交互并通过 Ant Design CLI 零告警构建。
+- **企业微信集成**：新增 SSRF 安全的 `backend/app/wecom.py`（群机器人 Webhook、自建应用 `access_token` 缓存消息推送、智能机器人 WebSocket 长连接帧协议）、单元测试 `test_wecom.py` 与契约文档 `docs/WECOM_INTEGRATION.md`。
+- **交互与帮助中心**：首页快捷入口精简并按 `isTeacher` 过滤导师专属入口；后台新建账号支持自动小写规范化、空邮箱自动补全、连续新建与重置密码自动预填强口令；更新 `Help.tsx`、`helpContent.tsx` 与 `motion.css`。
+
+## v2026.12.0（2026-12-05）
+
+- **基座收口**：`backend/app/config.py` 默认网关从 Docker `172.28.0.1` 切换至 rootful Podman `10.89.0.1`；`/api/admin/info` 彻底移除 `/var/run/docker.sock` 与 `docker ps`，改为读取只读状态文件 `/srv/labgo/podman-status.json`；新增 `ops/labgo-endpoint-sync.sh` 与 `ops/podman-status-dump.sh`。
+- **ACL 与安全加固**：`DELETE /api/admin/backups/{snapshot}` 提升至 `require_superadmin` + `require_csrf` + 审计；`/api/me` 下发细粒度 `permissions`；`biotools_proxy.py` 拆分为显式 HTTP 方法装饰器，消除 OpenAPI `Duplicate Operation ID`；Go `httpapi.go` 全前缀显式加固 `service` 令牌只读边界并新增 `TestServiceTokenReadOnlySurface`；新增 `ops/check-permission-matrix.py` 自动化门禁。
+- **Agent 助手增强**：`agentscope_adapter.py` 新增 `THINKING_BLOCK_DELTA`/`REASONING_BLOCK_DELTA` → `think` SSE 翻译与 15s SSE 保活心跳；前端 `AgentMessages.tsx` 接入 Ant Design X `Think` 组件，修复 `Bubble.List` `assistant` 角色映射与运行中工具状态误判为 `success` 的缺陷。
+- **MyGo 桌面 GUI**：新增独立模块 `desktop/`（基于 `github.com/egoist/mygo`，`CGO_ENABLED=0`），实现系统 WebView + GPU 自绘原生状态窗口混合架构、LAN/Tailscale 并发探活与开放重定向防护。
+- **CI/CD 与清理**：新增 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml`；清理 `e2e/_dbg*.mjs` 临时调试脚本；修复 `sshgw/{config,store}.py` Python 3.11+ 异常元组语法兼容性。
+- **实测验证**：`go-core` `go vet` & `go test -race` 全绿（ACL 基准 `132.1 ns/op, 0 allocs/op`，64 并发 12,800 请求 0 竞态）；`desktop` `go test -race` 全绿；`backend` `pytest` 264 passed；`frontend` `antd doctor` 13/13、`antd lint ./src` 0 问题（182 文件）、`pnpm build` 3.48s 通过；三大 ops 校验脚本全绿。
+
 ## 2026-12-06 — 生信实训平台源码整合；primer 推送 GitHub
 
 - **生信平台整合**：`/opt/labstack/services/bioinfo-training` 的源码快照（148 文件，

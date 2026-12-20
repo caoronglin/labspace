@@ -146,6 +146,45 @@
   }
 }
 
+
+/* 轻压微反馈与清晰焦点环（克制科研交互反馈，仅使用 GPU 合成属性） */
+.d509-card-press {
+  transition:
+    transform var(--d509-dur-fast) var(--d509-ease-out),
+    box-shadow var(--d509-dur-base) var(--d509-ease-out),
+    border-color var(--d509-dur-fast) var(--d509-ease-out);
+}
+.d509-card-press:active {
+  transform: scale(0.992);
+}
+.d509-card:focus-visible,
+.d509-tile:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #2b5ce6);
+  outline-offset: 2px;
+}
+
+
+/* 页签切换微过渡：克制 180ms 透明度+轻位移，减少切换生硬感 */
+.ant-tabs-tabpane-active {
+  animation: d509-tab-fade var(--d509-dur-base) var(--d509-ease-out) both;
+}
+
+@keyframes d509-tab-fade {
+  from {
+    opacity: 0.45;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 按钮与分段控制器微反馈 */
+.ant-btn:not(:disabled):active {
+  transform: scale(0.985);
+}
+
 /* ---------------------------------------------------------- 降级 */
 /* 尊重系统「减少动态效果」：位移与无限动画全部关闭，仅保留静态/透明度变化 */
 @media (prefers-reduced-motion: reduce) {

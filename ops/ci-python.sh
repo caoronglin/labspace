@@ -27,6 +27,6 @@ fi
 
 PIP_ARGS=(-q)
 [ -n "${PIP_INDEX_URL:-}" ] && PIP_ARGS+=(-i "$PIP_INDEX_URL")
-python -m pip install "${PIP_ARGS[@]}" -r requirements.txt
+python -m pip install "${PIP_ARGS[@]}" -r requirements.txt -r requirements-biotools.txt
 
 python -m pytest tests -q --strict-markers

@@ -290,7 +290,7 @@ async def _sftp_for(user_id: str, session_id: str) -> tuple[Any, Any]:
 def _safe_int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return default
 
 

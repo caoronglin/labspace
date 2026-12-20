@@ -145,6 +145,14 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
 
 def require_csrf(request: Request, session: UserSession = Depends(current_session)) -> None:
     settings = get_settings()
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin:
+        allowed = {o.strip().rstrip("/") for o in (getattr(settings, "cors_origins", None) or []) if o.strip()}
+        host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+        if host:
+            allowed.update({f"http://{host}", f"https://{host}"})
+        if allowed and origin not in allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="来源不被允许")
     header = request.headers.get(settings.csrf_header_name)
     if not header or not constant_time_equals(header, session.csrf_token):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF 校验失败")

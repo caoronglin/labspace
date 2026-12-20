@@ -102,8 +102,8 @@ class Settings:
     health_ttl: int = int(os.getenv("LABSPACE_HEALTH_TTL", "30"))
 
     # Go 核心（LabGo）：服务目录、健康检查、内嵌探测的权威实现
-    labgo_base: str = os.getenv("LABSPACE_LABGO_BASE", "http://172.28.0.1:8122").rstrip("/")
-    # AgentScope Agent Service（独立容器，只绑回环，经 docker 网桥访问）。
+    labgo_base: str = os.getenv("LABSPACE_LABGO_BASE", "http://10.89.0.1:8122").strip().rstrip("/")
+    # AgentScope Agent Service（独立容器，只绑回环，经 Podman 网桥访问）。
     # 门户只做鉴权与事件翻译，不重复实现它的会话/知识库/工具栈。
     agentscope_base: str = os.getenv("LABSPACE_AGENTSCOPE_BASE", "http://agentscope:8100").rstrip("/")
     # 平台级模型凭据（AgentScope 用）。管理员在「管理端 → Agent」里配置优先；
@@ -112,8 +112,17 @@ class Settings:
     agent_model_key: str = os.getenv("LABSPACE_AGENT_MODEL_KEY", "")
     agent_model_name: str = os.getenv("LABSPACE_AGENT_MODEL", "")
 
-    # 知识库 RAG（宿主机 FlashRAG 服务，仅监听 docker 网桥地址）
-    rag_base: str = os.getenv("LABSPACE_RAG_BASE", "http://172.28.0.1:8112").rstrip("/")
+    # yetone/magpie 模型转发网关（默认开启隐私过滤模式与 Fail-Closed 保护）
+    magpie_enabled: bool = _bool("LABSPACE_MAGPIE_ENABLED", True)
+    magpie_base: str = os.getenv("LABSPACE_MAGPIE_BASE", "http://magpie:3425/v1").strip().rstrip("/")
+    magpie_ui_url: str = os.getenv("LABSPACE_MAGPIE_UI_URL", "http://127.0.0.1:3430").strip().rstrip("/")
+    magpie_gateway_key: str = os.getenv("LABSPACE_MAGPIE_GATEWAY_KEY", "").strip()
+    magpie_routing_group: str = os.getenv("LABSPACE_MAGPIE_ROUTING_GROUP", "").strip()
+    magpie_privacy_mode: bool = _bool("LABSPACE_MAGPIE_PRIVACY_MODE", True)
+    magpie_fail_closed: bool = _bool("LABSPACE_MAGPIE_FAIL_CLOSED", True)
+
+    # 知识库 RAG（宿主机 FlashRAG 服务，仅监听 Podman 网桥地址）
+    rag_base: str = os.getenv("LABSPACE_RAG_BASE", "http://10.89.0.1:8112").strip().rstrip("/")
     rag_token: str = os.getenv("LABSPACE_RAG_TOKEN", "")
     tika_url: str = os.getenv("LABSPACE_TIKA_URL", "http://lab-tika:9998").rstrip("/")
 
@@ -125,7 +134,7 @@ class Settings:
     latex_timeout: int = int(os.getenv("LABSPACE_LATEX_TIMEOUT", "120"))
 
     # 旧 pi 网关兼容配置（运行时默认走 AgentScope；仅为旧客户端显式选择保留）。
-    agent_gateway: str = os.getenv("LABSPACE_AGENT_GATEWAY", "http://172.28.0.1:8110").rstrip("/")
+    agent_gateway: str = os.getenv("LABSPACE_AGENT_GATEWAY", "http://10.89.0.1:8110").strip().rstrip("/")
     agent_token: str = os.getenv("LABSPACE_AGENT_TOKEN", "")
     agent_default_model: str = os.getenv("LABSPACE_AGENT_DEFAULT_MODEL", "minimax-cn/MiniMax-M3.1-Flash")
     agent_stream_timeout: int = int(os.getenv("LABSPACE_AGENT_STREAM_TIMEOUT", "600"))
@@ -138,6 +147,8 @@ class Settings:
     # 宿主机运维服务（兼容旧配置；lab-oidc-sync 已下线，当前仅 restic 快照删除使用）。
     # 只用于必须在本机 root 环境执行的动作（目前是 restic 快照删除）。
     oidc_sync_url: str = os.getenv("LABSPACE_OIDC_SYNC_URL", "").rstrip("/")
+    # 宿主机定时采集的 Podman 只读容器状态快照路径（严禁挂载容器 socket）
+    podman_status_path: str = os.getenv("LABSPACE_PODMAN_STATUS_PATH", "/srv/labgo/podman-status.json")
 
 
 settings = Settings()

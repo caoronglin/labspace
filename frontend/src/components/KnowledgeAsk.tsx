@@ -94,7 +94,7 @@ export default function KnowledgeAsk({ bare = false, height = '58vh' }: Props) {
       const res = await api.knowledgeAsk(question, 6, askCategory, askSpace);
       const fallback =
         res.mode === 'retrieval'
-          ? '已检索到与问题相关的原文片段。生成模型尚未接入，请查看下方引用。'
+          ? '已检索到与问题相关的原文片段，请查看下方引用或点击右上角「AI 副驾」进一步追问。'
           : '知识库中暂未找到相关资料。';
       setMessages((prev) =>
         prev.map((m) =>
