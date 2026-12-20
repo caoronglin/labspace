@@ -28,7 +28,10 @@ TS_HOST = os.getenv("LABSPACE_TAILSCALE_HOST", "198.51.100.71")
 TS_NET = ipaddress.ip_network("100.64.0.0/10")
 
 # 自动跟随的节流：两次自动切换之间至少间隔这么久（秒）
-AUTO_MIN_INTERVAL = float(os.getenv("LABSPACE_SSO_AUTO_INTERVAL", "90"))
+try:
+    AUTO_MIN_INTERVAL = float(os.getenv("LABSPACE_SSO_AUTO_INTERVAL", "90"))
+except ValueError:
+    AUTO_MIN_INTERVAL = 90.0
 _auto_state = {"host": "", "at": 0.0, "last_error": "", "last_seen_ip": "", "last_seen_host": ""}
 
 

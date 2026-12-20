@@ -39,10 +39,9 @@ async def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
         if resp.status_code != 200:
             return None
         return resp.json()
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        _UNREACHABLE_UNTIL = time.monotonic() + _CIRCUIT_COOLDOWN_SEC
-        return None
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+            _UNREACHABLE_UNTIL = time.monotonic() + _CIRCUIT_COOLDOWN_SEC
         return None
 
 

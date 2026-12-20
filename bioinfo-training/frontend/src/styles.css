@@ -229,10 +229,76 @@ body,
 }
 
 .bio-terminal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   background: #10141a;
   border-radius: 8px;
   padding: 10px 12px;
   overflow: hidden;
+}
+
+.bio-terminal--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  border-radius: 0;
+}
+
+.bio-term-alert {
+  margin-bottom: 8px;
+}
+
+.bio-term-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #232b36;
+  margin-bottom: 8px;
+}
+
+.bio-term-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bio-term-container {
+  height: 100%;
+  overflow: hidden;
+  padding: 2px 0;
+}
+
+.bio-term-booting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(16, 20, 26, 0.75);
+}
+
+.bio-term-spin-pad {
+  padding: 32px;
+}
+
+.bio-term-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #232b36;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #8b98a9;
+}
+
+.bio-term-resource {
+  color: #8b98a9;
+  font-size: 12px;
 }
 
 .bio-terminal .xterm {

@@ -58,6 +58,9 @@ from . import (
     decision as decision_mod,
 )
 from . import (
+    genome_browser as genome_browser_mod,
+)
+from . import (
     genomes as genomes_mod,
 )
 from . import (
@@ -82,10 +85,10 @@ from . import (
     office as office_mod,
 )
 from . import (
-    genome_browser as genome_browser_mod,
+    pdf_native as pdf_native_mod,
 )
 from . import (
-    pdf_native as pdf_native_mod,
+    secure_storage as secure_storage_mod,
 )
 from . import (
     snapotter as snapotter_mod,
@@ -219,7 +222,6 @@ app.include_router(admin_research_mod.router)
 app.include_router(admin_research_mod.student_router)
 app.include_router(meetings_mod.router)
 app.include_router(lab_shared_mod.router)
-from . import secure_storage as secure_storage_mod
 app.include_router(secure_storage_mod.router)
 
 
