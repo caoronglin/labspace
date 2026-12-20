@@ -1,7 +1,7 @@
 """Go 核心（LabGo）调用桥。
 
 Go 核心接管了服务目录、健康检查、内嵌探测与统一语料 / 全局搜索；后端在需要时
-通过 Docker 网桥地址（``172.28.0.1:8122``）调用它，避免在 Python 侧再实现一份
+通过 Podman 网关地址（``10.89.0.1:8122``）调用它，避免在 Python 侧再实现一份
 同样的逻辑。所有调用都带超时与容错：Go 核心不可达时返回 ``None``，由调用方
 回退到 Python 本地实现。
 """
@@ -14,7 +14,7 @@ import httpx
 
 from .config import settings
 
-# LabGo 位于本机 Docker 网桥：连接 1.5s 快速失败 + 10s 短路熔断，避免离线时
+# LabGo 位于宿主机 Podman 网关：连接 1.5s 快速失败 + 10s 短路熔断，避免离线时
 # 连续搜索请求堆满浏览器 HTTP/1.1 连接池并阻塞全站其它接口。
 _TIMEOUT = httpx.Timeout(connect=1.5, read=10.0, write=5.0, pool=1.5)
 _CIRCUIT_COOLDOWN_SEC = 10.0

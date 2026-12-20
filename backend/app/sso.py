@@ -16,7 +16,7 @@ from .security import require_user
 
 router = APIRouter(prefix="/api/sso", tags=["sso"])
 
-SYNC_URL = os.getenv("LABSPACE_OIDC_SYNC_URL", "http://172.28.0.1:8111").rstrip("/")
+SYNC_URL = os.getenv("LABSPACE_OIDC_SYNC_URL", "http://10.89.0.1:8111").rstrip("/")
 SYNC_TOKEN = os.getenv("LABSPACE_OPS_TOKEN", "")
 
 # 服务 id -> (端口, 登录路径)。当前没有需要宿主机级 OIDC 同步的服务；

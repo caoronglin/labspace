@@ -120,7 +120,7 @@ def _probe_base() -> str:
     """
     parsed = urlsplit(settings.labgo_base)
     scheme = parsed.scheme if parsed.scheme in {"http", "https"} else "http"
-    host = parsed.hostname or "172.28.0.1"
+    host = parsed.hostname or "10.89.0.1"
     return f"{scheme}://{host}"
 
 

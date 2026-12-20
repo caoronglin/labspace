@@ -40,7 +40,7 @@ BACKEND_BASE = os.getenv("LAB_PORTAL_BASE_URL", "http://backend:8080").rstrip("/
 #: AgentScope 自己（MCP server 与 app 同容器），用于 RAG 检索这类内部端点。
 AGENTSCOPE_BASE = os.getenv("LAB_AGENTSCOPE_SELF", "http://127.0.0.1:8100").rstrip("/")
 #: Go 核心（LabGo）：绘图任务与平台清单的权威实现。
-LABGO_BASE = os.getenv("LABGO_BASE_URL", "http://172.28.0.1:8122").rstrip("/")
+LABGO_BASE = os.getenv("LABGO_BASE_URL", "http://10.89.0.1:8122").rstrip("/")
 #: 内部服务令牌（只读公共数据）。
 SERVICE_TOKEN = (os.getenv("LABSPACE_SERVICE_TOKEN") or "").strip()
 #: 门户会话密钥：用来给已核验的用户签一份短期会话 JWT。
