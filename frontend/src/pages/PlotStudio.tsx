@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, App, Badge, Button, Card, Col, Descriptions, Drawer, Empty, Flex, Image, Input,
-  Modal, Row, Segmented, Select, Skeleton, Space, Spin, Table, Tag, Typography, Upload,
+  Alert, App, Badge, Button, Card, Descriptions, Drawer, Empty, Flex, Image, Input,
+  Modal, Segmented, Select, Skeleton, Space, Spin, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
   CopyOutlined, DeleteOutlined, DownloadOutlined,
@@ -14,6 +14,7 @@ import PageShell from '../components/PageShell';
 import ParamPanel from '../components/plot/ParamPanel';
 import PreviewChart from '../components/plot/PreviewChart';
 import { parseTable } from '../components/plot/plotTable';
+import type { PlotHandoffPayload } from '../services/biotoolsGateway';
 import { payloadParams } from '../components/plot/plotParams';
 import { type PlotChart, type PlotJob, type PlotSample } from '../services/api';
 import { palette as uiPalette } from '../theme/palette';
@@ -89,7 +90,7 @@ const PRESET_GLYPHS: Record<string, React.ReactNode> = {
   ),
 };
 
-export default function PlotStudio() {
+export default function PlotStudio({embedded=false,handoff}: {embedded?:boolean;handoff?:PlotHandoffPayload} = {}) {
   const { message } = App.useApp();
   const [params] = useSearchParams();
   const [colorOpen, setColorOpen] = useState(false);
@@ -145,7 +146,7 @@ export default function PlotStudio() {
 
   // 从「生信工具（TBtools / BioXMD / 建树）」一键联动带入绘图数据
   useEffect(() => {
-    const parsed = plotGateway.consumeHandoff();
+    const parsed = handoff ?? plotGateway.consumeHandoff();
     if (!parsed) return;
     const nextData = (parsed.csv || parsed.newick).trim();
     dispatch({ type: 'APPLY_HANDOFF', title: parsed.title, chart: parsed.chart, data: nextData });
@@ -163,7 +164,7 @@ export default function PlotStudio() {
     if (model.handoffLoaded) return;
     const initial = samples.find((s) => s.chart === 'bar');
     if (initial && !dataText) {
-      dispatch({ type: 'LOAD_SAMPLE', sample: initial, charts });
+      dispatch({ type: 'INITIAL_SAMPLE', sample: initial, charts });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samples.length]);
@@ -233,10 +234,15 @@ export default function PlotStudio() {
     onError: (err: Error) => message.error(`删除失败：${err.message}`),
   });
 
-  const table = useMemo(() => parseTable(dataText), [dataText]);
-  const canRender = Boolean(chart) && (chartId === 'tree' || (table.rows.length > 0 && Boolean(dataText.trim())));
+  const deferredData = useDeferredValue(dataText);
+  const table = useMemo(() => parseTable(deferredData), [deferredData]);
+  const canRender = Boolean(chart) && deferredData === dataText && (chartId === 'tree' || (!table.error && table.totalRows > 0 && Boolean(dataText.trim())));
   const busy = currentJob?.status === 'queued' || currentJob?.status === 'running';
   const png = currentJob?.outputs.find((o) => o.path.endsWith('.png'));
+
+  function updateData(text: string) {
+    dispatch({ type: 'SET_DATA', dataText: text, chart });
+  }
 
   function openLog(id: string) {
     dispatch({ type: 'OPEN_LOG', jobId: id });
@@ -261,10 +267,13 @@ export default function PlotStudio() {
 
   return (
     <PageShell
+      embedded={embedded}
       title="绘图工作台"
+      description="选择模板、准备数据、调整参数，再生成可导出的出版级图表。"
       extra={(
         <Space wrap>
           <Button size="small" icon={<BgColorsOutlined />} onClick={() => setColorOpen(true)}>配色</Button>
+          <Button size="small" onClick={() => dispatch({ type: 'SET_TAB', tab: 'history' })}>历史任务</Button>
           <Button size="small" icon={<CodeOutlined />} onClick={() => dispatch({ type: 'SET_API_OPEN', open: true })}>Agent 调用</Button>
         </Space>
       )}
@@ -287,26 +296,27 @@ export default function PlotStudio() {
         />
       )}
 
-      <div className="d509-plot-gallery" aria-label="常用图表一键开始">
+      <div className="d509-plot-quick"><Typography.Text strong>示例快速开始</Typography.Text><div className="d509-plot-gallery" aria-label="常用图表一键开始">
         {PRESETS.map((p) => (
           <button
             key={p.key}
             type="button"
             className={`d509-plot-preset${activePreset === p.key ? ' is-active' : ''}`}
+            aria-pressed={activePreset === p.key}
             onClick={() => applyPreset(p)}
           >
             <span className="d509-plot-preset-icon">{PRESET_GLYPHS[p.key]}</span>
             <span className="d509-plot-preset-label">{p.label}</span>
           </button>
         ))}
-      </div>
+      </div></div>
 
-      <Row gutter={[16, 16]} align="stretch">
-        <Col xs={24} lg={9}>
+      <div className="d509-plot-workbench">
+        <div className="d509-plot-input">
           <Card
             size="small"
             className="d509-plot-settings"
-            title={<Space size={8}><span className="d509-plot-step">1</span>图表设置</Space>}
+            title={<Space size={8}>模板与数据</Space>}
             styles={{ body: { padding: 14 } }}
           >
             <Flex vertical gap={12}>
@@ -329,7 +339,7 @@ export default function PlotStudio() {
                   options={chartOptions}
                   loading={metaQ.isPending}
                   style={{ width: '100%', marginTop: 4 }}
-                  popupMatchSelectWidth={360}
+                  popupMatchSelectWidth={false}
                   aria-label="图表模板"
                 />
                 {chart ? (
@@ -345,9 +355,9 @@ export default function PlotStudio() {
               <div className="d509-plot-data-box">
                 <Flex justify="space-between" align="center" wrap gap={6}>
                   <Typography.Text strong style={{ fontSize: 13 }}>
-                    数据源 {table.rows.length ? `· ${table.rows.length} 行 × ${table.headers.length} 列` : '· 未载入'}
+                    数据源 {table.totalRows ? `· ${table.totalRows.toLocaleString()} 行 × ${table.headers.length} 列` : '· 未载入'}
                   </Typography.Text>
-                  <Tag style={{ marginInlineEnd: 0 }}>{sampleId || (table.rows.length ? '自定义' : '空')}</Tag>
+                  <Tag style={{ marginInlineEnd: 0 }}>{sampleId ? '示例' : (table.totalRows ? '自定义' : '未选择')}</Tag>
                 </Flex>
                 {table.headers.length ? (
                   <div className="d509-plot-cols">
@@ -365,29 +375,14 @@ export default function PlotStudio() {
                 </Space>
               </div>
 
-              <div className="d509-plot-actions">
-                <Button
-                  type="primary"
-                  size="large"
-                  icon={<PlayCircleOutlined />}
-                  loading={createM.isPending}
-                  disabled={!canRender}
-                  title={!canRender ? '请先选择数据文件或载入示例数据（树图可在参数中填写 Newick）' : undefined}
-                  onClick={() => createM.mutate()}
-                  block
-                >
-                  渲染并保存
-                </Button>
-                {busy && (
-                  <Button danger icon={<StopOutlined />} loading={cancelM.isPending} onClick={() => cancelM.mutate()}>
-                    取消
-                  </Button>
-                )}
-              </div>
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>参数与样式</Typography.Text>
-                <div style={{ marginTop: 4 }}>
-                  <ParamPanel
+              {table.error && <Alert type="error" showIcon title={table.error}/>}
+              <Typography.Text type="secondary">先确认数据列，再调整参数。实时预览不会提交服务器任务。</Typography.Text>
+            </Flex>
+          </Card>
+        </div>
+        <div className="d509-plot-params" id="plot-parameter-panel">
+          <Card size="small" title={<Space size={8}>参数与样式</Space>} styles={{body:{padding:12}}}>
+                                    <ParamPanel
                     chart={chart}
                     chartId={chartId}
                     table={table}
@@ -401,48 +396,29 @@ export default function PlotStudio() {
                     customColors={customColors}
                     onClearCustomColors={() => dispatch({ type: 'CLEAR_CUSTOM_COLORS' })}
                   />
-                </div>
-              </div>
-            </Flex>
-
-
+          <Button block onClick={() => {dispatch({type:'SET_TAB',tab:'preview'});document.getElementById('plot-preview-panel')?.scrollIntoView({block:'start',behavior:'instant'});}}>查看预览</Button>
           </Card>
-        </Col>
+        </div>
 
-        <Col xs={24} lg={15}>
+        <div className="d509-plot-preview" id="plot-preview-panel">
           <Card
             size="small"
-            title={(
-              <Segmented
-                size="small"
-                value={tab}
-                onChange={(v) => dispatch({ type: 'SET_TAB', tab: String(v) })}
-                options={[
-                  { value: 'preview', label: '实时预览' },
-                  { value: 'server', label: '成品' },
-                  { value: 'history', label: `历史${historyQ.data?.items.length ? ` ${historyQ.data.items.length}` : ''}` },
-                ]}
-              />
-            )}
-            extra={(
-              <Space size={6} wrap>
-                {currentJob && (
-                  <Badge status={STATUS_META[currentJob.status].color as never} text={STATUS_META[currentJob.status].text} />
-                )}
-                <Button
-                  size="small"
-                  icon={<ReloadOutlined />}
-                  onClick={() => {
-                    if (tab === 'history') void historyQ.refetch();
-                    else if (jobId) void queryClient.invalidateQueries({ queryKey: ['plot-job', jobId] });
-                  }}
-                >
-                  刷新
-                </Button>
-              </Space>
-            )}
-            styles={{ body: { padding: 16, minHeight: 420 } }}
+            title={<Space size={8}>预览与生成</Space>}
+                        styles={{ body: { padding: 16, minHeight: 420 } }}
           >
+            <Flex vertical gap={12} style={{marginBottom:12}}>
+              <Segmented block value={tab} onChange={(v)=>dispatch({type:'SET_TAB',tab:String(v)})}
+                options={[{value:'preview',label:'实时预览'},{value:'server',label:'成品'},{value:'history',label:'历史任务'}]}/>
+              <Flex wrap align="center" justify="space-between" gap={8}>
+                <Flex wrap gap={6} align="center">
+                  {currentJob && <Badge status={STATUS_META[currentJob.status].color as never} text={STATUS_META[currentJob.status].text} />}
+                  <Button size="small" onClick={()=>document.getElementById('plot-parameter-panel')?.scrollIntoView({block:'start',behavior:'instant'})}>调整参数</Button>
+                  <Button size="small" icon={<ReloadOutlined/>} onClick={()=>tab==='history'?void historyQ.refetch():jobId&&void queryClient.invalidateQueries({queryKey:['plot-job',jobId]})}>刷新</Button>
+                </Flex>
+                {busy ? <Button danger icon={<StopOutlined/>} loading={cancelM.isPending} onClick={()=>cancelM.mutate()}>取消渲染</Button> :
+                  <Button type="primary" icon={<PlayCircleOutlined/>} loading={createM.isPending} disabled={!canRender} onClick={()=>createM.mutate()}>渲染并保存</Button>}
+              </Flex>
+            </Flex>
             {metaQ.isPending ? (
               <Skeleton active title={{ width: '36%' }} paragraph={{ rows: 9 }} />
             ) : (
@@ -450,7 +426,8 @@ export default function PlotStudio() {
             {tab === 'preview' && (
               <Flex vertical gap={10}>
                 <Typography.Text strong style={{ fontSize: 15 }}>{title || '未命名图'}</Typography.Text>
-                <PreviewChart chartId={chartId} table={table} values={values} />
+                {table.totalRows>table.rows.length && <Alert type="info" showIcon title={`实时预览仅显示前 ${table.rows.length.toLocaleString()} 行，服务端使用完整数据。`}/>}
+                <PreviewChart chartId={chartId} table={table} values={values} palette={palette} customColors={customColors} />
               </Flex>
             )}
             {tab === 'server' && (
@@ -481,7 +458,7 @@ export default function PlotStudio() {
                         <Image
                           src={plotGateway.fileUrl(currentJob.id, png.path)}
                           alt={currentJob.title}
-                          style={{ width: 'min(100%, 1080px)', borderRadius: 8, background: '#fff' }}
+                          style={{ maxWidth: '100%', borderRadius: 8, background: '#fff' }}
                         />
                       </Flex>
                     )}
@@ -518,6 +495,7 @@ export default function PlotStudio() {
                 dataSource={historyQ.data?.items ?? []}
                 loading={historyQ.isLoading}
                 pagination={{ pageSize: 8, size: 'small' }}
+                scroll={{x:480}}
                 columns={[
                   {
                     title: '任务', dataIndex: 'title',
@@ -558,8 +536,8 @@ export default function PlotStudio() {
             </>
             )}
           </Card>
-        </Col>
-      </Row>
+        </div>
+      </div>
 
       <Modal
         title="数据源"
@@ -601,9 +579,9 @@ export default function PlotStudio() {
           <Input.TextArea
             value={dataText}
             onChange={(e) => {
-              dispatch({ type: 'SET_DATA', dataText: e.target.value });
+              updateData(e.target.value);
             }}
-            autoSize={{ minRows: 14, maxRows: 24 }}
+            rows={12}
             style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 }}
             placeholder={chartId === 'tree' ? '树图只需在参数中填写 Newick，可留空。' : 'gene,value,group\nA,1.2,WT\nB,1.8,WT'}
           />
@@ -616,9 +594,9 @@ export default function PlotStudio() {
                 return Upload.LIST_IGNORE;
               }
               file.text().then((text) => {
-                dispatch({ type: 'SET_DATA', dataText: text });
+                updateData(text);
                 message.success(`已载入 ${file.name}`);
-              });
+              }).catch(() => message.error('无法读取数据文件'));
               return false;
             }}
             style={{ padding: 4 }}
@@ -628,7 +606,7 @@ export default function PlotStudio() {
           </Upload.Dragger>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {table.rows.length
-              ? `${table.rows.length} 行 × ${table.headers.length} 列 · ${table.headers.join(' / ')}`
+              ? `${table.totalRows.toLocaleString()} 行 × ${table.headers.length} 列 · ${table.headers.slice(0,12).join(' / ')}`
               : '粘贴表格或上传文件后，右侧即时预览。'}
           </Typography.Text>
         </Flex>
@@ -648,15 +626,14 @@ export default function PlotStudio() {
         open={dataFileOpen}
         onClose={() => setDataFileOpen(false)}
         accept=".csv,.tsv,.txt"
+        maxBytes={8 * 1024 * 1024}
         title="从文件空间选择数据文件"
         onSelect={(pickedFile) => {
           if (pickedFile.size > 8 * 1024 * 1024) {
             message.error('文件超过 8 MiB');
             return;
           }
-          void pickedFile.text().then((text) => {
-            dispatch({ type: 'SET_DATA', dataText: text });
-          });
+          void pickedFile.text().then(updateData).catch(()=>message.error('无法读取数据文件'));
         }}
       />
 

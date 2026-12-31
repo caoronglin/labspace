@@ -792,3 +792,42 @@ func TestNewSharedSourcesAreListed(t *testing.T) {
 		t.Fatalf("new shared sources missing: %+v", payload.Sources)
 	}
 }
+
+func TestNativeReferenceWindowsRequireDownloadAndValidateVersion(t *testing.T) {
+	s := fileServer(t)
+	id := entryIDByName(t, s, "users", "maize.fa")
+	owner := fileToken(t, "student01@local", []string{"lab-student"})
+	other := fileToken(t, "student02@local", []string{"lab-student"})
+	uri := "/v1/files/" + id + "/reference"
+	m := fileCall(t, s, "GET", uri, owner)
+	if m.Code != 200 {
+		t.Fatal(m.Code, m.Body.String())
+	}
+	var meta struct {
+		Version    string
+		TotalBases int
+		Contigs    []map[string]any
+	}
+	if err := json.Unmarshal(m.Body.Bytes(), &meta); err != nil || meta.TotalBases != 4 || len(meta.Contigs) != 1 {
+		t.Fatalf("%+v %v", meta, err)
+	}
+	q := "?contig=m1&start=2&end=4&version=" + url.QueryEscape(meta.Version)
+	if w := fileCall(t, s, "GET", uri+q, owner); w.Code != 200 || !strings.Contains(w.Body.String(), `"sequence":"TGC"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := fileCall(t, s, "GET", uri+q, other); w.Code != 404 {
+		t.Fatal("other account", w.Code)
+	}
+	if w := fileCall(t, s, "GET", uri+"?contig=m1&start=1&end=2&version=wrong", owner); w.Code != 409 {
+		t.Fatal("stale version", w.Code)
+	}
+	if w := fileCall(t, s, "GET", uri+"?contig=m1&start=1&end=20001&version="+url.QueryEscape(meta.Version), owner); w.Code != 400 {
+		t.Fatal("invalid range", w.Code)
+	}
+	reg := fileRegistryACL(t, labfiles.ACL{Identities: map[string][]labfiles.Scope{"student01@local": {{Source: "users", Path: "student01", View: true, Download: false}}}})
+	s.Files = reg
+	id = entryIDByName(t, s, "users", "maize.fa")
+	if w := fileCall(t, s, "GET", "/v1/files/"+id+"/reference", owner); w.Code != 404 {
+		t.Fatal("view-only", w.Code)
+	}
+}

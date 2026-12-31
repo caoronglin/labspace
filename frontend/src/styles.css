@@ -3554,3 +3554,37 @@ html[data-theme='dark'],
 @media (max-width: 767px) {
   .bio-wb-seq-pages .ant-pagination button { min-width: 32px; min-height: 32px; }
 }
+
+/* Shared file picker: flexible rows rather than a fixed three-column table squeezed into a dialog. */
+.d509-picker-toolbar { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.6fr); gap:10px; }
+.d509-picker-list {list-style:none;margin:0;padding:0;}
+.d509-picker-item {display:flex;gap:12px;align-items:center;min-width:0;padding:10px 0;border-bottom:1px solid var(--d509-border-soft);}
+.d509-picker-item > button { flex-shrink:0; }
+@media (max-width:600px) {
+ .d509-picker-toolbar {grid-template-columns:minmax(0, 1fr);}
+ .d509-picker-item {align-items:flex-start;}
+ .d509-picker-item > button {margin-top:2px;}
+}
+.d509-reference-controls {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;}
+.d509-reference-seq {border:1px solid var(--d509-border-soft);border-radius:8px;background:var(--d509-surface-muted);padding:12px;overflow:auto;max-height:440px;}
+.d509-reference-line {display:grid;grid-template-columns:9ch minmax(0,1fr);gap:10px;font-family:var(--d509-font-mono,monospace);font-size:13px;line-height:1.9;}
+.d509-reference-line > span {text-align:right;color:var(--d509-text-secondary);}
+.d509-reference-line > code {overflow-wrap:anywhere;letter-spacing:.035em;}
+@media(max-width:600px){.d509-reference-controls{grid-template-columns:minmax(0,1fr);}.d509-reference-line{grid-template-columns:7ch minmax(0,1fr);gap:6px;font-size:12px;}}
+
+/* Plot workspace: workflow columns with preview adjacent on desktop and before long settings on mobile. */
+.d509-plot-quick {display:flex;flex-direction:column;gap:8px;min-width:0;}
+.d509-plot-quick .d509-plot-gallery {grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;}
+.d509-plot-quick .d509-plot-preset {display:flex;align-items:center;justify-content:center;gap:5px;padding:6px;min-width:0;min-height:44px;}
+.d509-plot-quick .d509-plot-preset-icon {width:34px;height:28px;flex-shrink:0;}
+.d509-plot-quick .d509-plot-preset-icon svg {width:34px;height:28px;}
+.d509-plot-quick .d509-plot-preset-label {font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;}
+.d509-plot-workbench {display:grid;grid-template-columns:minmax(280px, .85fr) minmax(0,1.65fr);grid-template-areas:'input preview' 'params preview';gap:12px;align-items:start;}
+.d509-plot-input {grid-area:input;min-width:0;}
+.d509-plot-params {grid-area:params;min-width:0;}
+.d509-plot-preview {grid-area:preview;min-width:0;scroll-margin-top:76px;}
+.d509-plot-params .ant-form-item,.d509-plot-params .ant-collapse-content {min-width:0;}
+.d509-plot-params .ant-input-number {max-width:100%;}
+@media(max-width:1100px){.d509-plot-workbench{grid-template-columns:minmax(0,1fr);grid-template-areas:'input' 'preview' 'params';}}
+@media(max-width:640px){.d509-plot-quick .d509-plot-gallery{display:flex;overflow-x:auto;padding:2px 2px 7px;scroll-snap-type:x proximity;}.d509-plot-quick .d509-plot-preset{flex:0 0 94px;flex-direction:column;scroll-snap-align:start;}}
+.d509-plot-params{scroll-margin-top:76px;}

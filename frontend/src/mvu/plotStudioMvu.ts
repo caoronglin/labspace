@@ -5,6 +5,7 @@
  */
 import type { PlotChart, PlotSample } from '../services/api';
 import { defaultParams } from '../components/plot/plotParams';
+import { parseTable } from '../components/plot/plotTable';
 
 export interface PlotStudioModel {
   chartId: string;
@@ -32,9 +33,9 @@ export type PlotStudioMsg =
   | { type: 'APPLY_HANDOFF'; title: string; chart: string; data: string }
   | { type: 'HYDRATE_HANDOFF_PARAMS'; charts: PlotChart[] }
   | { type: 'PICK_CHART'; id: string; charts: PlotChart[] }
-  | { type: 'LOAD_SAMPLE'; sample: PlotSample; charts: PlotChart[]; presetKey?: string }
+  | { type: 'LOAD_SAMPLE' | 'INITIAL_SAMPLE'; sample: PlotSample; charts: PlotChart[]; presetKey?: string }
   | { type: 'SET_TITLE'; title: string }
-  | { type: 'SET_DATA'; dataText: string }
+  | { type: 'SET_DATA'; dataText: string; chart?: PlotChart }
   | { type: 'CLEAR_SAMPLE' }
   | { type: 'SET_PARAM'; key: string; value: unknown }
   | { type: 'SET_PALETTE'; palette: string }
@@ -133,7 +134,9 @@ export function updatePlotStudio(
       ];
     }
 
+    case 'INITIAL_SAMPLE':
     case 'LOAD_SAMPLE': {
+      if (msg.type === 'INITIAL_SAMPLE' && (model.handoffLoaded || model.dataText)) return [model,null];
       const next = msg.charts.find((c) => c.id === msg.sample.chart);
       return [
         {
@@ -153,8 +156,15 @@ export function updatePlotStudio(
     case 'SET_TITLE':
       return [{ ...model, title: msg.title }, null];
 
-    case 'SET_DATA':
-      return [{ ...model, dataText: msg.dataText, sampleId: undefined, activePreset: undefined }, null];
+    case 'SET_DATA': {
+      const headers=parseTable(msg.dataText,0).headers;
+      const inferred=defaultParams(msg.chart,msg.dataText);
+      const values={...model.values};
+      for(const spec of msg.chart?.params||[]) {
+        if(spec.type==='text'&&!headers.includes(String(values[spec.key]||'')))values[spec.key]=inferred[spec.key];
+      }
+      return [{...model,dataText:msg.dataText,values,sampleId:undefined,activePreset:undefined},null];
+    }
 
     case 'CLEAR_SAMPLE':
       return [{ ...model, sampleId: undefined }, null];

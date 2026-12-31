@@ -36,7 +36,6 @@ import {
   BioNavIcon,
   BioToolsIcon,
   GenomeBrowserIcon,
-  GenomesIcon,
   PlotStudioIcon,
 } from '../components/BrandIcons';
 import { GenomeBrowserCoverSvg } from '../components/ThemeIllustrations';
@@ -50,9 +49,9 @@ const { Paragraph, Text } = Typography;
 
 const PLATFORM_NATIVE_MODULES = [
   {
-    title: '基因组与 SNP-index 浏览器',
+    title: '基因组工作台',
     path: '/genome-browser',
-    desc: '原生重写融合 SNPindexViewer（MutMap/QTL-seq 实时滑窗）与 JBrowse 2 线性多轨道 GFF3/BED/VCF 视图。',
+    desc: '统一参考序列、MutMap/QTL-seq 滑窗和 GFF3/BED/VCF 多轨道浏览，支持文件空间直接选取 FASTA。',
     tag: 'NEW · 原生引擎',
     Icon: GenomeBrowserIcon,
   },
@@ -69,13 +68,6 @@ const PLATFORM_NATIVE_MODULES = [
     desc: '出版级图表渲染、火山图/热图/滑窗曲线一键联动与矢量图导出。',
     tag: '可视化',
     Icon: PlotStudioIcon,
-  },
-  {
-    title: '公共基因组库',
-    path: '/genomes',
-    desc: '参考基因组索引管理、快速检索与生信分析一键跳转。',
-    tag: '数据资产',
-    Icon: GenomesIcon,
   },
   {
     title: '生物信息学习平台',

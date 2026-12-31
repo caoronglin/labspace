@@ -4,7 +4,7 @@
  * 支持 9+ 种注释格式（含 .gz）多轨道叠加、按位点（±侧翼窗口）与按坐标范围选择、以及 SVG 鼠标拖拽框选。
  */
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -79,6 +79,7 @@ import {
 } from '../mvu/genomeBrowserMvu';
 
 const { Text } = Typography;
+const PlotStudio = lazy(()=>import('./PlotStudio'));
 
 // Okabe-Ito 色盲友好出版配色（对齐 SNPindexViewer）
 const OKABE = palette.chart.okabe;
@@ -140,12 +141,14 @@ interface FeatureBandLayout {
 
 type TrackBandLayout = SignalBandLayout | FeatureBandLayout;
 
-export default function GenomeBrowser() {
+export default function GenomeBrowser({embedded=false,onOpenReference,active=true}: {embedded?:boolean;onOpenReference?:()=>void;active?:boolean} = {}) {
   const { message } = App.useApp();
   const { resolved, primary } = useThemeMode();
   const isDark = resolved === 'dark';
   const navigate = useNavigate();
   const [model, dispatch] = useReducer(genomeBrowserUpdate, undefined, initialGenomeBrowserModel);
+  const [dataDrawer,setDataDrawer]=useState(false);
+  const [plotHandoff,setPlotHandoff]=useState<import('../services/biotoolsGateway').PlotHandoffPayload|null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragBrush, setDragBrush] = useState<{ startX: number; currentX: number } | null>(null);
 
@@ -270,6 +273,7 @@ export default function GenomeBrowser() {
   // 键盘快捷导航：+/- 缩放，←/→ 平移，Esc 清除选区（输入框聚焦时自动忽略）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!active || dataDrawer || plotHandoff || model.selectedFeature || model.extractedSeq || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable) {
         return;
@@ -288,7 +292,7 @@ export default function GenomeBrowser() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [active,dataDrawer,plotHandoff,model.selectedFeature,model.extractedSeq]);
 
   const handleUploadSnp = async (file: File) => {
     const text = await file.text();
@@ -805,7 +809,7 @@ export default function GenomeBrowser() {
 
   const handleSendToPlot = () => {
     if (!chromWindows.length) return;
-    genomeBrowserGateway.handoffToPlotStudio(
+    setPlotHandoff(genomeBrowserGateway.plotPayload(
       `${model.selectedChrom} ${twoSided ? 'Δ(SNP-index)' : 'SNP-index'} 滑窗曲线`,
       chromWindows.map((w) => ({
         position_mb: Number((w.mid / 1_000_000).toFixed(3)),
@@ -813,8 +817,7 @@ export default function GenomeBrowser() {
         p95: w.p95,
         p99: w.p99,
       })),
-    );
-    navigate('/plot');
+    ));
   };
 
   const handleAskAgent = (forSelection = false) => {
@@ -828,7 +831,6 @@ export default function GenomeBrowser() {
       genomeBrowserGateway.handoffToAgent(
         `请帮我深度解读基因组选区 ${selectedRangeSummary.chrom}:${selectedRangeSummary.start.toLocaleString()}-${selectedRangeSummary.end.toLocaleString()}（跨度 ${fmtBp(selectedRangeSummary.span)}）：区内包含 ${selectedRangeSummary.variants.length} 个变异（高/中影响：${highVars || '无'}），以及注释特征 ${featureNames.join('、') || '无'}。请给出候选因果基因排序与湿实验验证策略。`,
       );
-      navigate('/agent');
       return;
     }
     const cands = (model.analysis?.candidates || [])
@@ -841,7 +843,6 @@ export default function GenomeBrowser() {
     genomeBrowserGateway.handoffToAgent(
       `请帮我解读这份 ${model.analysis?.tool || 'QTL-seq'} 定位结果并给出候选基因功能验证方案：检测到候选区间 ${cands || '暂无显著峰'}。`,
     );
-    navigate('/agent');
   };
 
   const rulerTicks = useMemo(() => {
@@ -854,6 +855,7 @@ export default function GenomeBrowser() {
 
   return (
     <PageShell
+      embedded={embedded}
       title={
         <Space size={10} align="center">
           <GenomeBrowserIcon size={28} />
@@ -862,36 +864,12 @@ export default function GenomeBrowser() {
       }
       extra={
         <Space wrap>
-          <Button icon={<DatabaseOutlined />} onClick={() => navigate('/genomes')}>
-            公共基因组库
-          </Button>
-          <Select
-            aria-label="选择内置水稻基准演示集"
-            style={{ minWidth: 240 }}
-            value={model.activeDemoId}
-            options={model.demos.map((d) => ({ value: d.id, label: d.name }))}
-            onChange={(id) => void loadDemo(id)}
-            placeholder="选择内置水稻基准演示集"
-          />
-          <Upload accept=".tsv,.csv,.txt" showUploadList={false} beforeUpload={handleUploadSnp}>
-            <Button icon={<UploadOutlined />}>上传 SNP-index</Button>
-          </Upload>
-          <Tooltip title="支持 GFF3 / GTF / BED / narrowPeak / broadPeak / VCF / bedGraph / WIG / GenBank(.gb/.gbk) / 自定义 TSV·CSV 及 .gz 压缩文件，可多次叠加">
-            <Upload accept={ANNOTATION_ACCEPT} showUploadList={false} beforeUpload={handleUploadTrack}>
-              <Button icon={<PlusOutlined />}>叠加注释轨道</Button>
-            </Upload>
-          </Tooltip>
-          <Tooltip title="上传参考基因组 FASTA（支持 .fa/.fasta/.fna/.gz），用于 O(1) 精准提取任意选区或基因的 DNA 序列">
-            <Upload accept={FASTA_ACCEPT} showUploadList={false} beforeUpload={handleUploadFasta}>
-              <Button icon={<CodeOutlined />}>
-                {model.referenceFasta ? `参考 FASTA (${model.referenceFasta.contigs.length}条)` : '参考 FASTA'}
-              </Button>
-            </Upload>
-          </Tooltip>
+          {!embedded && <Button icon={<DatabaseOutlined />} onClick={() => onOpenReference ? onOpenReference() : navigate('/genome-browser?tab=reference')}>参考基因组</Button>}
+          <Button type="primary" icon={<UploadOutlined/>} onClick={()=>setDataDrawer(true)}>载入数据 / 注释</Button>
           <Button icon={<BarChartOutlined />} onClick={handleSendToPlot} disabled={!chromWindows.length}>
-            发送到 PlotStudio
+            绘制滑窗曲线
           </Button>
-          <Button type="primary" icon={<RobotOutlined />} onClick={() => handleAskAgent(false)} disabled={!model.analysis}>
+          <Button icon={<RobotOutlined />} onClick={() => handleAskAgent(false)} disabled={!model.analysis}>
             AI 解读候选基因
           </Button>
         </Space>
@@ -1979,6 +1957,41 @@ export default function GenomeBrowser() {
           </Card>
         </Col>
       </Row>
+
+      <Drawer title="分析数据与注释" open={dataDrawer} onClose={()=>setDataDrawer(false)} size={480}
+         styles={{wrapper:{maxWidth:'100vw'}}}>
+        <Flex vertical gap={16}>
+          <Typography.Text type="secondary">先加载 SNP-index / 演示数据，按需叠加注释轨道和参考序列。关闭面板后继续分析。</Typography.Text>
+          <Select
+            aria-label="选择内置水稻演示数据"
+            style={{ width: '100%' }}
+            value={model.activeDemoId}
+            options={model.demos.map((d) => ({ value: d.id, label: d.name }))}
+            onChange={(id) => {void loadDemo(id);}}
+            placeholder="选择内置水稻演示数据"
+          />
+          <Upload accept=".tsv,.csv,.txt" showUploadList={false} beforeUpload={handleUploadSnp}>
+            <Button icon={<UploadOutlined />}>上传 SNP-index</Button>
+          </Upload>
+          <Tooltip title="支持 GFF3 / GTF / BED / narrowPeak / broadPeak / VCF / bedGraph / WIG / GenBank(.gb/.gbk) / 自定义 TSV·CSV 及 .gz 压缩文件，可多次叠加">
+            <Upload accept={ANNOTATION_ACCEPT} showUploadList={false} beforeUpload={handleUploadTrack}>
+              <Button icon={<PlusOutlined />}>叠加注释轨道</Button>
+            </Upload>
+          </Tooltip>
+          <Tooltip title="上传参考基因组 FASTA（支持 .fa/.fasta/.fna/.gz），用于 O(1) 精准提取任意选区或基因的 DNA 序列">
+            <Upload accept={FASTA_ACCEPT} showUploadList={false} beforeUpload={handleUploadFasta}>
+              <Button icon={<CodeOutlined />}>
+                {model.referenceFasta ? `参考 FASTA (${model.referenceFasta.contigs.length}条)` : '参考 FASTA'}
+              </Button>
+            </Upload>
+          </Tooltip>
+          <Button block onClick={()=>setDataDrawer(false)}>返回分析视图</Button>
+        </Flex>
+      </Drawer>
+      <Drawer title="滑窗曲线 · 绘图工作台" open={!!plotHandoff} size={1080} styles={{wrapper:{maxWidth:'100vw'}}}
+        onClose={()=>setPlotHandoff(null)} destroyOnHidden>
+        {plotHandoff&&<Suspense fallback={<Typography.Text>正在加载绘图工作台…</Typography.Text>}><PlotStudio embedded handoff={plotHandoff}/></Suspense>}
+      </Drawer>
 
       {/* JBrowse 风格基因/峰值/变异特征详情抽屉 */}
       <Drawer

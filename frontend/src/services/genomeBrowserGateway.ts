@@ -1,3 +1,5 @@
+import { request } from './api-http';
+import { openGlobalAgentCopilot } from '../utils/agentPageContext';
 /**
  * 基因组与 SNP-index 浏览器前端网关（MVU 隔离层）
  * 所有 HTTP / CSRF / 浏览器下载与跨模块跳转副作用均收拢于此。
@@ -193,7 +195,13 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
+export type NativeReferenceMeta = {name:string;version:string;contigs:{name:string;length:number}[];totalBases:number;maxWindow:number};
+export type NativeReferenceWindow = {contig:string;start:number;end:number;sequence:string;version:string};
 export const genomeBrowserGateway = {
+  nativeReference(id:string,signal?:AbortSignal) {return request<NativeReferenceMeta>(`/api/files/${encodeURIComponent(id)}/reference`,{signal});},
+  nativeWindow(id:string,query:{version:string;contig:string;start:string;end:string},signal?:AbortSignal) {
+    return request<NativeReferenceWindow>(`/api/files/${encodeURIComponent(id)}/reference?`+new URLSearchParams(query),{signal});
+  },
   async listDemos(): Promise<DemoSummary[]> {
     const data = await apiJson<{ demos: DemoSummary[] }>('/api/genome-browser/demos');
     return data.demos;
@@ -289,22 +297,11 @@ export const genomeBrowserGateway = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
-  handoffToPlotStudio(title: string, rows: Array<Record<string, unknown>>): void {
-    try {
-      sessionStorage.setItem(
-        'd509_plot_handoff',
-        JSON.stringify({
-          title,
-          chartType: 'line',
-          rows: rows.slice(0, 2000),
-          source: '/genome-browser',
-        }),
-      );
-    } catch {
-      // ignore storage quota
-    }
+  plotPayload(title: string, rows: Array<Record<string, unknown>>): import('./biotoolsGateway').PlotHandoffPayload {
+    const headers = ['position_mb','mean_index','p95','p99'];
+    const escape = (value: unknown) => '"' + String(value ?? '').replace(/"/g,'""') + '"';
+    return {title,chart:'line',csv:[headers.join(','),...rows.map(row=>headers.map(key=>escape(row[key])).join(','))].join('\n'),newick:''};
   },
-
 
   async uploadReferenceFasta(file: File): Promise<ReferenceFastaInfo> {
     const form = new FormData();
@@ -379,10 +376,6 @@ export const genomeBrowserGateway = {
   },
 
   handoffToAgent(prompt: string): void {
-    try {
-      sessionStorage.setItem('d509_agent_handoff', JSON.stringify({ prompt, source: '/genome-browser' }));
-    } catch {
-      // ignore storage quota
-    }
+    openGlobalAgentCopilot({prompt});
   },
 };
