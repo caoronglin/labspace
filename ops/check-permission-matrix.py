@@ -25,6 +25,7 @@ ROLE_DEPS = {
     "require_user": "user",
     "require_user_or_service": "user|service",
     "current_user": "optional-user",
+    "require_model_relay": "scoped-model-bearer",
 }
 
 # 明确文档化的写操作 CSRF 豁免清单（路径片段或完整路径 -> 理由）
@@ -35,6 +36,7 @@ CSRF_EXEMPTIONS: dict[str, str] = {
     "/api/legacy-hit": "前端旧路径只读埋点统计",
     "/api/admin/accounts/{name}/access-preview": "只读权限预览（POST 仅承载复杂查询体）",
     "/api/agent/hitl/resolve": "AgentScope 内部或前端均带会话校验",
+    "/api/agent/internal/model-relay/{api_id}/chat/completions": "单模型账户绑定 bearer 凭据，不接受 Cookie",
     "/api/agent/confirm": "Agent 确认受会话与一次性 nonce 保护",
 }
 

@@ -142,7 +142,7 @@ ops/labstack.sh up
 curl -fsS http://127.0.0.1:8103/healthz
 ```
 
-- 服务只绑回环 `127.0.0.1:8103`，外部请求经 Nginx `auth_request` 鉴权后注入 `X-User-ID`。
+- 服务只绑回环 `127.0.0.1:8103`，所有业务请求经门户，内部 `X-User-ID` 与短期 HMAC 证明同步签发。旧 8104 端口重定向到门户，不直通 native API。
 - 模型凭据放 `/etc/labspace/agent-model.env`（0600），由 compose 注入容器。
 - 知识库向量库存放于 Qdrant；长期记忆与工作区位于 `/srv/agentscope/workspaces`。
 - 工具确认与 AskUser 走 HITL；前端不能自行批准任意工具。

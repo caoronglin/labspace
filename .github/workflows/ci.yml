@@ -102,6 +102,21 @@ jobs:
         working-directory: backend
         run: pytest -q
 
+  agentscope-native:
+    name: Native AgentScope credential, chat and isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated native AgentScope version
+        run: python -m pip install "agentscope[service,storage-sql]==2.0.12" aiosqlite pytest
+      - name: Native SQLite and loopback model integration
+        env:
+          OTEL_SDK_DISABLED: 'true'
+        run: python -m pytest -q deploy/agentscope/tests/test_native_contract.py
+
   training-python:
     name: Training API, storage and lesson regressions
     runs-on: ubuntu-latest
@@ -182,6 +197,7 @@ jobs:
           node e2e/scientific-workspaces.mjs
           node e2e/data-views-and-appearance.mjs
           node e2e/meeting-materials.mjs
+          node e2e/agent-personal-models.mjs
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$TRAINING_PREVIEW_BASE" -o /dev/null
           node e2e/training-guided-learning.mjs
           node e2e/training-practice-and-upload.mjs

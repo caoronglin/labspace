@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
@@ -26,6 +26,7 @@ import {
   ReloadOutlined as ReloadIcon,
   RobotOutlined,
   SafetyCertificateOutlined,
+  SettingOutlined,
   SaveOutlined as SaveIcon,
   ThunderboltOutlined,
 } from '@ant-design/icons';
@@ -36,6 +37,8 @@ import AgentConversations from './AgentConversations.tsx';
 import AgentMessages from './AgentMessages.tsx';
 import HitlPanel from './HitlPanel.tsx';
 import MyApiModal from './MyApiModal.tsx';
+import AgentPreferencesDialog from './AgentPreferencesDialog';
+import { api } from '../../services/api';
 import type { AgentChatState } from './useAgentChat.ts';
 
 interface Props {
@@ -77,7 +80,8 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
   const qc = useQueryClient();
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
   const [myApiOpen, setMyApiOpen] = useState(false);
-  const myApiCount = qc.getQueryData<{ items: unknown[] }>(['agent-my-apis'])?.items.length ?? 0;
+  const [preferencesOpen,setPreferencesOpen]=useState(false);
+  const myApiCount=useQuery({queryKey:['agent-my-apis'],queryFn:api.agentMyApis,staleTime:60_000}).data?.items.length??0;
   const {
     activeId,
     selectSession,
@@ -114,6 +118,11 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
     modelOptions,
     confirmDeleteSession,
   } = chat;
+
+  const chooseModel=(modelId:string)=>{
+    if(generating||createMut.isPending||modelId===activeSession?.model)return;
+    if(activeId)createMut.mutate(modelId);else setSelectedModel(modelId);
+  };
 
   const suggestionItems = useMemo(
     () => [
@@ -425,13 +434,16 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
                   我的 API{myApiCount ? ` (${myApiCount})` : ''}
                 </Button>
               </Tooltip>
+              <Button size="small" icon={<SettingOutlined/>} aria-label="个性化科研助手" onClick={()=>setPreferencesOpen(true)}>助手设置</Button>
               <Select
                 size="small"
-                style={{ minWidth: 168 }}
-                value={selectedModel || undefined}
+                disabled={generating||createMut.isPending}
+                style={{ minWidth: narrow?120:168, maxWidth:narrow?180:280 }}
+                value={activeSession?.model||selectedModel||undefined}
                 options={modelOptions}
-                onChange={setSelectedModel}
-                placeholder="选择模型"
+                onChange={chooseModel}
+                title="切换模型会新建会话，保留原会话历史"
+                placeholder="选择新会话模型"
                 popupMatchSelectWidth={220}
                 aria-label="选择模型"
               />
@@ -550,11 +562,12 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
       </Drawer>
     </Flex>
 
+      {preferencesOpen&&<AgentPreferencesDialog onClose={()=>setPreferencesOpen(false)}/>}
       <MyApiModal
         open={myApiOpen}
         onClose={() => setMyApiOpen(false)}
-        onPick={(modelId) => {
-          setSelectedModel(modelId);
+        onPick={generating||createMut.isPending?undefined:(modelId) => {
+          chooseModel(modelId);
           void qc.invalidateQueries({ queryKey: ['agent-models'], exact: false });
         }}
       />

@@ -4,6 +4,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Empty,
   Flex,
   Form,
@@ -30,6 +31,7 @@ interface MyApiForm {
   base_url: string;
   api_key: string;
   model: string;
+  clear_api_key?: boolean;
 }
 
 export default function MyApiModal({
@@ -44,6 +46,7 @@ export default function MyApiModal({
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [form] = Form.useForm<MyApiForm>();
+  const clearKey=Form.useWatch("clear_api_key",form);
   const [editing, setEditing] = useState<AgentMyApi | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; ok: boolean; detail: string } | null>(null);
@@ -102,6 +105,7 @@ export default function MyApiModal({
       base_url: item.base_url,
       api_key: '',
       model: item.model,
+      clear_api_key: false,
     });
   };
 
@@ -114,7 +118,7 @@ export default function MyApiModal({
 
   const hint = useMemo(
     () =>
-      '填写任意 OpenAI 兼容接口（Base URL 自动补 /chat/completions），密钥仅存于你本人账号下，不回显；测试通过后即可在对话模型列表中选用。',
+      '接入 OpenAI Chat Completions 兼容接口。密钥按账号加密，不回显；平台中转限制网络目标和调用量。公网须使用 HTTPS，内网模型由管理员允许具体服务地址。',
     [],
   );
 
@@ -134,12 +138,13 @@ export default function MyApiModal({
     >
       <Flex vertical gap={14} style={{ marginTop: 12 }}>
         <Alert type="info" showIcon title={hint} />
+        <Alert type="warning" showIcon title="自建模型会将本轮对话及所用工具 / 知识上下文发送至你指定的服务" description="请确认服务的隐私政策及保密要求；自建 API 不经过平台 Magpie 脱敏路由。测试只发送标准连通性问题。"/>
 
         <Card size="small" title={editing ? `编辑：${editing.label || editing.model}` : '新增 API'}>
           <Form
             form={form}
             layout="vertical"
-            initialValues={{ label: '', base_url: '', api_key: '', model: '' }}
+            initialValues={{ label: '', base_url: '', api_key: '', model: '', clear_api_key:false }}
             onFinish={(values) => saveMut.mutate(values)}
           >
             <Flex gap={12} wrap>
@@ -167,7 +172,7 @@ export default function MyApiModal({
                 { pattern: /^https?:\/\//, message: '需以 http:// 或 https:// 开头' },
               ]}
             >
-              <Input placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" />
+              <Input placeholder="https://api.example.com/v1" maxLength={500} />
             </Form.Item>
             <Form.Item
               name="api_key"
@@ -175,9 +180,11 @@ export default function MyApiModal({
             >
               <Input.Password
                 placeholder={editing?.api_key_set ? '已设置，留空不修改' : 'sk-…'}
-                autoComplete="new-password"
+                autoComplete="new-password" maxLength={4096} disabled={Boolean(clearKey)}
               />
             </Form.Item>
+            {editing?.api_key_set&&<Form.Item name="clear_api_key" valuePropName="checked"><Checkbox>明确清除已保存的密钥</Checkbox></Form.Item>}
+            {editing?.api_key_set&&<Typography.Paragraph type="secondary">修改接口地址须重新输入密钥，或明确清除旧密钥，防止把旧密钥发送给其他服务。</Typography.Paragraph>}
             <Flex justify="flex-end" gap={8}>
               {editing ? (
                 <Button onClick={() => { setEditing(null); form.resetFields(); }}>取消编辑</Button>
@@ -203,7 +210,7 @@ export default function MyApiModal({
             </Button>
           }
         >
-          {items.length === 0 ? (
+          {listQ.isError?<Alert type="error" showIcon title="读取模型配置失败" description={(listQ.error as Error).message}/>:items.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有添加自建 API" />
           ) : (
             <Flex vertical gap={8}>
@@ -216,7 +223,7 @@ export default function MyApiModal({
                         <Tag color="blue">{item.model}</Tag>
                         {item.api_key_set ? <Tag color="green">密钥已设置</Tag> : <Tag>无密钥</Tag>}
                       </Space>
-                      <div className="d509-my-api-url">{item.base_url}</div>
+                      <div className="d509-my-api-url" style={{overflowWrap:"anywhere"}}>{item.base_url}</div>
                       {testResult?.id === item.id ? (
                         <Typography.Text
                           type={testResult.ok ? 'success' : 'danger'}

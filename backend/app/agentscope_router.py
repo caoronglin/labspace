@@ -49,7 +49,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .config import settings
-from .security import require_csrf, require_user
+from .security import has_role, require_csrf, require_user
 
 router = APIRouter(prefix="/api/agent/as", tags=["agentscope"])
 
@@ -81,6 +81,39 @@ ALLOWED_GROUPS: frozenset[str] = frozenset(
 不要往这个集合里塞 ``knowledge_bases/chunkers`` 这类子路径 ——
 那会让白名单同时承担两种语义，以后分不清"组"和"路径"。
 """
+
+ADMIN_WRITE_GROUPS = frozenset({"channels", "schedule", "sop", "workspace", "realtime", "sessions", "hub", "mcp", "skill", "embedding-model", "tts-model"})
+
+
+def _credential_metadata(payload: Any) -> Any:
+    """Only return non-secret native credential labels/IDs; never echo platform or relay bearer keys."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("credentials"), list):
+        return {"credentials": [], "total": 0}
+    records = []
+    for row in payload["credentials"]:
+        if not isinstance(row, dict):
+            continue
+        data = row.get("data") or {}
+        if not isinstance(data, dict) or str(data.get("name") or "").startswith("myapi:"):
+            continue
+        records.append({k: row[k] for k in ("id", "credential_id", "user_id", "editable", "created_at", "updated_at") if k in row} |
+                       {"data": {k: data[k] for k in ("type", "name", "provider") if k in data}})
+    return {"credentials": records, "total": len(records)}
+
+
+def _guard_write(group: str, path: str, user: dict[str, Any], method: str, body: Any) -> None:
+    admin = has_role(user, settings.admin_roles) or has_role(user, settings.superadmin_roles)
+    if group == "credential":
+        raise HTTPException(403, "请通过个人模型 API 或平台模型配置管理凭据")
+    if group == "workspace" and path == "files/download-token":
+        raise HTTPException(403, "请通过门户文件预览或下载")
+    # Ordinary users can remove or disable installed extensions, not install executable packages.
+    disable_or_remove = group in {"mcp", "skill"} and "/" not in path and bool(path) and (method == "DELETE" or (method == "PATCH" and isinstance(body, dict) and body == {"enabled": False}))
+    if group in ADMIN_WRITE_GROUPS and not admin and not disable_or_remove:
+        raise HTTPException(403, "此能力配置需要管理员权限；对话请使用科研助手入口")
+    if group == "sessions" and isinstance(body, dict) and ({"cwd", "workspace_id", "permission_mode"} & body.keys()):
+        raise HTTPException(403, "不允许修改运行目录、工作区或绕过权限模式")
+
 
 TIMEOUT = httpx.Timeout(60.0)
 """普通代理请求的上游超时（秒）。"""
@@ -258,6 +291,13 @@ async def _forward(
     except httpx.HTTPError as exc:
         log.warning("agentscope proxy failed: %s %s %s", method, url, exc)
         raise HTTPException(status_code=502, detail=f"助手服务不可用（{type(exc).__name__}）") from exc
+    if group == "credential" and _clean_path(path) != "schemas":
+        if resp.status_code >= 400:
+            return JSONResponse({"detail": "读取模型凭据失败"}, status_code=resp.status_code)
+        try:
+            return JSONResponse(_credential_metadata(resp.json()), status_code=resp.status_code, headers={"Cache-Control": "no-store"})
+        except ValueError:
+            raise HTTPException(502, "模型凭据格式不正确") from None
     return _upstream_response(resp)
 
 
@@ -347,6 +387,8 @@ async def proxy_get(
 ) -> Response:
     """转发能力组下的 GET（带查询参数）。"""
     name = _clean_group(group)
+    if name == "workspace" and not (has_role(user, settings.admin_roles) or has_role(user, settings.superadmin_roles)):
+        raise HTTPException(403, "工作区管理需要管理员权限")
     return await _forward("GET", name, path, user["sub"], params=_query(request))
 
 
@@ -376,10 +418,12 @@ async def _write(group: str, path: str, request: Request, user: dict[str, Any]) 
     ctype = request.headers.get("content-type", "")
     if ctype.startswith(("multipart/form-data", "application/octet-stream")):
         raw = await _read_body(request)
+        _guard_write(name, _clean_path(path), user, request.method, None)
         return await _forward_raw(
             request.method, name, path, user["sub"], params=_query(request), raw=raw, content_type=ctype
         )
     body = await _read_json_body(request)
+    _guard_write(name, _clean_path(path), user, request.method, body)
     return await _forward(request.method, name, path, user["sub"], params=_query(request), body=body)
 
 

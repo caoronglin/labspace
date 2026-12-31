@@ -110,6 +110,8 @@ services:
       TZ: Asia/Shanghai
       AGENTSCOPE_DB_DSN: "${AGENTSCOPE_DB_DSN:?deploy/.env 缺少 AGENTSCOPE_DB_DSN}"
       AGENTSCOPE_WORKSPACE_DIR: /srv/agentscope/workspaces
+      NO_PROXY: "backend,agentscope,qdrant,magpie,127.0.0.1,localhost,${NO_PROXY:-}"
+      no_proxy: "backend,agentscope,qdrant,magpie,127.0.0.1,localhost,${NO_PROXY:-}"
       # 知识库（RAG）装配：
       #   AGENTSCOPE_QDRANT_URL —— 用服务名走 compose 网络（容器间不走宿主机回环）
       #   AGENTSCOPE_EMBED_*   —— 内网向量模型（bge-m3，1024 维，内网无需 key）
@@ -133,6 +135,8 @@ services:
       LABSPACE_SERVICE_TOKEN: "${LABSPACE_SERVICE_TOKEN}"
       LABSPACE_SESSION_SECRET: "${LABSPACE_SESSION_SECRET}"
       LABSPACE_PUBLIC_URL: "${LABSPACE_PUBLIC_URL}"
+      # Optional comma-separated owner:knowledge-base-ID pairs; personal agents stay isolated.
+      LABSPACE_AGENT_SHARED_KBS: "${LABSPACE_AGENT_SHARED_KBS:-}"
     volumes:
       - /srv/labdata/agentscope:/srv/agentscope/workspaces:rw
       # 知识库文档原件（上传的 PDF/DOCX 等），与工作区分开挂载

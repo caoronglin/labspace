@@ -740,8 +740,8 @@ export const api = {
   agentMessages: (id: string) => request<{ messages: AgentMessage[] }>(`/api/agent/sessions/${encodeURIComponent(id)}/messages`),
   agentSend: (id: string, content: string, regenerate = false) =>
     request<{ accepted: boolean; regenerate?: boolean; message: AgentMessage | null }>(
-      `/api/agent/sessions/${encodeURIComponent(id)}/messages?content=${encodeURIComponent(content)}${regenerate ? '&regenerate=true' : ''}`,
-      { method: 'POST' },
+      `/api/agent/sessions/${encodeURIComponent(id)}/messages`,
+      { method: 'POST', body:JSON.stringify({content,regenerate}) },
     ),
   agentAbort: (id: string) => request<{ ok: boolean }>(`/api/agent/sessions/${encodeURIComponent(id)}/abort`, { method: 'POST' }),
   /** 回传 HITL 结果（工具确认 / AskUser 答案）。 */
@@ -772,11 +772,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  agentPreferences: () => request<{name:string;system_prompt:string;configured:boolean}>('/api/agent/preferences'),
+  agentPreferencesUpdate: (body:{name:string;system_prompt:string}) => request<{name:string;system_prompt:string;configured:boolean}>('/api/agent/preferences',{method:'PUT',body:JSON.stringify(body)}),
   // ---- 用户自建模型 API ----
   agentMyApis: () => request<{ items: AgentMyApi[] }>('/api/agent/my-apis'),
   agentMyApiCreate: (body: { label: string; base_url: string; api_key: string; model: string }) =>
     request<{ item: AgentMyApi }>('/api/agent/my-apis', { method: 'POST', body: JSON.stringify(body) }),
-  agentMyApiUpdate: (id: string, body: { label: string; base_url: string; api_key?: string; model: string }) =>
+  agentMyApiUpdate: (id: string, body: { label: string; base_url: string; api_key?: string; clear_api_key?: boolean; model: string }) =>
     request<{ item: AgentMyApi }>(`/api/agent/my-apis/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(body),
