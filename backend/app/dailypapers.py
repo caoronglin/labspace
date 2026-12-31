@@ -3,15 +3,15 @@
 边界
 ----
 * 本模块只管「数据」，不注册路由；路由在 ``app/main.py`` 里挂载。
-* 文献抓取复用 ``literature_sources.search``（OpenAlex → S2 → Crossref 降级 + arXiv），
-  这里不重复实现降级链。
+* 文献抓取使用独立的 ``literature_sources.search_recent`` 发布日期检索；
+  普通文献搜索仍可按相关度排序。
 
 三条硬规矩
 ----------
 1. **不伪造数据**：所有源都失败时返回 ``source="none"``、``count=0``，
    并在 ``attempts`` 里写明每个源的失败原因；库里也不会留下半截条目。
-2. **不重复抓取**：同一 ``(day, owner, topic)`` 已有数据时直接读库返回，
-   不再打上游（``cached=True``）。
+2. **不重复抓取**：同一日期/人/主题保存抓取状态，成功或空结果可缓存；
+   明确刷新时重新查源、补充新收录文献，按 DOI/标题去重。
 3. **按人隔离**：所有读写都带 ``owner`` 条件，跨用户互不可见。
 
 CLI
@@ -27,13 +27,14 @@ import argparse
 import asyncio
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import httpx
 
 from . import db
-from .literature_sources import Paper, search
+from .literature_sources import Paper, search_recent
 
 log = logging.getLogger("labspace.dailypapers")
 
@@ -41,20 +42,32 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
 MAX_PAGE_SIZE = 100
 SNIPPET_LEN = 300
+WINDOW_DAYS = 7
+
+
+def today_in_lab() -> date:
+    return datetime.now(ZoneInfo("Asia/Shanghai")).date()
+
+
+def _window(day: date) -> dict[str, str]:
+    return {"windowStart": (day - timedelta(days=WINDOW_DAYS - 1)).isoformat(), "windowEnd": day.isoformat()}
 
 _SELECT_SQL = (
-    "SELECT doi, title, authors, venue, year, abstract, url, pdf_url, citations, source, score"
+    "SELECT doi, title, authors, venue, year, abstract, url, pdf_url, citations, source, score, publication_date, paper_key, topic"
     " FROM labspace.daily_papers"
 )
 _INSERT_SQL = (
     "INSERT INTO labspace.daily_papers"
     " (day, owner, topic, doi, title, authors, venue, year, abstract, url, pdf_url,"
-    " citations, source, score)"
-    " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
-    " ON CONFLICT (day, owner, topic, doi, title) DO UPDATE SET"
-    "   authors=EXCLUDED.authors, venue=EXCLUDED.venue, year=EXCLUDED.year,"
-    "   abstract=EXCLUDED.abstract, url=EXCLUDED.url, pdf_url=EXCLUDED.pdf_url,"
-    "   citations=EXCLUDED.citations, source=EXCLUDED.source, score=EXCLUDED.score"
+    " citations, source, score, publication_date, paper_key)"
+    " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+    " ON CONFLICT DO NOTHING"
+)
+_FETCH_SQL = (
+    "INSERT INTO labspace.daily_paper_fetches (day,owner,topic,status,requested_limit,attempts)"
+    " VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (day,owner,topic) DO UPDATE SET"
+    " status=EXCLUDED.status, requested_limit=EXCLUDED.requested_limit,"
+    " attempts=EXCLUDED.attempts, fetched_at=now()"
 )
 
 
@@ -112,6 +125,8 @@ def _row_out(row: dict[str, Any]) -> dict[str, Any]:
         "citations": row.get("citations"),
         "source": str(row.get("source") or ""),
         "score": row.get("score"),
+        "publishedDate": str(row.get("publication_date") or ""),
+        "topic": str(row.get("topic") or ""),
     }
 
 
@@ -130,6 +145,7 @@ def _paper_out(paper: Paper) -> dict[str, Any]:
         "citations": paper.citations,
         "source": paper.source,
         "score": paper.score,
+        "publishedDate": paper.publication_date.isoformat() if paper.publication_date else "",
     }
 
 
@@ -149,6 +165,8 @@ def _paper_row(owner: str, topic: str, day: date, paper: Paper) -> tuple:
         paper.citations,
         paper.source or "",
         paper.score,
+        paper.publication_date,
+        paper.key(),
     )
 
 
@@ -169,14 +187,15 @@ async def _load_day(owner: str, day: date, topic: str) -> list[dict[str, Any]]:
     """读取某个 (day, owner, topic) 已落库的条目。"""
     return await _aq(
         _SELECT_SQL
-        + " WHERE day=%s AND owner=%s AND topic=%s"
-        + " ORDER BY score DESC NULLS LAST, created_at, title",
+        + " WHERE day=%s AND owner=%s AND topic=%s AND paper_key IS NOT NULL"
+        + " AND publication_date BETWEEN day - 6 AND day"
+        + " ORDER BY publication_date DESC, title, paper_key",
         (day, owner, topic),
     )
 
 
 async def _count_day(owner: str, day: date, topic: str) -> int:
-    sql = "SELECT count(*) AS n FROM labspace.daily_papers WHERE day=%s AND owner=%s"
+    sql = "SELECT count(DISTINCT paper_key) AS n FROM labspace.daily_papers WHERE day=%s AND owner=%s AND paper_key IS NOT NULL AND publication_date BETWEEN day - 6 AND day"
     params: tuple = (day, owner)
     if topic:
         sql += " AND topic=%s"
@@ -185,15 +204,51 @@ async def _count_day(owner: str, day: date, topic: str) -> int:
     return _as_int(rows[0].get("n")) if rows and rows[0].get("n") is not None else 0
 
 
-async def _store_day(owner: str, day: date, topic: str, papers: list[Paper]) -> int:
-    """把抓到的条目 upsert 进库（同一 (day, owner, topic, doi, title) 覆盖更新）。"""
-    written = 0
+async def _store_day(owner: str, day: date, topic: str, papers: list[Paper], status: str, limit: int, attempts: list[dict[str, str]]) -> None:
+    """Publish the verified batch and its status together, leaving legacy rows intact."""
+    batch: list[tuple[str, tuple]] = []
     for paper in papers:
-        if not paper.title:
+        if not paper.title or not paper.publication_date:
             continue
-        await _ax(_INSERT_SQL, _paper_row(owner, topic, day, paper))
-        written += 1
-    return written
+        # If an old relevance-only row has the exact same identity, enrich only
+        # after verifying the actual date; don't discard previously saved records.
+        batch.append((
+            "UPDATE labspace.daily_papers AS old SET publication_date=%s,paper_key=%s "
+            "WHERE day=%s AND owner=%s AND topic=%s AND doi=%s AND title=%s AND paper_key IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM labspace.daily_papers AS verified "
+            "WHERE verified.day=old.day AND verified.owner=old.owner AND verified.topic=old.topic AND verified.paper_key=%s)",
+            (paper.publication_date,paper.key(),day,owner,topic,paper.doi or "",paper.title,paper.key()),
+        ))
+        batch.append((_INSERT_SQL, _paper_row(owner, topic, day, paper)))
+    batch.append((_FETCH_SQL,(day, owner, topic, status, limit, json.dumps(attempts, ensure_ascii=False))))
+    await asyncio.to_thread(db.execute_many, batch)
+
+
+async def _fetch_state(owner: str, day: date, topic: str) -> list[dict[str, Any]]:
+    sql = "SELECT topic,status,requested_limit,attempts,fetched_at FROM labspace.daily_paper_fetches WHERE day=%s AND owner=%s"
+    params: tuple = (day,owner)
+    if topic:
+        sql += " AND topic=%s"
+        params += (topic,)
+    return await _aq(sql+" ORDER BY topic",params)
+
+
+def _attempts(rows: list[dict[str, Any]]) -> list[dict[str,str]]:
+    out: list[dict[str,str]] = []
+    for row in rows:
+        try:
+            attempts = json.loads(row.get("attempts") or "[]")
+        except (TypeError,ValueError):
+            continue
+        out.extend(a for a in attempts if isinstance(a,dict) and "source" in a and "status" in a)
+    return out
+
+
+def _status(rows: list[dict[str,Any]], papers: list[dict[str,Any]]) -> str:
+    states = {row.get("status") for row in rows}
+    if "failed" in states:
+        return "partial" if papers or states & {"ok","empty"} else "failed"
+    return "ok" if papers else "empty" if states else "not_fetched"
 
 
 # --------------------------------------------------------------- 服务函数
@@ -206,6 +261,7 @@ async def build_daily(
     limit: int = DEFAULT_LIMIT,
     *,
     client: httpx.AsyncClient | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     """抓取某天某主题的论文并落库。
 
@@ -228,10 +284,13 @@ async def build_daily(
             "papers": [],
             "attempts": [{"source": "-", "status": "empty topic"}],
             "cached": False,
+            "status":"not_fetched",
+            **_window(day),
         }
 
     cached_rows = await _load_day(owner, day, topic)
-    if cached_rows:
+    states = await _fetch_state(owner,day,topic)
+    if not force and states and states[0].get("status") in {"ok","empty"} and _as_int(states[0].get("requested_limit")) >= limit:
         papers = [_row_out(row) for row in cached_rows]
         return {
             "day": day.isoformat(),
@@ -239,36 +298,41 @@ async def build_daily(
             "source": _sources_label(papers),
             "count": len(papers),
             "papers": papers,
-            "attempts": [{"source": "cache", "status": f"ok: {len(papers)}"}],
+            "attempts": _attempts(states),
             "cached": True,
+            "status":"ok" if papers else "empty",
+            **_window(day),
         }
 
-    result = await search(topic, limit, client=client)
-    if not result.papers:
-        # 全源失败：如实回报失败原因，一条都不写进库。
-        attempts = result.attempts or [{"source": "-", "status": "no results"}]
-        return {
-            "day": day.isoformat(),
-            "topic": topic,
-            "source": "none",
-            "count": 0,
-            "papers": [],
-            "attempts": attempts,
-            "cached": False,
-        }
-
-    stored = await _store_day(owner, day, topic, result.papers)
-    if stored != len(result.papers):
-        log.warning("写入条数与抓取条数不一致：%s != %s", stored, len(result.papers))
-    papers = [_paper_out(paper) for paper in result.papers]
+    start=day-timedelta(days=WINDOW_DAYS-1)
+    result = await search_recent(topic, min(MAX_LIMIT,limit*3), start, day, client=client)
+    verified=[p for p in result.papers if p.publication_date and start<=p.publication_date<=day]
+    # Do not deliver the same DOI/title again on successive daily digests of a topic.
+    seen_rows=await _aq(
+        "SELECT DISTINCT paper_key FROM labspace.daily_papers WHERE owner=%s AND topic=%s AND day<%s AND day>=%s AND paper_key IS NOT NULL",
+        (owner,topic,day,start),
+    )
+    seen={r.get("paper_key") for r in seen_rows}|{r.get("paper_key") for r in cached_rows}
+    chosen=[]
+    for paper in sorted(verified,key=lambda p:(p.publication_date or date.min,p.key()),reverse=True):
+        if paper.key() not in seen and len(chosen)+len(cached_rows)<limit:
+            chosen.append(paper)
+            seen.add(paper.key())
+    attempts=result.attempts or [{"source":"-","status":"error: no source response"}]
+    healthy=any(a["status"]=="empty" or a["status"].startswith("ok:") for a in attempts)
+    state="ok" if chosen or (cached_rows and healthy) else "empty" if healthy else "failed"
+    await _store_day(owner,day,topic,chosen,state,limit,attempts)
+    papers=[_row_out(row) for row in await _load_day(owner,day,topic)]
     return {
         "day": day.isoformat(),
         "topic": topic,
-        "source": result.source,
+        "source": _sources_label(papers),
         "count": len(papers),
         "papers": papers,
-        "attempts": result.attempts,
+        "attempts": attempts,
         "cached": False,
+        "status": "partial" if state=="failed" and papers else state,
+        **_window(day),
     }
 
 
@@ -289,15 +353,16 @@ async def list_daily(
     offset = (page - 1) * page_size
 
     total = await _count_day(owner, day, topic)
-    sql = _SELECT_SQL + " WHERE day=%s AND owner=%s"
+    sql = _SELECT_SQL.replace("SELECT ", "SELECT DISTINCT ON (paper_key) ",1) + " WHERE day=%s AND owner=%s AND paper_key IS NOT NULL AND publication_date BETWEEN day - 6 AND day"
     params: tuple = (day, owner)
     if topic:
         sql += " AND topic=%s"
         params = (day, owner, topic)
-    sql += " ORDER BY score DESC NULLS LAST, created_at, title LIMIT %s OFFSET %s"
+    sql="SELECT * FROM ("+sql+" ORDER BY paper_key, publication_date DESC, topic, title) AS unique_papers ORDER BY publication_date DESC, title, paper_key LIMIT %s OFFSET %s"
     rows = await _aq(sql, (*params, page_size, offset))
 
     papers = [_row_out(row) for row in rows]
+    states=await _fetch_state(owner,day,topic)
     return {
         "day": day.isoformat(),
         "topic": topic,
@@ -308,6 +373,9 @@ async def list_daily(
         "page": page,
         "pageSize": page_size,
         "papers": papers,
+        "status": _status(states,papers),
+        "attempts": _attempts(states),
+        **_window(day),
     }
 
 
@@ -327,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m app.dailypapers",
         description="抓取并落库某一天的论文（按人 + 主题）",
     )
-    parser.add_argument("--day", type=_day_arg, default=date.today(), help="YYYY-MM-DD，默认今天")
+    parser.add_argument("--day", type=_day_arg, default=today_in_lab(), help="YYYY-MM-DD，默认实验室今天")
     parser.add_argument("--topic", required=True, help="检索主题，例如 植物抗旱")
     parser.add_argument("--owner", required=True, help="账号（决定数据归属与可见范围）")
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"抓取条数，默认 {DEFAULT_LIMIT}")
@@ -335,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
 
     result = asyncio.run(build_daily(args.owner, args.topic, args.day, args.limit))
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("source") != "none" else 1
+    return 0 if result.get("status") in {"ok","empty"} else 1
 
 
 if __name__ == "__main__":
@@ -400,14 +468,17 @@ async def run_subs(owner: str | None = None) -> dict[str, Any]:
     )
     done = 0
     failed = 0
-    today = date.today()
+    today = today_in_lab()
     for sub in subs:
         sub_owner = str(sub.get("owner") or "")
         topic = str(sub.get("topic") or "")
         limit = _as_int(sub.get("limit_n"), 10, lo=1, hi=50)
         try:
-            result = await build_daily(sub_owner, topic, today, limit)
+            result = await build_daily(sub_owner, topic, today, limit, force=True)
             count = _as_int(result.get("count"))
+            status=result.get("status")
+            if status in {"failed","partial"}:
+                raise RuntimeError("文献源不可用："+"；".join(f"{a['source']} {a['status']}" for a in result.get("attempts",[])))
             await _ax(
                 "UPDATE labspace.daily_paper_subs SET last_run=now(), last_count=%s, "
                 "last_error='' WHERE owner=%s AND topic=%s",

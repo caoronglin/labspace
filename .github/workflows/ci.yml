@@ -89,6 +89,20 @@ jobs:
   backend-python:
     name: Python Backend (Pytest & Security Suite)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: daily_paper_fixture
+          POSTGRES_USER: labspace
+          POSTGRES_PASSWORD: ci-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labspace -d daily_paper_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      LABSPACE_DAILY_FIXTURE_DSN: postgresql://labspace:ci-fixture-only@127.0.0.1:5432/daily_paper_fixture
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

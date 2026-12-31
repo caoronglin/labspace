@@ -105,6 +105,22 @@ def execute(sql: str, params: tuple = ()) -> None:
         pool.putconn(conn)
 
 
+def execute_many(statements: list[tuple[str, tuple]]) -> None:
+    """Execute a small batch atomically; rollback every write on failure."""
+    pool = get_pool()
+    conn = pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            for statement, params in statements:
+                cur.execute(statement, params)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        pool.putconn(conn)
+
+
 # 会话吊销：门户会话是无状态 HS256 JWT，只校验签名与 exp，因此"禁用/删除账号"
 # 本身不会让已经发出的 Cookie 失效。这张表是唯一的失效手段：早于 revoked_at
 # 签发的会话一律作废。

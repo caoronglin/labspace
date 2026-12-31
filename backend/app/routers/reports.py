@@ -58,11 +58,14 @@ def _parse_day_param(raw: str | None) -> date:
     """解析 day 查询参数（YYYY-MM-DD）；空值取今天，格式错误直接 400。"""
     value = (raw or "").strip()
     if not value:
-        return date.today()
+        return dailypapers_mod.today_in_lab()
     try:
-        return date.fromisoformat(value)
+        target=date.fromisoformat(value)
+        if target>dailypapers_mod.today_in_lab():
+            raise ValueError("future date")
+        return target
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="day 需要 YYYY-MM-DD 格式") from exc
+        raise HTTPException(status_code=400, detail="请选择有效日期，不能晚于实验室今天") from exc
 
 @router.get("/api/daily-papers")
 async def api_daily_papers(
@@ -141,7 +144,9 @@ async def api_daily_papers_refresh(
     if not topic:
         raise HTTPException(status_code=400, detail="topic 不能为空")
     target = _parse_day_param(str(payload.get("day") or ""))
-    return await dailypapers_mod.build_daily(user["sub"], topic, target)
+    if len(topic)>120:
+        raise HTTPException(status_code=400,detail="主题最长 120 字")
+    return await dailypapers_mod.build_daily(user["sub"], topic, target, force=True)
 
 #: 历史重定向命中计数（进程内）。目的是「敢不敢删」，不是精确统计 ——
 #: 重启归零没关系，运维看的是「一天里还有没有在跳」。

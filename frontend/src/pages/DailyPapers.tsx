@@ -6,6 +6,7 @@ import {
   Card,
   Col,
   DatePicker,
+  Drawer,
   Empty,
   Flex,
   Input,
@@ -77,11 +78,12 @@ function PaperItem({ paper }: { paper: DailyPaper }) {
           <Tag variant="filled" color="purple" style={{ fontSize: 11, marginInlineEnd: 0 }}>
             {sourceLabel(paper.source)}
           </Tag>
-          {paper.year ? (
+          {paper.publishedDate ? (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {paper.year}
+              发布于 {paper.publishedDate}
             </Typography.Text>
           ) : null}
+          {paper.topic&&<Tag>{paper.topic}</Tag>}
           {paper.venue ? (
             <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: paper.venue }}>
               {paper.venue}
@@ -183,6 +185,8 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
   /** 最近一次刷新的结果：全源失败时的失败原因只在这里有。 */
   const [note, setNote] = useState<{ key: string; result: DailyPapersResponse } | null>(null);
   const qc = useQueryClient();
+  const [subscriptionsOpen,setSubscriptionsOpen]=useState(false);
+  const subscriptions=useQuery({queryKey:['daily-subs'],queryFn:api.dailySubs,staleTime:30_000,retry:false});
 
   const dayStr = day.format('YYYY-MM-DD');
   const topicKey = topicInput.trim();
@@ -210,22 +214,30 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
     setPage(1);
   };
 
-  const papers = data?.papers ?? [];
+  // A mixed-version deployment must not label undated legacy records as new.
+  const windowStart=day.subtract(6,'day').format('YYYY-MM-DD');
+  const papers=(data?.papers??[]).filter(p=>p.publishedDate&&p.publishedDate>=windowStart&&p.publishedDate<=dayStr);
   const activeNote = note?.key === noteKey ? note.result : null;
   const attempts = activeNote?.attempts ?? data?.attempts ?? [];
   /** source="none" 且拿到了每个源的失败原因：说明这轮文献源全挂了，不是"今天没新论文"。 */
-  const allSourcesFailed = (data?.source ?? 'none') === 'none' && attempts.length > 0;
-  const total = data?.total ?? data?.count ?? papers.length;
+  const status=activeNote?.status??data?.status??'not_fetched';
+  const allSourcesFailed=status==='failed';
+  const total = data?.status?data?.total ?? data?.count ?? papers.length:papers.length;
 
   return (
     <PageShell
       embedded={embedded}
       title="每日论文"
+      description="按发布日期追踪订阅主题：最近 7 天的新增文献，按最新日期排列。"
+      extra={<Button type="primary" onClick={()=>setSubscriptionsOpen(true)}>管理订阅 · {subscriptions.data?.subscriptions.length??0}</Button>}
     >
-      {/* 自主订阅：每天自动抓，不用天天手点；精读仍走论文卡片上的「AI 精读」 */}
-      <DailySubsCard onRan={() => void qc.invalidateQueries({ queryKey: ['daily-papers'] })} />
-
       <Card size="small" styles={{ body: { padding: 16 } }}>
+        <Flex gap={6} wrap align="center" style={{marginBottom:10}}>
+          <Typography.Text strong>订阅主题</Typography.Text>
+          <Button size="small" type={!topic?'primary':'default'} onClick={()=>{setTopic('');setTopicInput('');setPage(1)}}>全部</Button>
+          {(subscriptions.data?.subscriptions??[]).map(s=><Button key={s.topic} size="small" type={topic===s.topic?'primary':'default'} onClick={()=>{setTopic(s.topic);setTopicInput(s.topic);setPage(1)}}>{s.topic}</Button>)}
+          <Button size="small" type="link" onClick={()=>setSubscriptionsOpen(true)}>订阅设置与抓取状态</Button>
+        </Flex>
         <Row gutter={[12, 12]} align="middle">
           <Col xs={24} md={6}>
             <DatePicker
@@ -236,6 +248,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
                 setPage(1);
               }}
               format="YYYY-MM-DD"
+              disabledDate={d=>d.isAfter(dayjs(),'day')}
               allowClear={false}
               style={{ width: '100%' }}
             />
@@ -261,7 +274,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
                     disabled={!topicKey}
                     onClick={() => refresh.mutate()}
                   >
-                    刷新
+                    立即抓取
                   </Button>
                 </span>
               </Tooltip>
@@ -269,7 +282,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
           </Col>
         </Row>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          主题留空时查看当天全部主题；刷新会重新抓取并落库，同一 (天, 人, 主题) 不会重复抓取。
+          发布日期范围：{windowStart} 至 {dayStr}。这不是历史高引文检索；没有精确日期的论文不会显示。跨日订阅自动去重，立即抓取可补充新收录论文。
         </Typography.Text>
       </Card>
 
@@ -284,14 +297,14 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
 
       {activeNote ? (
         <Alert
-          type={activeNote.source === 'none' ? 'warning' : 'success'}
+          type={['failed','partial'].includes(activeNote.status||'') ? 'warning' : 'success'}
           showIcon
           title={
-            activeNote.source === 'none'
-              ? `${activeNote.day} 刷新未成功：所有文献源都不可用`
-              : `${activeNote.day} 刷新完成 · 来源 ${sourceLabel(activeNote.source)} · ${activeNote.count} 条`
+            activeNote.status==='failed'
+              ? '抓取失败：文献源不可用'
+              : activeNote.status==='partial'?'本次抓取失败，保留先前已验证文献':activeNote.status==='empty'?'抓取完成：此时段没有新收录文献':`抓取完成 · ${activeNote.count} 篇`
           }
-          description={activeNote.cached ? '命中本地缓存，本次没有重复抓取文献源。' : '已抓取并落库。'}
+          description={attempts.map(a=>`${sourceLabel(a.source)}：${a.status.startsWith('error')?'暂不可用':a.status==='empty'?'未匹配新文献':a.status.replace('ok:','已验证')}`).join('；')}
         />
       ) : null}
 
@@ -333,7 +346,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <Flex vertical gap={4} align="center">
-                  <Typography.Text>今天该主题暂无新文献</Typography.Text>
+                  <Typography.Text>{status==='not_fetched'?'尚未抓取当前日期和主题': '此日期范围内暂无新的已验证文献'}</Typography.Text>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     {dayStr}
                     {topic ? ` · ${topic}` : ''}
@@ -350,7 +363,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
           size="small"
           title={
             <Space>
-              <span>每日论文</span>
+              <span>最新论文</span>
               <Tag variant="filled" style={{ fontSize: 11 }}>
                 {total}
               </Tag>
@@ -390,6 +403,10 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
           ) : null}
         </Card>
       ) : null}
+      {!data?.status&&Boolean(data?.papers?.length)&&<Alert type="warning" showIcon title="旧版记录缺少准确发布日期" description="请更新后端并重新抓取，历史记录不会被冒充为每日新论文。"/>}
+      <Drawer title="每日论文订阅" open={subscriptionsOpen} onClose={()=>setSubscriptionsOpen(false)} size="large" destroyOnHidden>
+        <DailySubsCard onRan={()=>void qc.invalidateQueries({queryKey:['daily-papers']})}/>
+      </Drawer>
     </PageShell>
   );
 }

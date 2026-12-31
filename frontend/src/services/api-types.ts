@@ -203,6 +203,8 @@ export interface DailyPaper {
   authors: string[];
   venue: string;
   year?: number | null;
+  publishedDate?: string | null;
+  topic?: string;
   abstract: string;
   snippet: string;
   url: string;
@@ -234,6 +236,9 @@ export interface DailyPapersResponse {
   papers: DailyPaper[];
   attempts?: DailyPaperAttempt[];
   cached?: boolean;
+  status?: 'ok' | 'empty' | 'failed' | 'partial' | 'not_fetched';
+  windowStart?: string;
+  windowEnd?: string;
 }
 
 export interface CorpusItem {

@@ -32,7 +32,7 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { from: '/agent/hub', to: '/agent?mode=hub', note: '能力中心并入 /agent' },
   { from: '/network', to: '/start', note: '网络自检并入 /start 的服务状态区' },
   { from: '/colors', to: '/plot', note: '配色搭配并入 PlotStudio 配色弹窗' },
-  { from: '/papers', to: '/literature', note: '每日论文并入科研文献检索页签' },
+  { from: '/papers', to: '/literature?tab=daily', note: '每日论文直达订阅与最新论文' },
   { from: '/index.html', to: '/', note: '静态站点时代的首屏地址' },
 ];
 
