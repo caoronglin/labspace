@@ -30,20 +30,29 @@ esac
 
 export RESTIC_PASSWORD_FILE="$PASS_FILE"
 export RESTIC_REPOSITORY="$REPO"
+exec 9>"${LAB_BACKUP_LOCK:-/run/lock/lab-backup.lock}"
+flock -w 60 9 || die "backup is busy; retry later"
 
 # 精确存在性检查：restic snapshots <prefix> 在前缀不唯一或多于一个时返回多个，
 # 这里要求恰好一个，避免「前缀恰好匹配到别的快照」。
-matches="$(restic snapshots --json "$SNAP" 2>/dev/null | python3 -c '
+full_id="$(restic snapshots --json 2>/dev/null | python3 -c '
 import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    print(-1)
-    raise SystemExit(0)
-print(len(data) if isinstance(data, list) else -1)
-')"
-[ "$matches" = "1" ] || die "expected exactly one snapshot for that id (matched=$matches)"
+prefix = sys.argv[1].lower()
+data = json.load(sys.stdin)
+matched = [s for s in data if s.get("id", "").lower().startswith(prefix)]
+if len(matched) != 1: raise SystemExit("snapshot prefix is absent or ambiguous")
+target = matched[0]
+# Never remove the sole recovery point for a host and backup scope.
+if sum(s.get("hostname") == target.get("hostname") and set(s.get("tags") or []) == set(target.get("tags") or []) for s in data) <= 1:
+    raise SystemExit("cannot remove the last snapshot for this host and scope")
+print(target["id"])
+' "$SNAP")" || die "snapshot cannot be safely resolved or is the last recovery point"
+restic check >/dev/null || die "repository integrity check failed; no snapshot removed"
+restic forget "$full_id" --prune >/dev/null
+temp="$(mktemp)"
+trap 'rm -f -- "$temp"' EXIT
+if restic snapshots --json >"$temp"; then
+  python3 "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/backup-status.py" refresh "$STATUS_FILE" "$temp" || printf 'WARN: failed to refresh status\n' >&2
+fi
 
-restic forget "$SNAP" --prune >/dev/null
-
-printf '{"ok":true,"snapshot":"%s","repo":"%s"}\n' "$SNAP" "$REPO"
+printf '{"ok":true,"snapshot":"%s","repo":"%s"}\n' "$full_id" "$REPO"

@@ -510,3 +510,34 @@ def test_compress_reports_go_core_not_ready(world: SimpleNamespace, monkeypatch:
     )
     assert resp.status_code == 502
     assert "待 Go 侧就绪" in resp.json()["detail"]
+
+
+def test_meeting_native_category_and_unique_archive(world):
+    from datetime import datetime
+    moment = datetime(2026, 11, 24, 8, 1, 2)
+    a = meetings.archived_filename("学生/甲", "", "../实验结果.PPTX", moment)
+    b = meetings.archived_filename("学生/甲", "", "../实验结果.PPTX", moment)
+    assert a != b and "实验结果" in a and "/" not in a and len(a.encode()) < 255
+    assert meetings.meeting_category(a) == "presentation"
+    assert meetings.meeting_category("组会.csv") == "data"
+    assert meetings.meeting_category("归档.tar.gz") == "archive"
+    assert meetings.meeting_category("unknown.bin") == "other"
+    client = _client()
+    response = client.get("/api/meetings/weeks/2026-W48/files", cookies=_cookies("u-teacher", ["lab-teacher"]))
+    assert response.status_code == 200
+    assert response.json()["categories"] == {"document": 1}
+    assert response.json()["files"][0]["category"] == "document"
+
+
+def test_meeting_grants_do_not_imply_right_to_reshares(world):
+    client = _client()
+    week = "/api/meetings/weeks/2026-W48"
+    assert client.post(week + "/grant", json={"userId": "u-lisi"}, cookies=_cookies("u-teacher", ["lab-teacher"]), headers=_write_headers()).status_code == 200
+    student = _cookies("u-lisi", ["lab-master"])
+    assert client.post(week + "/grant", json={"userId": "u-adminlegacy"}, cookies=student, headers=_write_headers()).status_code == 403
+    assert client.post(week + "/grant/copy-previous", cookies=student, headers=_write_headers()).status_code == 403
+    assert client.delete(week + "/grant/u-lisi", cookies=student, headers=_write_headers()).status_code == 403
+    assert client.get(week + "/files", cookies=student).status_code == 200
+    assert client.post(week + "/grant", json={"userId": "u-adminlegacy"}, cookies=_cookies("u-adminlegacy", ["lab-admin"]), headers=_write_headers()).status_code == 403
+    with pytest.raises(HTTPException):
+        meetings.parse_year_week("2025-W53")

@@ -166,16 +166,21 @@ export interface MeetingWeekList {
   storageAvailable: boolean;
 }
 
+export type MeetingCategory = "presentation" | "document" | "data" | "media" | "archive" | "other";
+
 export interface MeetingFile {
   name: string;
   path: string;
   size: number;
   modified: string;
+  category?: MeetingCategory;
+  access?: { preview: boolean; download: boolean; modify: boolean; delete: boolean };
 }
 
 export interface MeetingFileList {
   yearWeek: string;
   files: MeetingFile[];
+  categories?: Partial<Record<MeetingCategory, number>>;
   total: number;
   sizeBytes: number;
   storageAvailable: boolean;

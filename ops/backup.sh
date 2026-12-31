@@ -26,74 +26,48 @@ umask 077
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
 
-# 后台只读取这份状态文件，避免容器获得 restic 口令或写仓库的权限。
-write_status() {
-  local outcome="$1"
-  local snapshots="[]"
-  if [ -r "$PASS_FILE" ] && [ -d "$REPO" ]; then
-    snapshots="$(RESTIC_PASSWORD_FILE="$PASS_FILE" RESTIC_REPOSITORY="$REPO" restic snapshots --json 2>/dev/null || printf '[]')"
-  fi
-  SNAPSHOTS_JSON="$snapshots" python3 - "$outcome" "$REPO" "$KEEP_WITHIN" "$SCOPE" "$STATUS_FILE" <<'PY'
-import json
-import os
-import shutil
-import sys
-from datetime import datetime, timezone
-
-outcome, repo, keep_within, scope, path = sys.argv[1:6]
-try:
-    snaps = json.loads(os.environ.get("SNAPSHOTS_JSON") or "[]")
-except json.JSONDecodeError:
-    snaps = []
-try:
-    disk = shutil.disk_usage("/srv/labbackup")
-    disk_info = {"total": disk.total, "used": disk.used, "free": disk.free, "mount": "/srv/labbackup"}
-except OSError:
-    disk_info = {}
-items = []
-for s in snaps:
-    items.append({
-        "id": s.get("short_id") or s.get("id"),
-        "time": s.get("time"),
-        "hostname": s.get("hostname"),
-        "tags": s.get("tags") or [],
-        "paths": s.get("paths") or [],
-    })
-items.sort(key=lambda x: x.get("time") or "", reverse=True)
-data = {
-    "generated_at": datetime.now(timezone.utc).isoformat(),
-    "outcome": outcome,
-    "repo": repo,
-    "scope": scope,
-    "keep_within": keep_within,
-    "disk": disk_info,
-    "snapshots": items,
-}
-os.makedirs(os.path.dirname(path), exist_ok=True)
-tmp = f"{path}.tmp.{os.getpid()}"
-with open(tmp, "w", encoding="utf-8") as fh:
-    json.dump(data, fh, ensure_ascii=False, indent=2)
-os.chmod(tmp, 0o644)
-os.replace(tmp, path)
-PY
-}
-
-trap 'rc=$?; write_status "failed"; exit "$rc"' ERR
-
+# 同一宿主机的备份、保留策略与手动删除共享一把锁。
+# 未取得锁时不能覆盖另一任务的状态文件。
 command -v restic >/dev/null || die "restic 未安装"
 case "$SCOPE" in
   full|core) ;;
   *) die "未知备份范围：$SCOPE（可用：full / core）" ;;
 esac
-[ -r "$PASS_FILE" ] || die "缺少备份口令文件 $PASS_FILE"
 export RESTIC_PASSWORD_FILE="$PASS_FILE"
 export RESTIC_REPOSITORY="$REPO"
 export XDG_CACHE_HOME="${LAB_BACKUP_CACHE:-/var/cache/lab-backup}"
+LOCK_FILE="${LAB_BACKUP_LOCK:-/run/lock/lab-backup.lock}"
+exec 9>"$LOCK_FILE"
+flock -w 3600 9 || die "1 小时内未取得备份锁，中止"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+STATE_TMP="$(mktemp -d)"
+STAGE=""
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -eq 0 ]; then
+    write_status ok || rc=1
+  else
+    write_status failed || log "WARN: 无法记录失败状态"
+  fi
+  if [ -n "$STAGE" ] && [ -d "$STAGE" ] && [ ! -L "$STAGE" ]; then
+    for file in labspace.dump casdoor.dump cropgenome.dump snapotter.dump; do
+      rm -f -- "$STAGE/$file" "$STAGE/$file.err"
+    done
+  fi
+  rm -rf -- "$STATE_TMP"
+  exit "$rc"
+}
+write_status() {
+  local outcome="$1" snapshots_available=false
+  if [ -r "$PASS_FILE" ] && [ -f "$REPO/config" ]; then
+    if restic snapshots --json >"$STATE_TMP/snapshots.json" 2>/dev/null; then snapshots_available=true; fi
+  fi
+  python3 "$SCRIPT_DIR/backup-status.py" "$STATUS_FILE" "$outcome" "$REPO" "$KEEP_WITHIN" "$SCOPE" "$STAGE_ROOT" "$snapshots_available" "$STATE_TMP/snapshots.json" "$STATE_TMP/backup.jsonl"
+}
+trap cleanup EXIT
+[ -r "$PASS_FILE" ] || die "缺少备份口令文件"
 mkdir -p "$XDG_CACHE_HOME"
-
-# 定时任务与手动触发可能撞车，restic 的写操作互斥但失败得很吵；这里先排队。
-exec 9>/run/lock/lab-backup.lock
-flock -w 3600 9 || die "1 小时内未取得备份锁，中止（避免与在跑的任务互相踩）"
 log "备份范围：$SCOPE"
 
 if [ ! -f "$REPO/config" ]; then
@@ -108,22 +82,36 @@ fi
 # 每次备份都用随机目录名（stage.XXXXXX）的话，每个快照的路径列表都不同，
 # 于是每个快照自成一组，--keep-daily/--keep-weekly 全部失效——仓库只增不减。
 # 固定路径让同一 scope 的快照落进同一组，保留策略才真正起作用。
-STAGE="$STAGE_ROOT/stage"
-mkdir -p "$STAGE"
-# 只清内容，保留目录本身（路径要稳定）。
-find "$STAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-trap 'find "$STAGE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true' EXIT
+case "$STAGE_ROOT" in /*) ;; *) die "暂存根目录必须为绝对路径" ;; esac
+[ "$STAGE_ROOT" != / ] && [ ! -L "$STAGE_ROOT" ] || die "暂存根目录不安全"
+mkdir -p -- "$STAGE_ROOT/stage"
+CANDIDATE="$STAGE_ROOT/stage"
+[ ! -L "$CANDIDATE" ] && [ -d "$CANDIDATE" ] && [ -O "$CANDIDATE" ] || die "暂存目录不安全"
+[ "$(realpath -e -- "$CANDIDATE")" = "$(realpath -e -- "$STAGE_ROOT")/stage" ] || die "暂存目录路径不安全"
+chmod 700 "$CANDIDATE"
+# 仅清理本流程已知产物，不递归删除未知路径。发现外来文件立即失败。
+for file in labspace.dump casdoor.dump cropgenome.dump snapotter.dump; do
+  [ ! -L "$CANDIDATE/$file" ] && [ ! -L "$CANDIDATE/$file.err" ] || die "暂存文件不安全"
+  rm -f -- "$CANDIDATE/$file" "$CANDIDATE/$file.err"
+done
+[ -z "$(find "$CANDIDATE" -mindepth 1 -maxdepth 1 -print -quit)" ] || die "暂存目录包含未知文件"
+STAGE="$CANDIDATE"
 
 dump_pg() {
-  local container="$1" user="$2" db="$3" out="$4"
+  local container="$1" user="$2" db="$3" out="$4" required="${5:-yes}"
   if ! podman inspect "$container" >/dev/null 2>&1; then
-    log "跳过数据库 $db：容器 $container 不存在"
+    if [ "$required" = yes ]; then log "ERROR: 必需数据库 $db 的容器不在运行"; return 1; fi
+    log "跳过未安装的可选数据库 $db"
     return 0
   fi
-  if ! podman exec "$container" pg_dump -U "$user" -d "$db" -Fc >"$STAGE/$out" 2>"$STAGE/$out.err"; then
-    log "WARN: $db 备份失败：$(tr '\n' ' ' <"$STAGE/$out.err")"
+  if ! podman exec "$container" pg_dump -U "$user" -d "$db" -Fc -Z 0 >"$STAGE/$out" 2>"$STAGE/$out.err"; then
+    log "ERROR: $db 导出失败（详细信息不写入普通日志）"
     rm -f "$STAGE/$out" "$STAGE/$out.err"
     return 1
+  fi
+  # 未压缩 custom dump 让 restic 自己分块、压缩、去重；校验 TOC 后才能提交快照。
+  if ! podman exec -i "$container" pg_restore -l <"$STAGE/$out" >/dev/null 2>&1; then
+    log "ERROR: $db 导出文件无法读取"; return 1
   fi
   rm -f "$STAGE/$out.err"
   log "数据库已导出：$db ($(du -h "$STAGE/$out" | cut -f1))"
@@ -134,7 +122,7 @@ PG_FAIL=0
 dump_pg lab-postgres postgres labspace labspace.dump || PG_FAIL=1
 dump_pg lab-postgres postgres casdoor casdoor.dump || PG_FAIL=1
 dump_pg lab-postgres postgres cropgenome cropgenome.dump || PG_FAIL=1
-dump_pg lab-snapotter-postgres snapotter snapotter snapotter.dump || PG_FAIL=1
+dump_pg lab-snapotter-postgres snapotter snapotter snapotter.dump no || PG_FAIL=1
 
 # 多维表格已自研：数据就在 labspace 库（dt_* 表），已由上面的 labspace.dump 覆盖，
 # 不再需要单独备份外部表格服务的数据库。
@@ -154,10 +142,10 @@ EXTRA_ARGS=(
   #    用**精确路径**而不是 '**/*.env' 这类通配：用户数据目录里可能有
   #    名字带 .env/.key 的科研文件（真的存在），通配会把业务数据一起排掉。
   #    实测备份目标下需要排除的密钥文件只有这几个：
+  --exclude="$PASS_FILE"
   --exclude='/etc/labspace/backup.key'        # restic 仓库解密口令
   --exclude='/etc/labspace/backup-git.env'    # 异地归档口令
   --exclude='/opt/labspace/deploy/.env'       # 会话签名密钥 / 服务令牌 / OIDC Secret
-  --exclude='*/deploy/.env'
   --exclude='node_modules'
   --exclude='.venv'
   --exclude='venv'
@@ -167,8 +155,8 @@ EXTRA_ARGS=(
   --exclude='.ruff_cache'
   --exclude='.mypy_cache'
   --exclude='.git'
-  --exclude='*.log'
-  --exclude='*.tmp'
+  --exclude='/opt/labspace/**/*.log'
+  --exclude='/opt/labspace/**/*.tmp'
   # —— 减量：以下目录要么高频变动（备份价值低、还原时会被覆盖），
   #    要么可以重新生成（依赖、构建产物）。把它们排掉，仓库只留真正的资产。
   --exclude='*/node_modules'
@@ -185,9 +173,9 @@ EXTRA_ARGS=(
   #    *.nib2  JB﻿rowse 2bit 索引（faidx / jbrowse index 可重建）
   #    *X15_*  上游发布的比对索引二进制（由同目录 FASTA 派生）
   #    原始 FASTA / GTF / 注释全部保留，还原后可以直接用。
-  --exclude='*.bt2'
-  --exclude='*.nib2'
-  --exclude='*X15_*'
+  --exclude='/srv/lab/genomes/**/*.bt2'
+  --exclude='/srv/lab/genomes/**/*.nib2'
+  --exclude='/srv/lab/genomes/**/*X15_*'
   --exclude-caches
   --one-file-system
 )
@@ -222,6 +210,7 @@ else
   TARGETS=(
     "$STAGE"
     /srv/lab
+    /srv/labdata/labspace
     /srv/labdata/bioinfo-training
     /srv/labdata/jbrowse
     /srv/labdata/labops
@@ -256,10 +245,22 @@ else
   )
 fi
 
-restic backup "${EXTRA_ARGS[@]}" \
-  --tag "$TAG" \
-  --host "$(hostname -s)" \
-  "${TARGETS[@]}"
+# 文件源若是 NAS 挂载，管理员可显式列出必须在线的挂载点。
+# --one-file-system 不会遍历跨挂载的目录，所以要把各个挂载点作为独立目标。
+read -r -a REQUIRED_MOUNTS <<<"${LAB_BACKUP_REQUIRE_MOUNTS:-}"
+for mount in "${REQUIRED_MOUNTS[@]}"; do
+  [[ "$mount" = /srv/lab/* || "$mount" = /srv/labdata/* ]] || die "备份挂载点必须在实验室数据路径内"
+  mountpoint -q -- "$mount" || die "必需的数据挂载点未挂载：$mount"
+  TARGETS+=("$mount")
+done
+[ -d /srv/lab ] && [ -d /srv/labdata/labspace ] || die "必需的数据目录不存在"
+EXISTING=()
+for target in "${TARGETS[@]}"; do
+  if [ -e "$target" ]; then EXISTING+=("$target"); else log "跳过未安装的可选路径：$target"; fi
+done
+# backup --json 的 summary 提供实际新写入量；失败、部分备份不能进入保留策略。
+restic backup --json "${EXTRA_ARGS[@]}" \
+  --tag "$TAG" --host "$(hostname -s)" "${EXISTING[@]}" >"$STATE_TMP/backup.jsonl"
 
 # forget/prune 与 check 都要拿写锁；上一个进程被杀时留下的死锁会让整次任务
 # 在白备份之后报错退出。restic unlock 只清理"主机名+PID 都已不存在"的锁，
@@ -275,16 +276,12 @@ run_step() {
   "$@" || die "$desc 重试后仍失败"
 }
 
-# --group-by '' 很关键：restic 默认按「主机 + 路径列表 + 标签」分组，
-# 只要路径列表变了一点（早期用随机暂存目录名时每次都变），
-# 每个快照就自成一组，--keep-daily/--keep-weekly 全部失效，仓库只增不减。
-# 置空分组后，保留策略对**本标签的全部快照**统一生效。
-run_step "保留策略清理" restic forget --group-by '' --tag "$TAG" "${RETENTION[@]}" --prune
-
+# 完整性校验必须先于忘记/整理旧快照。失败时保留所有可恢复点。
 if [ "${LAB_BACKUP_CHECK:-1}" = "1" ]; then
   run_step "完整性抽检" restic check --read-data-subset="${LAB_BACKUP_CHECK_SUBSET:-2%}"
+else
+  run_step "仓库结构检查" restic check
 fi
-
-log "备份完成（$SCOPE）：$(restic snapshots --tag "$TAG" --latest 1 --json | head -c 300)"
-trap - ERR
-write_status "ok"
+# 仅当前主机、当前标签；路径清单变化不产生永久独立组，也不会裁剪其他主机。
+run_step "保留策略清理" restic forget --group-by host,tags --host "$(hostname -s)" --tag "$TAG" "${RETENTION[@]}" --prune
+log "备份完成（$SCOPE）"

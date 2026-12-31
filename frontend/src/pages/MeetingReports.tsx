@@ -22,7 +22,9 @@ import {
   Empty,
   Flex,
   Grid,
+  Input,
   InputNumber,
+  Pagination,
   Modal,
   Popconfirm,
   Select,
@@ -30,7 +32,6 @@ import {
   Statistic,
   Table,
   Tag,
-  Tooltip,
   Typography,
   Upload,
 } from 'antd';
@@ -51,7 +52,7 @@ import { useNavigate } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import { useAuth } from '../app/AuthContext';
 import { api, type PeopleEntry } from '../services/api';
-import { meetingApi, type MeetingFile, type MeetingWeek } from '../services/labspaces';
+import { meetingApi, type MeetingCategory, type MeetingFile, type MeetingWeek } from '../services/labspaces';
 import { labSharedApi } from '../services/labShared';
 import { errText } from '../utils/err';
 
@@ -60,6 +61,13 @@ const { Text } = Typography;
 
 // 大小格式化统一走 utils/format（见该文件顶部说明）
 const formatBytes = formatSize;
+const categories: Record<MeetingCategory,string> = {
+  presentation: '汇报幻灯片', document: '文档与论文', data: '数据与表格',
+  media: '图像与视频', archive: '压缩归档', other: '其他',
+};
+const kind=(file:MeetingFile)=>file.category||'other';
+function fileParent(path:string){return path.split('/').slice(0,-1).join('/');}
+
 
 export default function MeetingReports() {
   // 保留期从**后端**取（回收站清单里带 retentionDays），不写死天数：
@@ -70,26 +78,36 @@ export default function MeetingReports() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const screens = Grid.useBreakpoint();
-  const { isTeacher, isAdmin } = useAuth();
-  const canManage = isTeacher || isAdmin;
+  const { isTeacher } = useAuth();
+  const canManage = isTeacher;
 
   const [selected, setSelected] = useState<string>('');
   const [grantOpen, setGrantOpen] = useState(false);
   const [compressOpen, setCompressOpen] = useState(false);
   const [keepWeeks, setKeepWeeks] = useState(4);
   const [grantPicks, setGrantPicks] = useState<string[]>([]);
+  const [category,setCategory]=useState<MeetingCategory|'all'>('all');
+  const [keyword,setKeyword]=useState('');
+  const [filePage,setFilePage]=useState(1);
 
   const weeks = useQuery({
     queryKey: ['meetings', 'weeks'],
     queryFn: meetingApi.weeks,
     retry: false,
     staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
   });
 
-  const weekList = weeks.data?.weeks ?? [];
+  const weekList = useMemo(()=>{
+    const list=weeks.data?.weeks??[];
+    const week=weeks.data?.currentWeek;
+    if(!canManage||!week||list.some(w=>w.yearWeek===week))return list;
+    return [{yearWeek:week,grants:[],fileCount:0,sizeBytes:0,compressed:false,compressedAt:''},...list];
+  },[weeks.data,canManage]);
   /** 默认选中：优先当前周，其次第一个可见周 —— 不要让用户落在必然 403 的周上。 */
   const current = useMemo(() => {
-    if (selected) return selected;
+    if (selected && weekList.some(w=>w.yearWeek===selected)) return selected;
     const cur = weeks.data?.currentWeek ?? '';
     if (cur && weekList.some((w) => w.yearWeek === cur)) return cur;
     return weekList[0]?.yearWeek ?? '';
@@ -101,6 +119,9 @@ export default function MeetingReports() {
     queryFn: () => meetingApi.files(current),
     enabled: Boolean(current),
     retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
 
   const people = useQuery({
@@ -121,13 +142,20 @@ export default function MeetingReports() {
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['meetings'] });
+    void qc.invalidateQueries({ queryKey: ['files','meeting'] });
+    void qc.invalidateQueries({ queryKey: ['file-sources'] });
+    void qc.invalidateQueries({ queryKey: ['file-trash'] });
   };
 
   const grantMutation = useMutation({
-    mutationFn: ({ week, userId }: { week: string; userId: string }) =>
-      meetingApi.grant(week, userId),
-    onSuccess: () => {
-      message.success('已开通该周的访问权');
+    mutationFn: async ({week,userIds}:{week:string;userIds:string[]})=>{
+      const failed:string[]=[];
+      for(const userId of userIds){try{await meetingApi.grant(week,userId)}catch(e){failed.push(errText(e))}}
+      return {added:userIds.length-failed.length,failed};
+    },
+    onSuccess: (result) => {
+      if(result.failed.length)message.warning(`已开通 ${result.added} 人；失败 ${result.failed.length} 人：${result.failed[0]}`);
+      else message.success(`已开通 ${result.added} 人的访问权`);
       invalidate();
     },
     onError: (e) => message.error(`开通失败：${errText(e)}`),
@@ -211,9 +239,9 @@ export default function MeetingReports() {
   const totalFiles = weekList.reduce((s, w) => s + (w.fileCount || 0), 0);
 
   const uploadProps: UploadProps = {
-    accept: '.pdf,.md,.txt,.docx,.xlsx,.pptx,.csv,.png,.jpg',
+    accept: '.pdf,.md,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.tsv,.png,.jpg,.webp,.zip,.gz,.fa,.fasta,.gff,.vcf,.mp4',
     showUploadList: false,
-    multiple: false,
+    multiple: true,
     customRequest: ({ file, onSuccess, onError }) => {
       uploadMutation.mutate(
         { file: file as File, week: current },
@@ -222,6 +250,18 @@ export default function MeetingReports() {
     },
   };
 
+  const filtered = useMemo(()=>(files.data?.files??[]).filter(f=>(category==='all'||kind(f)===category)&&(!keyword.trim()||f.name.toLowerCase().includes(keyword.trim().toLowerCase()))),[files.data,category,keyword]);
+  const page = Math.min(filePage,Math.max(1,Math.ceil(filtered.length/20)));
+  const openFile = (row:MeetingFile) => navigate(`/files?source=meeting&dir=${encodeURIComponent(fileParent(row.path))}&q=${encodeURIComponent(row.name)}`);
+  const actions = (row:MeetingFile) => <Flex gap={4} wrap>
+    {row.access?.preview!==false&&<Button size="small" type="link" onClick={()=>openFile(row)}>定位文件</Button>}
+    {(row.access?.delete ?? canManage)&&fileParent(row.path)===current&&<Popconfirm
+       title={`删除 ${row.name}？`} description={`会移入文件存储的回收站，${retentionDays} 天内可恢复。`}
+       okText="删除" cancelText="取消" okButtonProps={{ danger:true }}
+       onConfirm={()=>deleteMutation.mutate({week:current,path:row.path})}>
+      <Button size="small" type="text" danger icon={<DeleteOutlined/>} aria-label={`删除 ${row.name}`}/>
+    </Popconfirm>}
+  </Flex>;
   const fileColumns: ColumnsType<MeetingFile> = [
     {
       title: '文件',
@@ -230,10 +270,11 @@ export default function MeetingReports() {
       render: (v: string) => (
         <Space size={6}>
           <FileTextOutlined />
-          <Text strong>{v}</Text>
+          <Text strong style={{overflowWrap:"anywhere"}}>{v}</Text>
         </Space>
       ),
     },
+    {title:'分类',key:'category',width:120,render:(_v,row)=><Tag>{categories[kind(row)]}</Tag>},
     {
       title: '大小',
       dataIndex: 'size',
@@ -251,29 +292,7 @@ export default function MeetingReports() {
         v ? <Text type="secondary">{new Date(v).toLocaleString('zh-CN')}</Text> : '—',
     },
     {
-      title: '操作',
-      key: 'actions',
-      width: 90,
-      render: (_v, row) => (
-        <Popconfirm
-          title={`删除 ${row.name}？`}
-          description={`会移入文件存储的回收站，${retentionDays} 天内可恢复。`}
-          okText="删除"
-          cancelText="取消"
-          okButtonProps={{ danger: true }}
-          onConfirm={() => deleteMutation.mutate({ week: current, path: row.path })}
-        >
-          <Tooltip title="删除">
-            <Button
-              size="small"
-              type="text"
-              danger
-              icon={<DeleteOutlined />}
-              aria-label={`删除 ${row.name}`}
-            />
-          </Tooltip>
-        </Popconfirm>
-      ),
+      title: '操作', key:'actions',width:150,render:(_v,row)=>actions(row),
     },
   ];
 
@@ -284,7 +303,7 @@ export default function MeetingReports() {
       <button
         key={week.yearWeek}
         type="button"
-        onClick={() => setSelected(week.yearWeek)}
+        onClick={() => {setSelected(week.yearWeek);setFilePage(1);setKeyword('');setCategory('all');}}
         aria-pressed={active}
         style={{
           flex: '0 0 auto',
@@ -341,8 +360,8 @@ export default function MeetingReports() {
           ) : null}
           <Button
             icon={<ReloadOutlined />}
-            loading={weeks.isFetching}
-            onClick={() => void weeks.refetch()}
+            loading={weeks.isFetching||files.isFetching}
+            onClick={invalidate}
           >
             刷新
           </Button>
@@ -400,6 +419,7 @@ export default function MeetingReports() {
         />
       ) : null}
 
+      {weeks.data?.storageAvailable===false&&<Alert type="warning" showIcon title="文件存储暂不可用" description="已授权目录仍可见，文件数量暂不能确认。恢复后自动刷新，不会把故障显示成材料已删除。"/>}
       {/* ② 周选择器（横向滚动，不占左右分栏） */}
       <Card
         size="small"
@@ -460,19 +480,27 @@ export default function MeetingReports() {
           <Alert
             type="warning"
             showIcon
-            title="该周目录不可见或无权访问"
+            title="读取本周材料失败"
             description={errText(files.error)}
           />
+        ) : files.data?.storageAvailable===false ? (
+          <Alert type="warning" showIcon title="材料尚未同步" description="文件存储暂不可用，请稍后刷新。"/>
         ) : (
-          <Table<MeetingFile>
-            rowKey="path"
-            columns={fileColumns}
-            dataSource={files.data?.files ?? []}
-            loading={files.isLoading}
-            pagination={{ pageSize: 20, hideOnSinglePage: true }}
-            scroll={{ x: screens.md ? undefined : 720 }}
-            locale={{ emptyText: <Empty description="这一周还没有材料" /> }}
-          />
+          <Flex vertical gap={12}>
+            <Flex align="center" gap={8} wrap>
+              <Input.Search aria-label="搜索组会材料" placeholder="搜索材料名称" allowClear value={keyword} onChange={e=>{setKeyword(e.target.value);setFilePage(1)}} style={{flex:'1 1 220px',minWidth:0}}/>
+              <Select aria-label="材料分类" value={category} onChange={value=>{setCategory(value);setFilePage(1)}} style={{flex:'1 1 175px',minWidth:0}} options={[{value:'all',label:'全部分类'},...Object.entries(categories).map(([value,label])=>({value,label:`${label} · ${files.data?.categories?.[value as MeetingCategory]??files.data?.files.filter(f=>kind(f)===value).length??0}`}))]}/>
+              <Text type="secondary">{files.isFetching?'正在同步…':files.dataUpdatedAt?`最近同步 ${new Date(files.dataUpdatedAt).toLocaleTimeString('zh-CN')}`:'等待同步'}</Text>
+            </Flex>
+            <Text type="secondary">按文件格式自动分类；与文件存储使用同一份材料，不重复复制。个人共享目录仍为独立授权。</Text>
+            {screens.lg?<Table<MeetingFile> rowKey="path" columns={fileColumns} dataSource={filtered} loading={files.isLoading} pagination={{pageSize:20,current:page,onChange:setFilePage,hideOnSinglePage:true}} locale={{emptyText:<Empty description="没有符合条件的材料"/>}}/>:
+              filtered.length?<><Flex vertical gap={8}>{filtered.slice((page-1)*20,page*20).map(row=><Card size="small" key={row.path}>
+                <Flex vertical gap={6}><Text strong style={{overflowWrap:'anywhere'}}><FileTextOutlined/> {row.name}</Text>
+                  <Flex wrap gap={6}><Tag>{categories[kind(row)]}</Tag><Text type="secondary">{formatBytes(row.size)} · {row.modified?new Date(row.modified).toLocaleString('zh-CN'):'日期未知'}</Text></Flex>
+                  {actions(row)}
+                </Flex>
+              </Card>)}</Flex><Pagination size="small" current={page} pageSize={20} total={filtered.length} onChange={setFilePage} hideOnSinglePage showSizeChanger={false}/></>:<Empty description={files.isLoading?'正在读取材料…':'没有符合条件的材料'}/>}
+          </Flex>
         )}
       </Card>
 
@@ -500,7 +528,7 @@ export default function MeetingReports() {
             disabled={!current || !grantPicks.length}
             loading={grantMutation.isPending}
             onClick={() => {
-              for (const userId of grantPicks) grantMutation.mutate({ week: current, userId });
+              grantMutation.mutate({week:current,userIds:grantPicks});
               setGrantPicks([]);
             }}
           >
