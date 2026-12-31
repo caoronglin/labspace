@@ -29,7 +29,7 @@ try{
   for(const [name,path] of Object.entries({home:'/',bio:phase==='before'?'/bio-tools':'/bio-tools?mode=catalog',workshop:'/snapotter?section=image&tool=ai-canvas-expand',files:'/files?source=users',papers:'/literature?tab=daily',plot:'/plot'})){
    if(!selected.has(name))continue;
    const page=await browser.newPage({viewport:{width,height:width===390?844:927},reducedMotion:'reduce'});
-   const errors=[],requests=[],uploads=[];let documentNavigations=0,poll=0;
+   const errors=[],requests=[],uploads=[];let documentNavigations=0,poll=0;const favoriteIds=new Set();
    await page.addInitScript(()=>{window.__auditTasks=[];try{new PerformanceObserver(l=>{window.__auditTasks.push(...l.getEntries().map(e=>e.duration))}).observe({type:'longtask',buffered:true})}catch{}});
    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{requests.push(new URL(r.url()).pathname);if(r.isNavigationRequest()&&r.frame()===page.mainFrame())documentNavigations++});
    await page.route('**/*',async r=>{
@@ -38,9 +38,13 @@ try{
     if(!path.startsWith('/api/'))return r.continue();
     if(path==='/api/me')data={authenticated:true,id:'workspace-audit',name:'科研测试账户',roles:['lab-student'],permissions:[],e2e:true};
     else if(path==='/api/services'||path==='/api/services/health')data={services};
-    else if(path==='/api/favorites')data={favorites:[]};
-    else if(path==='/api/announcements')data={announcements:[{id:'a',title:'实验教学安排',body:'测试公告',created_at:'2026-12-31'}]};
+    else if(path==='/api/favorites')data={favorites:[...favoriteIds]};
+    else if(path.startsWith('/api/favorites/')){const id=decodeURIComponent(path.split('/').at(-1));if(r.request().method()==='DELETE')favoriteIds.delete(id);else favoriteIds.add(id);data={ok:true};}
+    else if(path==='/api/search/suggest')data={suggestions:[u.searchParams.get('q')+' 示例'],hot:[]};
+    else if(path==='/api/announcements')data={announcements:[{id:'a',title:'实验教学安排',content:'下周轮到第二小组分享实验记录。',created_at:'2026-12-31'}]};
     else if(path==='/api/saying')data={text:'实验需要准确记录',author:'',date:'2026-12-31'};
+    else if(path==='/api/weather'||path.startsWith('/api/weather/'))data={city:'测试城市',current:{temperature:12,code:2,description:'多云'}};
+    else if(path==='/api/background/daily')return r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2QAAAAASUVORK5CYII=','base64')});
     else if(path==='/api/workbench/summary')data={today:{dueToday:[],overdue:[]},stats:{activeTasks:0}};
     else if(path.includes('/snapotter/status'))data={configured:true,up:true,toolCount:tools.length,detail:'隔离服务'};
     else if(path.includes('/snapotter/tools'))data={tools};
@@ -81,6 +85,41 @@ try{
     await page.screenshot({path:`${output}/${phase}-${name}-${width}.png`});
     console.log(phase,width,name,JSON.stringify(metric),errors);
     if(phase==='after'&&process.env.AUDIT_INTERACTIONS!=='0'&&(width===1845||width===390)){
+      if(name==='home'){
+        const home=page.locator('.d509-original-home');
+        await home.getByRole('heading',{name:/今天想做什么/}).waitFor();
+        assert.equal(await home.locator('[data-tour="quick"] a').count(),6);
+        assert.equal(await home.locator('[data-tour="quick"] a').filter({hasText:'生信分析'}).getAttribute('href'),'/bio-tools?mode=catalog');
+        const geometry=await home.evaluate(el=>{
+          const r=cls=>el.querySelector(cls).getBoundingClientRect();
+          const hero=r('.d509-hero'),side=r('.d509-hero-side'),quick=r('[data-tour="quick"]');
+          const articles=[...el.querySelectorAll('.lab-service-card')].map(n=>n.getBoundingClientRect());
+          return {contained:side.top>=hero.top&&side.bottom<=hero.bottom,ordered:quick.top>=hero.bottom,overlap:articles.some((a,i)=>articles.slice(i+1).some(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom))};
+        });
+        assert.deepEqual(geometry,{contained:true,ordered:true,overlap:false});
+        await home.getByRole('button',{name:'更多入口'}).click();
+        await page.getByRole('menuitem',{name:'每日论文'}).waitFor();
+        await page.keyboard.press('Escape');
+        const search=home.getByRole('searchbox',{name:'搜索科研功能'});
+        await search.fill('RNA');await home.getByRole('button',{name:'RNA 示例'}).waitFor();
+        await search.fill('DNA');await home.getByRole('button',{name:'DNA 示例'}).waitFor();
+        assert.equal(await home.getByRole('button',{name:'RNA 示例'}).count(),0);
+        await search.fill('');
+        await home.getByRole('button',{name:'全部服务'}).click();
+        const directory=page.getByRole('dialog',{name:'应用服务目录'});
+        await directory.getByRole('button',{name:'收藏 文件工坊',exact:true}).click();
+        await directory.getByRole('button',{name:'取消收藏 文件工坊',exact:true}).waitFor();
+        await directory.getByRole('button',{name:'我的收藏'}).click();
+        assert.equal(await directory.getByRole('link').count(),1);
+        await directory.getByRole('button',{name:'取消收藏 文件工坊',exact:true}).click();
+        await directory.getByText('尚未收藏服务').waitFor();
+        await page.keyboard.press('Escape');await directory.waitFor({state:'hidden'});
+        await home.getByRole('button',{name:'更多入口'}).click();
+        await page.getByRole('menuitem',{name:'每日论文'}).click();
+        await page.waitForURL(u=>u.pathname==='/literature'&&u.searchParams.get('tab')==='daily');
+        assert.equal(documentNavigations,1,'home deep link performed a document reload');
+        console.log('Original hero / six shortcuts / service cards / role-preserving directory / search / deep links OK',width);
+      }
       if(name==='plot'){
         const svg=page.getByRole('img',{name:'折线趋势预览'});await svg.waitFor();
         await svg.scrollIntoViewIfNeeded();
@@ -88,7 +127,7 @@ try{
         await page.screenshot({path:`${output}/${phase}-plot-preview-${width}.png`});
         await page.getByLabel('图表标题',{exact:true}).fill('保留未提交科研标题');
         await page.getByRole('button',{name:'工作区首页'}).click();
-        await page.locator('.d509-home-task').filter({hasText:'文件空间'}).click();
+        await page.getByRole('link',{name:/文件与共享/}).click();
         await page.locator('[data-workspace-active="true"]').getByText('文件空间',{exact:true}).first().waitFor();
         await page.getByRole('tablist',{name:'已打开的工作区'}).getByRole('tab',{name:'绘图工作台'}).click();
         await page.getByLabel('图表标题',{exact:true}).waitFor();
@@ -166,7 +205,7 @@ try{
           try{await page.waitForURL(u=>u.searchParams.get('source')==='public'&&u.searchParams.get('view')===view,{timeout:10000});}catch(e){console.error('File tab cycle failed',cycle,view,page.url(),await page.getByRole('tablist',{name:'已打开的工作区'}).innerText());throw e;}
         }
         await page.getByRole('button',{name:'工作区首页'}).click();
-        await page.locator('[data-workspace-active="true"] .d509-home-task').filter({hasText:'文件空间'}).click();
+        await page.locator('[data-workspace-active="true"]').getByRole('link',{name:/文件与共享/}).click();
         await page.waitForURL(u=>u.searchParams.get('source')==='public'&&u.searchParams.get('view')===(Number(process.env.FILE_SWITCH_CYCLES||5)%2?'grid':'details'),{timeout:10000});
         console.log('file source and view retained across tab and home entry',width);
       }
