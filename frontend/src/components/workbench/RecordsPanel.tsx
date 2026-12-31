@@ -34,6 +34,7 @@ import {
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
+import {Link} from 'react-router-dom';
 import type { TableColumnsType } from 'antd';
 import { api, type LabopsEntry, type LabopsTemplate } from '../../services/api';
 import { errText } from '../../utils/err';
@@ -257,7 +258,7 @@ export default function RecordsPanel() {
       key: 'actions',
       width: 120,
       align: 'right',
-      render: (_: unknown, row: LabopsEntry) => (
+      render: (_: unknown, row: LabopsEntry) => row.research_project_id ? <Link to={'/research-hub?'+new URLSearchParams({project:row.research_project_id,kind:'eln',eln:row.id})}>课题记录</Link> : (
         <Flex gap={4} justify="flex-end">
           <Tooltip title="编辑记录">
             <Button

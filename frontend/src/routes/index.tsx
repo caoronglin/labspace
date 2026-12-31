@@ -37,6 +37,7 @@ const Files = lazy(() => import('../pages/Files'));
 const SeedStore = lazy(() => import('../pages/SeedStore'));
 const SharedMembers = lazy(() => import('../pages/SharedMembers'));
 const ResearchFolders = lazy(() => import('../pages/ResearchFolders'));
+const ResearchHub = lazy(() => import('../pages/ResearchHub'));
 const MeetingReports = lazy(() => import('../pages/MeetingReports'));
 const Knowledge = lazy(() => import('../pages/Knowledge'));
 const Start = lazy(() => import('../pages/Start'));
@@ -143,6 +144,7 @@ function WorkspaceRoutes({location}:{location:Location}){
                 （侧栏又没入口，只能靠导师口头说“去点这个链接”）。
                 页面内部按角色分支：教师看管理视图，学生只看已授权目录与自己的周。 */}
             <Route path="/research" element={<ResearchFolders />} />
+            <Route path="/research-hub" element={<ResearchHub />} />
             <Route path="/meetings" element={<MeetingReports />} />
             <Route path="/knowledge" element={<Knowledge />} />
             <Route path="/snapotter" element={<SnapOtter />} />

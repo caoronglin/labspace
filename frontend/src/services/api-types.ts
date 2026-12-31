@@ -801,6 +801,7 @@ export interface WorkbenchItem {
 }
 
 export interface WorkbenchProject {
+  research_enabled?: boolean;
   id: string;
   name: string;
   description?: string;

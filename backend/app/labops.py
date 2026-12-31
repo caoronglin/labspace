@@ -232,8 +232,8 @@ async def eln_entries(
     limit: int = Query(50, ge=1, le=200),
     user: dict = Depends(require_user),
 ) -> dict[str, Any]:
-    where = ["owner=%s"]
-    params: list[Any] = [user["sub"]]
+    where = ["owner=%s", "(research_project_id IS NULL OR EXISTS (SELECT 1 FROM labspace.workbench_projects p WHERE p.id=research_project_id AND p.user_id=%s) OR EXISTS (SELECT 1 FROM labspace.research_members m WHERE m.project_id=research_project_id AND m.member_id=%s))"]
+    params: list[Any] = [user["sub"]]*3
     if q.strip():
         where.append("(title ILIKE %s OR tags::text ILIKE %s OR content::text ILIKE %s)")
         like = f"%{q.strip()}%"
@@ -242,7 +242,7 @@ async def eln_entries(
         where.append("template_id=%s")
         params.append(template)
     rows = await _q(  # noqa: S608 - 条件片段固定白名单
-        "SELECT id, owner, template_id, title, content, tags, status, links, entry_date, created_at, updated_at "  # noqa: S608 - 条件片段固定白名单
+        "SELECT id, owner, template_id, title, content, tags, status, links, entry_date, created_at, updated_at, research_project_id "  # noqa: S608 - 条件片段固定白名单
         f"FROM labspace.labops_eln_entries WHERE {' AND '.join(where)} ORDER BY entry_date DESC, updated_at DESC LIMIT %s",  # noqa: S608 - 条件片段固定白名单
         (*params, limit),
     )
@@ -250,7 +250,9 @@ async def eln_entries(
 
 
 async def _eln_get(entry_id: str, owner: str) -> dict[str, Any]:
-    row = await _q_one("SELECT * FROM labspace.labops_eln_entries WHERE id=%s AND owner=%s", (entry_id, owner))
+    row = await _q_one("""SELECT * FROM labspace.labops_eln_entries e WHERE id=%s AND owner=%s
+        AND (research_project_id IS NULL OR EXISTS (SELECT 1 FROM labspace.workbench_projects p WHERE p.id=e.research_project_id AND p.user_id=%s)
+        OR EXISTS (SELECT 1 FROM labspace.research_members m WHERE m.project_id=e.research_project_id AND m.member_id=%s))""",(entry_id,owner,owner,owner))
     if not row:
         raise HTTPException(status_code=404, detail="实验记录不存在")
     return row
@@ -278,7 +280,9 @@ async def eln_entry_create(payload: dict, user: dict = Depends(require_user), _:
 
 @router.patch("/eln/entries/{entry_id}")
 async def eln_entry_update(entry_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    await _eln_get(entry_id, user["sub"])
+    row = await _eln_get(entry_id, user["sub"])
+    if row.get("research_project_id"):
+        raise HTTPException(409, "课题共享记录请到科研课题编辑并审阅")
     fields, params = [], []
     for key, _cast in (("template_id", ""), ("title", ""), ("status", "")):
         if key in payload:
@@ -297,14 +301,19 @@ async def eln_entry_update(entry_id: str, payload: dict, user: dict = Depends(re
     if fields:
         params += [entry_id, user["sub"]]
         await _x(f"UPDATE labspace.labops_eln_entries SET {', '.join(fields)}, updated_at=now() "  # noqa: S608 - 字段名固定白名单
-                 "WHERE id=%s AND owner=%s", tuple(params))
-    return await _eln_get(entry_id, user["sub"])
+                 "WHERE id=%s AND owner=%s AND research_project_id IS NULL", tuple(params))
+    updated = await _eln_get(entry_id, user["sub"])
+    if updated.get("research_project_id"):
+        raise HTTPException(409, "记录已关联共享课题，请在课题中编辑")
+    return updated
 
 
 @router.delete("/eln/entries/{entry_id}")
 async def eln_entry_delete(entry_id: str, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    await _eln_get(entry_id, user["sub"])
-    await _x("DELETE FROM labspace.labops_eln_entries WHERE id=%s AND owner=%s", (entry_id, user["sub"]))
+    row = await _eln_get(entry_id, user["sub"])
+    if row.get("research_project_id"):
+        raise HTTPException(409, "课题记录只能归档，不能从个人工作台删除")
+    await _x("DELETE FROM labspace.labops_eln_entries WHERE id=%s AND owner=%s AND research_project_id IS NULL", (entry_id, user["sub"]))
     return {"ok": True}
 
 
@@ -327,6 +336,8 @@ def _eln_markdown(entry: dict[str, Any]) -> str:
 @router.post("/eln/entries/{entry_id}/to-task")
 async def eln_to_task(entry_id: str, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     entry = await _eln_get(entry_id, user["sub"])
+    if entry.get("research_project_id"):
+        raise HTTPException(409,"共享记录请在课题中引用，避免另建无法同步的私有副本")
     tid = _uid()
     await _x(
         "INSERT INTO labspace.workbench_items (id, user_id, kind, title, content, source, tags) "
@@ -341,6 +352,8 @@ async def eln_to_knowledge(
     entry_id: str, background: BackgroundTasks, user: dict = Depends(require_user), _: None = Depends(require_csrf)
 ) -> dict:
     entry = await _eln_get(entry_id, user["sub"])
+    if entry.get("research_project_id"):
+        raise HTTPException(409,"共享记录请在课题中引用，避免另建无法同步的私有副本")
     rows = await _q(
         "INSERT INTO labspace.knowledge_docs (owner, owner_name, title, body, tags, visibility, source, category) "
         "VALUES (%s,%s,%s,%s,%s,'private','eln','实验记录') RETURNING id",

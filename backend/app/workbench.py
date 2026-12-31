@@ -145,6 +145,7 @@ def _project_out(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "name": row.get("name") or "",
+        "research_enabled": bool(row.get("research_enabled",False)),
         "description": row.get("description") or "",
         "status": row.get("status") or "active",
         "health": row.get("health") or "on_track",
@@ -783,7 +784,7 @@ async def list_projects(
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     rows = db.query(
-        "SELECT * FROM labspace.workbench_projects WHERE user_id=%s "
+        "SELECT p.*,EXISTS(SELECT 1 FROM labspace.research_hubs h WHERE h.project_id=p.id) AS research_enabled FROM labspace.workbench_projects p WHERE user_id=%s "
         "ORDER BY (status <> 'active'), updated_at DESC",
         (user["sub"],),
     )
@@ -834,6 +835,9 @@ async def patch_project(
     user: dict[str, Any] = Depends(require_user),
     __: None = Depends(require_csrf),
 ) -> dict[str, Any]:
+    if db.query("""SELECT 1 FROM labspace.workbench_projects p JOIN labspace.research_hubs h ON h.project_id=p.id
+        WHERE p.id=%s AND p.user_id=%s AND p.status='archived'""",(project_id,user["sub"])):
+        raise HTTPException(409,"该共享课题已归档")
     fields = body.model_dump(exclude_unset=True)
     if not fields:
         raise HTTPException(status_code=400, detail="没有需要更新的字段")
@@ -844,7 +848,7 @@ async def patch_project(
     if "progress" in fields:
         fields["progress"] = max(0, min(100, int(fields["progress"])))
     db.execute(
-        "UPDATE labspace.workbench_projects SET name = CASE WHEN %s THEN %s::text ELSE name END, description = CASE WHEN %s THEN %s::text ELSE description END, next_step = CASE WHEN %s THEN %s::text ELSE next_step END, due_date = CASE WHEN %s THEN %s::date ELSE due_date END, health = CASE WHEN %s THEN %s::text ELSE health END, status = CASE WHEN %s THEN %s::text ELSE status END, progress = CASE WHEN %s THEN %s::int ELSE progress END, updated_at = now() WHERE id=%s AND user_id=%s",
+        "UPDATE labspace.workbench_projects SET name = CASE WHEN %s THEN %s::text ELSE name END, description = CASE WHEN %s THEN %s::text ELSE description END, next_step = CASE WHEN %s THEN %s::text ELSE next_step END, due_date = CASE WHEN %s THEN %s::date ELSE due_date END, health = CASE WHEN %s THEN %s::text ELSE health END, status = CASE WHEN %s THEN %s::text ELSE status END, progress = CASE WHEN %s THEN %s::int ELSE progress END, updated_at = now() WHERE id=%s AND user_id=%s AND NOT (status='archived' AND EXISTS (SELECT 1 FROM labspace.research_hubs h WHERE h.project_id=workbench_projects.id))",
         (
             "name" in fields, fields.get("name"),
             "description" in fields, fields.get("description"),
@@ -868,20 +872,22 @@ async def patch_project(
 @router.delete("/projects/{project_id}")
 async def delete_project(
     project_id: str,
+    cascade_tasks: bool=False,
     user: dict[str, Any] = Depends(require_user),
     __: None = Depends(require_csrf),
 ) -> dict[str, Any]:
-    rows = db.query(
-        "SELECT id FROM labspace.workbench_projects WHERE id=%s AND user_id=%s",
-        (project_id, user["sub"]),
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="项目不存在")
-    db.execute(
-        "DELETE FROM labspace.workbench_projects WHERE id=%s AND user_id=%s",
-        (project_id, user["sub"]),
-    )
-    return {"ok": True}
+    from .research_hub.store import transaction, one
+    with transaction() as cur:
+        if not one(cur,"SELECT id FROM labspace.workbench_projects WHERE id=%s AND user_id=%s FOR UPDATE",(project_id,user["sub"])):
+            raise HTTPException(404,"项目不存在")
+        if one(cur,"SELECT 1 FROM labspace.research_hubs WHERE project_id=%s",(project_id,)):
+            raise HTTPException(409,"共享课题须归档，不能删除其科研记录")
+        task_count=0
+        if cascade_tasks:
+            cur.execute("DELETE FROM labspace.workbench_items WHERE project_id=%s AND user_id=%s",(project_id,user["sub"]))
+            task_count=cur.rowcount
+        cur.execute("DELETE FROM labspace.workbench_projects WHERE id=%s AND user_id=%s",(project_id,user["sub"]))
+    return {"ok":True,"tasks_deleted":task_count}
 
 
 # ---------------------------------------------------------------- 计划（plans）
