@@ -482,7 +482,7 @@ def test_search_papers_category_maps_papers_into_results(api: TestClient, monkey
     main = importlib.import_module("app.main")
     literature_sources = importlib.import_module("app.literature_sources")
 
-    async def fake_go_search(q: str, categories: str, scope: str) -> dict[str, Any]:
+    async def fake_go_search(q: str, categories: str, scope: str, page: int, page_size: int) -> dict[str, Any]:
         return {"query": q, "results": [{"title": "网页命中", "url": "https://x", "content": "c", "kind": "web"}], "count": 1}
 
     async def fake_lit_search(query: str, limit: int = 20, **kwargs: Any) -> SearchResult:
@@ -531,7 +531,7 @@ def test_search_papers_category_degrades_without_breaking_search(api: TestClient
     main = importlib.import_module("app.main")
     literature_sources = importlib.import_module("app.literature_sources")
 
-    async def fake_go_search(q: str, categories: str, scope: str) -> dict[str, Any]:
+    async def fake_go_search(q: str, categories: str, scope: str, page: int, page_size: int) -> dict[str, Any]:
         return {"query": q, "results": [{"title": "网页命中", "url": "https://x", "content": "c", "kind": "web"}], "count": 1}
 
     async def failing_lit_search(query: str, limit: int = 20, **kwargs: Any) -> SearchResult:
@@ -552,7 +552,7 @@ def test_search_without_papers_category_is_unchanged(api: TestClient, monkeypatc
     """不点 papers 分类时，搜索结果里不应混进文献条目，degraded 为空。"""
     main = importlib.import_module("app.main")
 
-    async def fake_go_search(q: str, categories: str, scope: str) -> dict[str, Any]:
+    async def fake_go_search(q: str, categories: str, scope: str, page: int, page_size: int) -> dict[str, Any]:
         return {"query": q, "results": [{"title": "网页命中", "url": "https://x", "content": "c", "kind": "web"}], "count": 1}
 
     monkeypatch.setattr(search_router_mod, "go_portal_search", fake_go_search)
@@ -562,3 +562,54 @@ def test_search_without_papers_category_is_unchanged(api: TestClient, monkeypatc
     body = resp.json()
     assert body["degraded"] == []
     assert [item for item in body["results"] if item.get("kind") == "paper"] == []
+
+
+def test_portal_preserves_page_and_does_not_refetch_papers(api, monkeypatch):
+    calls = []
+
+    async def fake_go(q, categories, scope, page, page_size):
+        calls.append((q, scope, page, page_size))
+        return {"results": [], "page": page, "pageSize": page_size}
+
+    async def unexpected_lit(*args, **kwargs):
+        pytest.fail("supplemental papers belong on the first portal page")
+
+    monkeypatch.setattr(search_router_mod, "go_portal_search", fake_go)
+    monkeypatch.setattr(search_router_mod, "_search_literature", unexpected_lit)
+    resp = api.get("/api/search?q=notes&categories=papers&page=2&pageSize=7", cookies=_session_cookies("u1"))
+    assert resp.status_code == 200
+    assert calls == [("notes", "web", 2, 7)]
+    assert resp.json()["pageSize"] == 7
+
+
+@pytest.mark.asyncio
+async def test_web_fallback_slices_deduplicated_upstream_pages(monkeypatch):
+    upstream = {1: ["a", "b", "c"], 2: ["c", "d", "e"]}
+    calls = []
+    def reply(request):
+        page = int(request.url.params["pageno"])
+        calls.append(page)
+        return httpx.Response(200, json={"results": [{"url": "https://example.test/"+x, "title": x}
+            for x in upstream.get(page, [])], "engines": ["fixture"]})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(search_router_mod.httpx, "AsyncClient", lambda **kwargs: client)
+    rows, engines, total, more = await search_router_mod._fallback_web_page("notes", "general", 2, 2)
+    assert [r["title"] for r in rows] == ["c", "d"] and engines == ["fixture"]
+    assert calls == [1, 2] and total == 5 and more
+
+
+def test_legacy_metric_accepts_only_static_aliases(api, monkeypatch):
+    reports = importlib.import_module("app.routers.reports")
+    hits = {}
+    monkeypatch.setattr(reports, "_LEGACY_HITS", hits)
+    for path in ["/translation", "/translation?term=private", "/private/example", ["invalid"]]:
+        resp = api.post("/api/legacy-hit", json={"path": path}, cookies=_session_cookies("u1"), headers=_csrf_headers())
+        assert resp.status_code == 204
+    assert hits == {"/translation": 1}
+
+
+def test_observability_aliases_match_frontend_registry():
+    from pathlib import Path
+    from app.routers.reports import _LEGACY_PATHS
+    registry = Path(__file__).resolve().parents[2] / "frontend/src/routes/legacyDestination.ts"
+    assert set(re.findall(r"\{ from: '([^']+)'", registry.read_text())) == _LEGACY_PATHS

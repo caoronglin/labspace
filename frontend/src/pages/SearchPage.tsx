@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Alert, AutoComplete, Card, Empty, Flex, Input, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Alert, AutoComplete, Button, Card, Empty, Flex, Input, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { SearchOutlined } from '@ant-design/icons';
 import { api } from '../services/api';
 import SearchResults from '../components/SearchResults';
+import { useDebounced } from '../hooks/useDebounced';
+import { readSearchRoute } from '../utils/searchRoute';
 
 const SCOPES = [
   { value: 'all', label: '全部' },
@@ -25,12 +27,10 @@ const CATEGORY_OPTIONS = [
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams();
-  const keyword = params.get('q') ?? '';
-  const category = params.get('categories') || 'general';
-  const scope = (params.get('scope') as 'all' | 'web' | 'local') || 'all';
-  const page = Math.max(1, Number(params.get('page') || 1) || 1);
-  const pageSize = Math.max(1, Number(params.get('pageSize') || 30) || 30);
+  const { keyword, category, scope, page, pageSize } = readSearchRoute(params);
   const [input, setInput] = useState(keyword);
+  const selectedWithEnter=useRef(false);
+  const suggestKey = useDebounced(input.trim(), 250);
 
   useEffect(() => {
     setInput(keyword);
@@ -50,25 +50,26 @@ export default function SearchPage() {
   }, [catData]);
 
   const { data: suggestData } = useQuery({
-    queryKey: ['suggest', keyword],
-    queryFn: () => api.suggest(keyword, 12),
+    queryKey: ['suggest', suggestKey, 12],
+    queryFn: ({signal}) => api.suggest(suggestKey, 12, signal),
+    enabled: suggestKey.length <= 100,
     staleTime: 60_000,
     retry: false,
   });
 
-  const { data, isFetching, error } = useQuery({
+  const { data, isFetching, error, refetch } = useQuery({
     queryKey: ['search', keyword, category, scope, page, pageSize],
-    queryFn: () => api.search(keyword, category, scope, page, pageSize),
+    queryFn: ({signal}) => api.search(keyword, category, scope, page, pageSize, signal),
     enabled: keyword.trim().length > 0,
     staleTime: 30_000,
-    placeholderData: keepPreviousData,
   });
 
   const options = useMemo(() => {
+    if (suggestKey !== input.trim()) return [];
     const list = suggestData?.suggestions ?? [];
     const hot = suggestData?.hot ?? [];
     return list.length ? list.map((s) => ({ value: s })) : hot.map((s) => ({ value: s }));
-  }, [suggestData]);
+  }, [suggestData, suggestKey, input]);
 
   const update = (
     next: Record<string, string | number | undefined>,
@@ -90,34 +91,32 @@ export default function SearchPage() {
     update({ q, categories: category, scope, page: 1 }, { replace: false });
   };
 
-  const results = data?.results ?? [];
+  const hasResults = Boolean(data?.results.length || data?.databases?.length);
 
   return (
     <Flex vertical gap={16} className="d509-enter">
       <Card size="small" styles={{ body: { padding: 16 } }}>
         <h1 className="d509-page-title" style={{ marginBottom: 12 }}>全站搜索</h1>
-        <Flex gap={10} wrap align="center">
-          <AutoComplete
-            options={options}
-            value={input}
-            onChange={setInput}
-            onSelect={(v) => submit(v)}
-            style={{ flex: 1, minWidth: 260 }}
-            popupMatchSelectWidth={520}
-          >
-            <Input.Search
-              size="large"
-              allowClear
-              enterButton={
-                <span aria-label="搜索">
-                  <SearchOutlined /> 搜索
-                </span>
-              }
-              placeholder="搜索网页、论文、视频，或本地的服务 / 文件 / 命令 / 植物库"
-              onSearch={submit}
-            />
-          </AutoComplete>
-        </Flex>
+        <form role="search" onSubmit={e=>{e.preventDefault();submit(input);}}
+          onKeyDownCapture={e=>{if(e.key==='Enter')selectedWithEnter.current=false;}}
+          onKeyDown={e=>{
+            if(e.key!=='Enter' || e.nativeEvent.isComposing || e.nativeEvent.keyCode===229 || !(e.target instanceof HTMLInputElement))return;
+            e.preventDefault();
+            if(!selectedWithEnter.current)submit(e.target.value);
+          }}>
+          <Space.Compact block>
+            <AutoComplete
+              size="large" options={options} value={input} onChange={setInput}
+              defaultActiveFirstOption={false} allowClear popupMatchSelectWidth
+              onSelect={v=>{selectedWithEnter.current=true;submit(v);}}
+              style={{flex:1,minWidth:0}}
+            >
+              <Input maxLength={200} aria-label="检索关键词"
+                placeholder="搜索网页、论文、视频，或本地的服务 / 文件 / 命令 / 植物库" />
+            </AutoComplete>
+            <Button size="large" type="primary" htmlType="submit" aria-label="搜索" icon={<SearchOutlined/>}>搜索</Button>
+          </Space.Compact>
+        </form>
 
         <Flex gap={12} wrap style={{ marginTop: 14 }} align="center">
           <Segmented
@@ -162,22 +161,22 @@ export default function SearchPage() {
         </Card>
       )}
 
-      {isFetching && results.length === 0 && (
+      {isFetching && !hasResults && (
         <Card size="small">
           <Skeleton active title={{ width: '40%' }} paragraph={{ rows: 6 }} />
         </Card>
       )}
 
-      {error && !isFetching && results.length === 0 && (
+      {error && !isFetching && !hasResults && (
         <Card size="small">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="检索服务暂时不可用，请检查 SearXNG 容器状态后重试。"
-          />
+            description="搜索暂时不可用，你的检索条件已保留。"
+          ><Button onClick={() => void refetch()}>重新搜索</Button></Empty>
         </Card>
       )}
 
-      {!isFetching && keyword && results.length === 0 && !error && (
+      {!isFetching && keyword && !hasResults && !error && !data?.error && !data?.degraded?.length && !data?.databaseWarnings?.length && (
         <Card size="small">
           <Empty description={`没有找到与「${keyword}」相关的结果`} />
         </Card>
@@ -193,16 +192,17 @@ export default function SearchPage() {
         />
       ) : null}
 
-      {results.length > 0 && (
+      {data?.error && <Alert type="warning" showIcon title="联网检索暂不可用" description={String(data.error)} />}
+      {Boolean(data?.databaseWarnings?.length) && <Alert type="warning" showIcon title="部分数据库未响应" description={data!.databaseWarnings!.join('；')} />}
+      {hasResults && (
         <Space size={6} wrap>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             「{keyword}」的搜索结果
           </Typography.Text>
-          {data?.error ? <Tag color="orange">联网检索：{String(data.error)}</Tag> : null}
         </Space>
       )}
 
-      {results.length > 0 && (
+      {keyword && !error && data && (hasResults || page > 1 || data.hasMore) && (
         <SearchResults
           data={data}
           keyword={keyword}
@@ -210,7 +210,7 @@ export default function SearchPage() {
           pageSize={pageSize}
           onPageChange={(p, ps) => {
             update({ page: p, pageSize: ps });
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            document.getElementById('d509-main')?.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         />
       )}

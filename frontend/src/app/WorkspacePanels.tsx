@@ -1,3 +1,5 @@
+import {LegacyRedirectRoute} from '../routes/legacyRedirects';
+import {resolveWorkspaceAlias} from '../routes/legacyDestination';
 import {Activity,Suspense,useCallback,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {App,Button,Flex,Tooltip} from 'antd';
 import {CloseOutlined,HomeOutlined,PlusOutlined} from '@ant-design/icons';
@@ -58,7 +60,9 @@ export function useWorkspacePanels(){
     document.addEventListener('click',capture,true);
     return()=>document.removeEventListener('click',capture,true);
   },[capture]);
-  const current=updateWorkspaceTabs(tabs,restore??location);
+  // Do not mount a new page or fire its effects behind the tab-limit confirmation.
+  const blocked=!tabs.some(t=>t.key===activeKey)&&tabs.length>=MAX_TABS;
+  const current=blocked?tabs:updateWorkspaceTabs(tabs,restore??location);
   const open=useCallback((href:string)=>{
     const saved=capture(),found=saved.find(t=>t.key===href);
     if(found&&!href.includes('?'))navigate(workspaceHref(found.location),{state:found.location.state});
@@ -77,7 +81,7 @@ export function useWorkspacePanels(){
       if(wasActive){const target=rest[Math.max(0,latest.findIndex(t=>t.key===key)-1)]??rest[0];navigate(target?workspaceHref(target.location):'/',{replace:true,state:target?.location.state});}
     }});
   };
-  return {tabs:current,activeKey,open,activate,close};
+  return {tabs:current,activeKey:blocked?previous.current:activeKey,blocked,open,activate,close};
 }
 
 function workspaceTitle(key:string,location:Location):string{
@@ -99,7 +103,14 @@ export function WorkspaceTabBar({workspace,onNew}:{workspace:ReturnType<typeof u
     <Tooltip title="打开首页"><Button type="text" aria-label="工作区首页" icon={<HomeOutlined/>} onClick={()=>open('/')}/></Tooltip>
     <div role="tablist" aria-label="已打开的工作区" className="d509-workspace-tabstrip" ref={strip}>
       {tabs.map(tab=><div key={tab.key} className={'d509-workspace-tab'+(tab.key===activeKey?' is-active':'')}>
-        <button type="button" role="tab" aria-selected={tab.key===activeKey} onClick={()=>activate(tab.key)}>{workspaceTitle(tab.key,tab.location)}</button>
+        <button type="button" role="tab" aria-selected={tab.key===activeKey} tabIndex={tab.key===activeKey?0:-1}
+          onKeyDown={event=>{
+            const index=tabs.indexOf(tab), last=tabs.length-1;
+            const target=event.key==='Home'?0:event.key==='End'?last:event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+last)%tabs.length:-1;
+            if(target<0)return;
+            event.preventDefault();strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+            activate(tabs[target].key);
+          }} onClick={()=>activate(tab.key)}>{workspaceTitle(tab.key,tab.location)}</button>
         {tab.key!=='/'&&<button type="button" className="d509-workspace-close" aria-label={'关闭 '+workspaceTitle(tab.key,tab.location)} onClick={()=>close(tab.key)}><CloseOutlined/></button>}
       </div>)}
     </div>
@@ -107,9 +118,13 @@ export function WorkspaceTabBar({workspace,onNew}:{workspace:ReturnType<typeof u
   </Flex>
 }
 export function WorkspacePanels({workspace,renderPage,fallback}:{workspace:ReturnType<typeof useWorkspacePanels>;renderPage:(location:Location)=>ReactNode;fallback:ReactNode}){
-  return <>{workspace.tabs.map(tab=><Activity key={tab.key} mode={tab.key===workspace.activeKey?'visible':'hidden'}>
-    <section aria-label={workspaceTitle(tab.key,tab.location)} data-workspace-active={tab.key===workspace.activeKey?'true':'false'} className="d509-workspace-panel">
-      <Suspense fallback={fallback}>{renderPage(tab.location)}</Suspense>
-    </section>
-  </Activity>)}</>;
+  return <>{!workspace.blocked&&<LegacyRedirectRoute/>}{workspace.tabs.map(tab=>{
+    const alias=resolveWorkspaceAlias(tab.location.pathname,tab.location.search,tab.location.hash);
+    const at=alias?{...tab.location,pathname:alias.pathname,search:alias.search,hash:alias.hash}:tab.location;
+    return <Activity key={tab.key} mode={tab.key===workspace.activeKey?'visible':'hidden'}>
+      <section aria-label={workspaceTitle(tab.key,at)} data-workspace-active={tab.key===workspace.activeKey?'true':'false'} className="d509-workspace-panel">
+        <Suspense fallback={fallback}>{renderPage(at)}</Suspense>
+      </section>
+    </Activity>;
+  })}</>;
 }

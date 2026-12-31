@@ -252,7 +252,7 @@ export default function MeetingReports() {
 
   const filtered = useMemo(()=>(files.data?.files??[]).filter(f=>(category==='all'||kind(f)===category)&&(!keyword.trim()||f.name.toLowerCase().includes(keyword.trim().toLowerCase()))),[files.data,category,keyword]);
   const page = Math.min(filePage,Math.max(1,Math.ceil(filtered.length/20)));
-  const openFile = (row:MeetingFile) => navigate(`/files?source=meeting&dir=${encodeURIComponent(fileParent(row.path))}&q=${encodeURIComponent(row.name)}`);
+  const openFile = (row:MeetingFile) => navigate(`/files?source=meeting&dir=${encodeURIComponent(fileParent(row.path))}&focus=${encodeURIComponent(row.path)}`);
   const actions = (row:MeetingFile) => <Flex gap={4} wrap>
     {row.access?.preview!==false&&<Button size="small" type="link" onClick={()=>openFile(row)}>定位文件</Button>}
     {(row.access?.delete ?? canManage)&&fileParent(row.path)===current&&<Popconfirm

@@ -96,9 +96,9 @@ async def corpus_databases(q: str, category: str, limit: int) -> dict[str, Any] 
     return await _get("/v1/corpus/databases", params)
 
 
-async def portal_search(q: str, categories: str, scope: str) -> dict[str, Any] | None:
+async def portal_search(q: str, categories: str, scope: str, page: int = 1, page_size: int = 30) -> dict[str, Any] | None:
     """统一搜索（本地语料 + SearXNG 联网结果），由 Go 核心执行。"""
-    return await _get("/v1/portal/search", {"q": q, "categories": categories, "scope": scope})
+    return await _get("/v1/portal/search", {"q": q, "categories": categories, "scope": scope, "page": page, "pageSize": page_size})
 
 
 async def search_categories() -> dict[str, Any] | None:

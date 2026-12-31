@@ -42,7 +42,7 @@ const LOCAL_META: Record<string, { label: string; color: string; icon: ReactNode
 
 function webGroup(category = '') {
   const c = category.toLowerCase();
-  if (c.includes('scientific') || c === 'science') return 'science';
+  if (c === 'papers' || c.includes('scientific') || c === 'science') return 'science';
   if (c === 'general') return 'general';
   if (c === 'videos' || c === 'video') return 'videos';
   if (c === 'images' || c === 'image') return 'images';
@@ -200,10 +200,13 @@ export default function SearchResults({ data, keyword, page, pageSize, onPageCha
   const grouped = new Map<string, SearchHit[]>();
   for (const hit of web) {
     const key = webGroup(hit.category);
-    grouped.set(key, [...(grouped.get(key) ?? []), hit]);
+    const group = grouped.get(key);
+    if (group) group.push(hit); else grouped.set(key, [hit]);
   }
 
-  const total = Math.max((page - 1) * pageSize + web.length + (data?.hasMore ? pageSize : 0), web.length);
+  // Supplemental literature/database hits do not create SearXNG pages.
+  const webCount = web.filter(hit => hit.kind !== 'paper').length;
+  const total = Math.max(data?.webTotal ?? 0, (page - 1) * pageSize + Math.max(webCount, page > 1 ? 1 : 0), data?.hasMore ? page * pageSize + 1 : 0);
 
   return (
     <Flex vertical gap={16} style={{ width: '100%', textAlign: 'left' }}>
@@ -250,11 +253,6 @@ export default function SearchResults({ data, keyword, page, pageSize, onPageCha
           }
         >
           <DatabaseLines hits={databases} keyword={keyword} />
-          {(data?.databaseWarnings?.length ?? 0) > 0 ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {data!.databaseWarnings!.join('；')}
-            </Typography.Text>
-          ) : null}
         </Card>
       )}
 
@@ -288,10 +286,10 @@ export default function SearchResults({ data, keyword, page, pageSize, onPageCha
         );
       })}
 
-      {(web.length > 0 || data?.hasMore) && (
+      {(webCount > 0 || data?.hasMore || page > 1) && (
         <Flex justify="space-between" align="center" wrap gap={12} style={{ paddingBottom: 8 }}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            第 {page} 页 · 本页 {web.length} 条
+            第 {page} 页 · 本页 {webCount} 条联网结果
             {data?.webTotal ? ` · 已缓存 ${data.webTotal} 条` : ''}
           </Typography.Text>
           <Pagination

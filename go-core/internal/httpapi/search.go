@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +112,24 @@ func normalizeCategories(value string) string {
 	return strings.Join(out, ",")
 }
 
+// Keep the document identity and parent directory in links so equal names in
+// different folders and individually shared files land on the intended entry.
+func searchFileLink(e labfiles.Entry, identity labfiles.Identity) string {
+	query := url.Values{"source": {e.Source}}
+	dir := e.Path
+	if !e.Dir {
+		dir = path.Dir(e.Path)
+		query.Set("focus", e.Path)
+	}
+	if dir != "" && dir != "." {
+		query.Set("dir", dir)
+	}
+	if e.Source == "users" && strings.SplitN(e.Path, "/", 2)[0] != identity.LocalPart() {
+		query.Set("scope", "shared")
+	}
+	return "/files?" + query.Encode()
+}
+
 // servePortalSearch implements the portal's unified search contract: local
 // corpus hits (engine=d509) plus paged SearXNG web hits.
 //
@@ -203,8 +222,14 @@ func (s *Server) servePortalSearch(w http.ResponseWriter, r *http.Request, actor
 		kw := strings.ToLower(strings.TrimSpace(query))
 		fileHits := 0
 		for _, src := range labfiles.Sources() {
+			if fileHits >= 60 {
+				break
+			}
 			for _, e := range s.Files.Visible(identity, src.ID) {
-				if e.Path == "" || fileHits >= 60 {
+				if fileHits >= 60 {
+					break
+				}
+				if e.Path == "" {
 					continue
 				}
 				if !strings.Contains(strings.ToLower(e.Name), kw) && !strings.Contains(strings.ToLower(e.Path), kw) {
@@ -212,7 +237,7 @@ func (s *Server) servePortalSearch(w http.ResponseWriter, r *http.Request, actor
 				}
 				localResults = append(localResults, map[string]any{
 					"title":    e.Name,
-					"url":      "/files?source=" + url.QueryEscape(src.ID) + "&q=" + url.QueryEscape(e.Name),
+					"url":      searchFileLink(e, identity),
 					"content":  src.Label + " · " + e.Path,
 					"engine":   "d509",
 					"category": "file",
@@ -248,7 +273,8 @@ func (s *Server) servePortalSearch(w http.ResponseWriter, r *http.Request, actor
 
 	databases := []map[string]any{}
 	databaseWarnings := []string{}
-	if s.LifeDB != nil && (scope == "local" || scope == "all") {
+	// Explicitly local searches must not send the user’s keywords to public providers.
+	if s.LifeDB != nil && scope == "all" {
 		hits, warnings := s.LifeDB.Search(r.Context(), query, 4)
 		databaseWarnings = warnings
 		for _, h := range hits {

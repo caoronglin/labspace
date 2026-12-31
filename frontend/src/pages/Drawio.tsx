@@ -388,7 +388,7 @@ export default function Drawio() {
   const libraryButton=<Button icon={<FolderOpenOutlined/>} onClick={()=>setListOpen(true)}>我的图形{drawingList.length?` · ${drawingList.length}`:''}</Button>;
   const newButton=<Button icon={<FileAddOutlined/>} onClick={()=>guardDiscard(()=>openDrawing())}>新建</Button>;
   const dirtyTag=<Tag color={dirty?'orange':'green'} style={{marginInlineEnd:0}}>{dirty?'未保存':ready?'已就绪':'加载中'}</Tag>;
-  const fileLink=lastExport?<Button type="link" size={compact?'small':'middle'} onClick={()=>{const parts=lastExport.split('/');const filename=parts.pop()||'';navigate(`/files?source=users&dir=${encodeURIComponent(parts.join('/'))}&q=${encodeURIComponent(filename)}`)}}>定位导出文件</Button>:null;
+  const fileLink=lastExport?<Button type="link" size={compact?'small':'middle'} onClick={()=>{const parts=lastExport.split('/');parts.pop();navigate(`/files?source=users&dir=${encodeURIComponent(parts.join('/'))}&focus=${encodeURIComponent(lastExport)}`)}}>定位导出文件</Button>:null;
   const secondaryActions=<>
     <Button onClick={()=>invoke(changeEngine)} disabled={!ready}>{nativeGraph!==null?'兼容编辑器':'尝试原生编辑'}</Button>
     {nativeGraph!==null&&<Button icon={<DownloadOutlined/>} onClick={()=>invoke(downloadVector)}>SVG 矢量图</Button>}

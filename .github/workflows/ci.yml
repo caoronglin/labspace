@@ -212,6 +212,7 @@ jobs:
           node e2e/scientific-workspaces.mjs
           node e2e/data-views-and-appearance.mjs
           node e2e/meeting-materials.mjs
+          node e2e/search-workspace-contracts.mjs
           node e2e/agent-personal-models.mjs
           node e2e/native-diagrams.mjs
           AUDIT_PHASE=after AUDIT_WIDTHS=1845,390,768,1440 node e2e/task-workspace-audit.mjs

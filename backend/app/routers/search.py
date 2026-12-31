@@ -1,6 +1,7 @@
 """search 路由（由 ops/split_main_module.py 从 main.py 搬出）。"""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -122,6 +123,38 @@ async def _rerank_local(query: str, items: list[dict[str, Any]]) -> list[dict[st
     others = [item for item in items if item.get("kind") != "local"]
     return ordered + others
 
+async def _fallback_web_page(q: str, categories: str, page: int, page_size: int) -> tuple[list[dict], list[str], int, bool]:
+    """Bounded stateless fallback. Portal pages are not SearXNG upstream pages."""
+    start, end = (page - 1) * page_size, page * page_size
+    if start >= 600:
+        return [], [], 0, False
+    hits: list[dict] = []
+    seen: set[str] = set()
+    engines: set[str] = set()
+    async with httpx.AsyncClient(timeout=8) as client:
+        for upstream_page in range(1, 11):
+            response = await client.get("http://lab-search:8080/search",
+                params={"q": q, "format": "json", "categories": categories, "pageno": upstream_page})
+            response.raise_for_status()
+            data = response.json()
+            rows = data.get("results") or []
+            engines.update(data.get("engines") or [])
+            if not rows:
+                break
+            for row in rows:
+                url = row.get("url")
+                if not url or url in seen:
+                    continue
+                seen.add(url)
+                hits.append({"title": row.get("title"), "url": url, "content": (row.get("content") or "")[:500],
+                             "engine": row.get("engine"), "category": row.get("category"), "kind": "web"})
+                if len(hits) == 600:
+                    break
+            if len(hits) > end or len(hits) >= 600:
+                break
+    return hits[start:end], sorted(engines), len(hits), len(hits) > end
+
+
 @router.get("/api/search/categories")
 @router.get("/v1/portal/search/categories")
 async def api_search_categories(_: dict = Depends(require_user_or_service)) -> dict[str, Any]:
@@ -137,7 +170,9 @@ async def api_search(
     request: Request,
     q: str = Query(..., min_length=1, max_length=200),
     categories: str = Query("general"),
-    scope: str = Query("web"),
+    scope: str = Query("web", pattern="^(web|local|all)$"),
+    page: int = Query(1, ge=1, le=600),
+    page_size: int = Query(30, alias="pageSize", ge=1, le=100),
     user: dict = Depends(require_user_or_service),
 ) -> dict[str, Any]:
     """统一搜索。
@@ -159,7 +194,7 @@ async def api_search(
     # 文献源是联网类别：scope=local（只看本地语料）时不混入。
     paper_items: list[dict[str, Any]] = []
     degraded: list[str] = []
-    if wants_papers and scope in ("web", "all"):
+    if wants_papers and scope in ("web", "all") and page == 1:
         paper_items, degraded = await _search_literature(q)
 
     # 知识条目是按人可见的，只能在 Python 侧用调用者会话现查，不能进 Go 核心的全局语料索引。
@@ -172,7 +207,7 @@ async def api_search(
 
     # Go 核心（LabGo）已经接管统一搜索：本地语料 + SearXNG 联网结果。
     # 只有在 Go 核心不可达时才回退到本模块的实现。
-    go_result = await go_portal_search(q, categories, scope)
+    go_result = await go_portal_search(q, categories, scope, page, page_size)
     if go_result is not None:
         if knowledge_hits:
             merged = knowledge_hits + list(go_result.get("results") or [])
@@ -192,34 +227,19 @@ async def api_search(
         return go_result
 
     web_results: list[dict[str, Any]] = []
-    engines: list[str] | None = None
+    engines: list[str] = []
+    web_total = 0
+    has_more = False
     web_error: str | None = None
 
     if scope in ("web", "all"):
         try:
-            async with httpx.AsyncClient(timeout=45) as client:
-                resp = await client.get(
-                    # 容器内用服务名访问 SearXNG（127.0.0.1 指向容器自身）
-                    "http://lab-search:8080/search",
-                    params={"q": q, "format": "json", "categories": categories},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-            engines = data.get("engines")
-            web_results = [
-                {
-                    "title": r.get("title"),
-                    "url": r.get("url"),
-                    "content": (r.get("content") or "")[:500],
-                    "engine": r.get("engine"),
-                    "category": r.get("category"),
-                    "kind": "web",
-                }
-                for r in (data.get("results") or [])[:20]
-            ]
+            web_results, engines, web_total, has_more = await asyncio.wait_for(
+                _fallback_web_page(q, categories, page, page_size), timeout=15,
+            )
         except Exception as exc:
             web_error = f"检索服务暂时不可用（{type(exc).__name__}）"
-            if scope == "web":
+            if scope == "web" and not paper_items:
                 raise HTTPException(status_code=502, detail=web_error) from exc
 
     # 本地统一语料命中（engine=d509），覆盖服务/数据库/命令/工具/页面
@@ -252,6 +272,11 @@ async def api_search(
         "count": len(results),
         "results": results,
         "engines": engines,
+        "page": page,
+        "pageSize": page_size,
+        "localTotal": len(local_results),
+        "webTotal": web_total,
+        "hasMore": has_more,
         "error": web_error,
         # 降级的检索类别（如文献源挂掉时的 "papers"），前端可提示“该分类暂不可用”
         "degraded": degraded,

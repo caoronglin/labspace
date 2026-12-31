@@ -112,6 +112,10 @@ func (c *Client) SearchPage(ctx context.Context, query, categories string, page,
 		pageSize = MaxPageSize
 	}
 
+	// The bounded pool has no data past its last possible page.
+	if page > (maxPoolResults-1)/pageSize+1 {
+		return PageResult{Page: page, PageSize: pageSize}, nil
+	}
 	key := query + "\x00" + categories
 	p := c.pool(key)
 
