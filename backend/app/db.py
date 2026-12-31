@@ -225,19 +225,19 @@ def get_drawing(user_id: str, drawing_id: str) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
-def delete_drawing(user_id: str, drawing_id: str) -> None:
-    execute("DELETE FROM labspace.drawings WHERE id=%s AND user_id=%s", (drawing_id, user_id))
+def delete_drawing(user_id: str, drawing_id: str) -> bool:
+    return bool(query("DELETE FROM labspace.drawings WHERE id=%s AND user_id=%s RETURNING id", (drawing_id, user_id)))
 
 
-def rename_drawing(user_id: str, drawing_id: str, name: str) -> None:
-    execute("UPDATE labspace.drawings SET name=%s, updated_at=now() WHERE id=%s AND user_id=%s", (name, drawing_id, user_id))
+def rename_drawing(user_id: str, drawing_id: str, name: str) -> bool:
+    return bool(query("UPDATE labspace.drawings SET name=%s, updated_at=now() WHERE id=%s AND user_id=%s RETURNING id", (name, drawing_id, user_id)))
 
 
-def update_drawing(user_id: str, drawing_id: str, name: str, content: str) -> None:
-    execute(
-        "UPDATE labspace.drawings SET name=%s, content=%s, size=%s, updated_at=now() WHERE id=%s AND user_id=%s",
+def update_drawing(user_id: str, drawing_id: str, name: str, content: str) -> bool:
+    return bool(query(
+        "UPDATE labspace.drawings SET name=%s, content=%s, size=%s, updated_at=now() WHERE id=%s AND user_id=%s RETURNING id",
         (name, content, len(content.encode()), drawing_id, user_id),
-    )
+    ))
 
 
 # ---------------------------------------------------------------- 公告

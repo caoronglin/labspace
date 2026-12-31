@@ -5,6 +5,7 @@ import {
   Drawer,
   Empty,
   Flex,
+  Grid,
   Image,
   Input,
   Listy,
@@ -29,42 +30,23 @@ import {
   SyncOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate,useSearchParams } from 'react-router-dom';
 import { useThemeMode } from '../theme/ThemeContext';
 import { api } from '../services/api';
 import { errText } from '../utils/err';
 import { formatDateTime, formatSize } from '../utils/format';
 import PageShell from '../components/PageShell';
-import { palette } from '../theme/palette';
+import NativeDiagramCanvas from '../components/diagrams/NativeDiagramCanvas';
+import { EMPTY_DIAGRAM,readNativeXml,template,toDiagramXml,toDiagramSvg,type Diagram } from '../components/diagrams/model';
 
-const EMPTY_TEMPLATE = (name: string) =>
-  `<mxfile host="labspace"><diagram name="${name}"><mxGraphModel dx="800" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>`;
-
+const EMPTY_TEMPLATE=(name:string)=>toDiagramXml(EMPTY_DIAGRAM,name);
 const TEMPLATES = [
-  { key: 'rnaseq', label: 'RNA-seq Pipeline', steps: ['原始测序数据', 'FastQC 质控', 'HISAT2 比对', 'featureCounts 定量', 'DESeq2 差异分析'] },
-  { key: 'bsaseq', label: 'BSA-seq Pipeline', steps: ['亲本重测序', '混池构建', '参考基因组比对', 'SNP / InDel 检测', '关联区间定位'] },
-  { key: 'wgs', label: 'WGS Pipeline', steps: ['样本采集', '文库构建', '高通量测序', 'BWA 比对', '变异检测', 'VEP 注释'] },
+  { key: 'rnaseq', label: 'RNA-seq 转录组流程', steps: ['原始测序数据', 'FastQC 质控', 'HISAT2 比对', 'featureCounts 定量', 'DESeq2 差异分析'] },
+  { key: 'bsaseq', label: 'BSA-seq 混池分析', steps: ['亲本重测序', '混池构建', '参考基因组比对', 'SNP / InDel 检测', '关联区间定位'] },
+  { key: 'wgs', label: 'WGS 全基因组分析', steps: ['样本采集', '文库构建', '高通量测序', 'BWA 比对', '变异检测', 'VEP 注释'] },
   { key: 'qc', label: '数据质控流程', steps: ['原始数据', '去接头', '质量过滤', '污染检测', '合格数据'] },
   { key: 'design', label: '实验设计流程', steps: ['实验设计', '样本分组', '表型采集', '测序 / 表型', '统计分析'] },
 ];
-
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[ch] as string));
-}
-
-function templateXml(name: string, steps: string[]): string {
-  const cells = steps.map((label, i) => {
-    const first = i === 0;
-    const last = i === steps.length - 1;
-    const fill = first ? palette.tint.green50 : last ? palette.tint.orange100 : palette.tint.blue50;
-    const stroke = first ? palette.brand.green700 : last ? palette.brand.orange800 : palette.brand.blue500;
-    return `<mxCell id="n${i + 1}" value="${escapeXml(label)}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=${fill};strokeColor=${stroke};fontSize=13;" vertex="1" parent="1"><mxGeometry x="${40 + i * 210}" y="90" width="160" height="64" as="geometry"/></mxCell>`;
-  }).join('');
-  const edges = steps.slice(1).map((_, i) =>
-    `<mxCell id="e${i + 1}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeColor=${palette.neutral.n450};" edge="1" parent="1" source="n${i + 1}" target="n${i + 2}"><mxGeometry relative="1" as="geometry"/></mxCell>`,
-  ).join('');
-  return `<mxfile host="labspace"><diagram name="${escapeXml(name)}"><mxGraphModel dx="1200" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="300" math="0" shadow="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}${edges}</root></mxGraphModel></diagram></mxfile>`;
-}
 
 interface ExportReply {
   format?: string;
@@ -90,13 +72,20 @@ function decodeXml(reply: ExportReply): string {
 
 /** 嵌入式 draw.io 画布：保存、预览与导出都走浏览器内的 embed 协议，不依赖公网服务。 */
 export default function Drawio() {
-  const { message } = App.useApp();
+  const { message,modal } = App.useApp();
   const { resolved } = useThemeMode();
+  const screens=Grid.useBreakpoint();
   const qc = useQueryClient();
+  const navigate=useNavigate();
+  const [lastExport,setLastExport]=useState<string>();
+  const [moreOpen,setMoreOpen]=useState(false);
   const [name, setName] = useState('未命名流程图');
   const [drawingId, setDrawingId] = useState<string>();
   const [dirty, setDirty] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(true);
+  const [nativeGraph,setNativeGraph]=useState<Diagram|null>(EMPTY_DIAGRAM);
+  const nativeRef=useRef<Diagram|null>(nativeGraph);
+  const [canvasKey,setCanvasKey]=useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -124,7 +113,7 @@ export default function Drawio() {
   );
   const frameOrigin = useMemo(() => {
     try {
-      return new URL(src).origin;
+      return new URL(src,window.location.href).origin;
     } catch {
       return '';
     }
@@ -134,18 +123,32 @@ export default function Drawio() {
   const drawingList = drawings?.drawings ?? [];
 
   const post = useCallback((payload: Record<string, unknown>) => {
-    frameRef.current?.contentWindow?.postMessage(JSON.stringify(payload), frameOrigin || '*');
+    frameRef.current?.contentWindow?.postMessage(JSON.stringify(payload), frameOrigin);
   }, [frameOrigin]);
 
-  const loadXml = useCallback((xml: string, title: string) => {
-    xmlRef.current = xml;
-    setDirty(false);
-    if (ready) post({ action: 'load', xml, title, autosave: 1 });
-    else pendingXml.current = xml;
-  }, [post, ready]);
+  const switchEngine=useCallback((xml:string,title:string,forceLegacy=false)=>{
+    const native=forceLegacy?null:readNativeXml(xml);
+    const wasNative=nativeRef.current!==null;
+    nativeRef.current=native;
+    setNativeGraph(native);
+    setCanvasKey(v=>v+1);
+    xmlRef.current=xml;pendingXml.current=null;
+    if(native!==null){setReady(true);return;}
+    if(!wasNative&&ready&&frameRef.current)post({action:'load',xml,title,autosave:1});
+    else {setReady(false);pendingXml.current=xml;}
+  },[post,ready]);
+  const loadXml=useCallback((xml:string,title:string)=>{switchEngine(xml,title);setDirty(false)},[switchEngine]);
+  const changeGraph=(next:Diagram)=>{
+    nativeRef.current=next;
+    setNativeGraph(next);xmlRef.current=toDiagramXml(next,nameRef.current);setDirty(true);
+  };
 
   const requestExport = useCallback(
     async (format: 'xml' | 'png' | 'svg'): Promise<ExportReply> => {
+      if(nativeRef.current!==null){
+        if(format==='xml')return {xml:toDiagramXml(nativeRef.current,nameRef.current)};
+        return {data:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(toDiagramSvg(nativeRef.current)),format:'svg'};
+      }
       if (!ready) throw new Error('画布尚未就绪');
       return new Promise((resolve, reject) => {
         const timer = window.setTimeout(() => {
@@ -162,59 +165,77 @@ export default function Drawio() {
     [post, ready],
   );
 
-  const save = useMutation({
-    mutationFn: async (xml: string) => {
-      if (drawingId) {
-        await api.updateDrawing(drawingId, name, xml);
-        return { id: drawingId };
-      }
-      const res = await api.saveDrawing(name, xml);
-      setDrawingId(res.id);
-      return res;
+  const save=useMutation({
+    mutationFn:async ({xml,title,id}:{xml:string;title:string;id?:string})=>{
+      if(id){await api.updateDrawing(id,title,xml);return {id};}
+      return api.saveDrawing(title,xml);
     },
-    onSuccess: () => {
-      setDirty(false);
+    onSuccess:(result,variables)=>{
+      setDrawingId(result.id);
+      setDirty(xmlRef.current!==variables.xml||nameRef.current!==variables.title);
       message.success('已保存到我的图形');
-      void qc.invalidateQueries({ queryKey: ['drawings'] });
+      void qc.invalidateQueries({queryKey:['drawings']});
     },
-    onError: (e: Error) => message.error(`保存失败：${errText(e)}`),
+    onError:(e:Error)=>message.error(`保存失败：${errText(e)}`)
   });
-
-  const ensureXml = useCallback(async () => {
-    if (xmlRef.current && !dirty) return xmlRef.current;
-    const reply = await requestExport('xml');
-    const xml = decodeXml(reply) || xmlRef.current;
-    if (!xml) throw new Error('无法读取画布内容');
-    xmlRef.current = xml;
-    return xml;
-  }, [dirty, requestExport]);
-
-  const handleSave = async () => {
-    try {
-      const xml = await ensureXml();
-      save.mutate(xml);
-    } catch (e) {
-      message.error(`保存失败：${errText(e)}`);
+  const ensureXml=useCallback(async()=>{
+    if(nativeRef.current!==null){
+      const xml=toDiagramXml(nativeRef.current,nameRef.current);xmlRef.current=xml;return xml;
     }
+    if(xmlRef.current&&!dirty)return xmlRef.current;
+    const reply=await requestExport('xml');
+    const xml=decodeXml(reply);
+    if(!xml)throw new Error('未能确认画布内容，未保存');
+    xmlRef.current=xml;return xml;
+  },[dirty,requestExport]);
+  const handleSave=async()=>{
+    try {const xml=await ensureXml();save.mutate({xml,title:nameRef.current,id:drawingId})}
+    catch(e){message.error(`保存失败：${errText(e)}`)}
+  };
+  const guardDiscard=(action:()=>void|Promise<void>)=>{
+    if(save.isPending){message.info('正在保存，请稍后再切换图形');return;}
+    if(!dirty){void action();return;}
+    modal.confirm({title:'放弃当前未保存的修改？',content:'新建、导入或打开其他图形前，请先保存需要保留的修改。',okText:'放弃修改',cancelText:'继续编辑',okButtonProps:{danger:true},onOk:action});
+  };
+  useEffect(()=>{
+    if(!dirty)return;
+    const listener=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};
+    window.addEventListener('beforeunload',listener);return ()=>window.removeEventListener('beforeunload',listener);
+  },[dirty]);
+  const changeEngine=async()=>{
+    try {
+      const xml=await ensureXml();
+      if(nativeRef.current!==null){switchEngine(xml,nameRef.current,true);message.info('复杂图形兼容编辑器已打开，原文件保持不变');}
+      else if(readNativeXml(xml)){switchEngine(xml,nameRef.current);message.success('已返回原生画布');}
+      else message.warning('此文件包含原生编辑器尚不支持的图形或格式，请继续使用兼容编辑器，避免丢失内容。');
+    }catch(e){message.error(errText(e))}
   };
 
-  const exportToFiles = useMutation({
-    mutationFn: async () => {
-      const xml = await ensureXml();
-      let id = drawingId;
-      if (!id) {
-        const res = await api.saveDrawing(name, xml);
-        id = res.id;
-        setDrawingId(res.id);
-        void qc.invalidateQueries({ queryKey: ['drawings'] });
-      }
-      await api.exportDrawing(id, xml, name);
-      return name;
+  const exportContent=async(id:string,xml:string,title:string)=>{
+    try{return await api.exportDrawing(id,xml,title)}
+    catch(e){
+      if(!errText(e).includes('同名文件已存在'))throw e;
+      return await new Promise<{path:string}>((resolve,reject)=>{
+        modal.confirm({title:'覆盖个人目录中的同名图形？',content:'将替换现有导出文件，已保存的图形库不受影响。',okText:'覆盖导出',cancelText:'取消',okButtonProps:{danger:true},
+          onOk:async()=>{const result=await api.exportDrawing(id,xml,title,true);resolve(result)},
+          onCancel:()=>reject(new Error('已取消导出'))});
+      });
+    }
+  };
+  const exportToFiles=useMutation({
+    mutationFn:async()=>{
+      const xml=await ensureXml(),title=nameRef.current;let id=drawingId;
+      if(!id){const result=await api.saveDrawing(title,xml);id=result.id;setDrawingId(id);setDirty(xmlRef.current!==xml||nameRef.current!==title);void qc.invalidateQueries({queryKey:['drawings']});}
+      return exportContent(id,xml,title);
     },
-    onSuccess: (n) => message.success(`已导出到个人目录/drawio/${n}.drawio`),
-    onError: (e: Error) => message.error(`导出失败：${errText(e)}`),
+    onSuccess:result=>{setLastExport(result.path);message.success('已导出到个人文件存储');void qc.invalidateQueries({queryKey:['files','users']});},
+    onError:(e:Error)=>{if(e.message==='已取消导出')message.info(e.message);else message.error(`导出失败：${errText(e)}`)}
   });
-
+  const downloadVector=()=>{
+    if(nativeRef.current===null)return;
+    const url=URL.createObjectURL(new Blob([toDiagramSvg(nativeRef.current)],{type:'image/svg+xml;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download=`${nameRef.current||'流程图'}.svg`;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
   const showPreview = async () => {
     setPreviewLoading(true);
     try {
@@ -272,17 +293,20 @@ export default function Drawio() {
   });
 
   /** 列表里的「导出到个人目录」：内容得从服务端取，画布上只有当前打开的那个。 */
-  const exportSaved = useMutation({
-    mutationFn: async (row: { id: string; name: string }) => {
-      const detail = await api.drawing(row.id);
-      await api.exportDrawing(row.id, detail.content, detail.name);
-      return detail.name.replace(/\.drawio$/i, '');
+  const exportSaved=useMutation({
+    mutationFn:async(row:{id:string;name:string})=>{
+      const detail=await api.drawing(row.id);
+      return exportContent(row.id,detail.content,detail.name);
     },
-    onSuccess: (n) => message.success(`已导出到个人目录/drawio/${n}.drawio`),
-    onError: (e: Error) => message.error(`导出失败：${errText(e)}`),
+    onSuccess:result=>{setLastExport(result.path);message.success('已导出到个人文件存储');void qc.invalidateQueries({queryKey:['files','users']});},
+    onError:(e:Error)=>{if(e.message==='已取消导出')message.info(e.message);else message.error(`导出失败：${errText(e)}`)}
   });
 
   const importFile = (file: File) => {
+    guardDiscard(()=>{readImported(file)});
+    return false;
+  };
+  const readImported = (file:File) => {
     if (file.size > 2 * 1024 * 1024) {
       message.error('文件过大（≤2MB）');
       return false;
@@ -290,7 +314,7 @@ export default function Drawio() {
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result || '');
-      if (!text.includes('<mxfile') && !text.includes('<mxGraphModel')) {
+      if (/<!DOCTYPE|<!ENTITY|<script|javascript:/i.test(text)||(!text.includes('<mxfile') && !text.includes('<mxGraphModel'))) {
         message.error('不是有效的 draw.io 文件');
         return;
       }
@@ -315,7 +339,7 @@ export default function Drawio() {
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
-      if (frameOrigin && ev.origin !== frameOrigin) return;
+      if (!frameOrigin || ev.origin !== frameOrigin || ev.source!==frameRef.current?.contentWindow || nativeRef.current!==null) return;
       let msg: Record<string, unknown>;
       try {
         msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
@@ -333,7 +357,7 @@ export default function Drawio() {
         setDirty(true);
       } else if (msg.event === 'save' && typeof msg.xml === 'string') {
         xmlRef.current = msg.xml;
-        save.mutate(msg.xml);
+        save.mutate({xml:msg.xml,title:nameRef.current,id:drawingId});
       } else if (msg.event === 'export') {
         const waiter = exportWaiter.current;
         exportWaiter.current = null;
@@ -342,7 +366,7 @@ export default function Drawio() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [frameOrigin, post, save]);
+  }, [frameOrigin, post, save,drawingId]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === wrapRef.current);
@@ -353,79 +377,52 @@ export default function Drawio() {
   const toggleFullscreen = async () => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await wrap.requestFullscreen();
+    try{if(document.fullscreenElement)await document.exitFullscreen();else await wrap.requestFullscreen();}catch{message.info('当前环境不支持全屏');}
   };
 
-  const toolbar = (
-    <Flex gap={8} wrap align="center">
-      <Input
-        style={{ width: 200 }}
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          setDirty(true);
-        }}
-        placeholder="图形名称"
-        maxLength={64}
-      />
-      <Select
-        style={{ width: 168 }}
-        value={drawingId}
-        placeholder="打开我的图形"
-        aria-label="打开我的图形"
-        allowClear
-        loading={isFetching}
-        onChange={(v) => void openDrawing(v)}
-        options={(drawings?.drawings ?? []).map((d) => ({ value: d.id, label: d.name }))}
-      />
-      <Button icon={<FolderOpenOutlined />} onClick={() => setListOpen(true)}>
-        我的图形{drawingList.length ? ` · ${drawingList.length}` : ''}
-      </Button>
-      <Button icon={<FileAddOutlined />} onClick={() => void openDrawing()}>新建</Button>
-      <Button type="primary" icon={<SaveOutlined />} loading={save.isPending} onClick={handleSave}>
-        保存
-      </Button>
-      <Tooltip title={dirty ? '有未保存的修改' : '已同步'}>
-        <Tag color={dirty ? 'orange' : 'green'} style={{ marginInlineEnd: 0 }}>
-          {dirty ? '未保存' : ready ? '已就绪' : '加载中'}
-        </Tag>
-      </Tooltip>
-      <Button icon={<PictureOutlined />} loading={previewLoading} onClick={showPreview}>预览图片</Button>
-      <Button icon={<DownloadOutlined />} loading={exportToFiles.isPending} onClick={() => exportToFiles.mutate()}>
-        导出到个人目录
-      </Button>
-      <Upload accept=".drawio,.xml,text/xml,application/xml" showUploadList={false} beforeUpload={importFile}>
-        <Button icon={<SyncOutlined />}>导入</Button>
-      </Upload>
-      <Tooltip title={fullscreen ? '退出全屏' : '全屏'}>
-        <Button icon={<FullscreenOutlined />} aria-label={fullscreen ? '退出全屏' : '全屏'} onClick={toggleFullscreen} />
-      </Tooltip>
-      <Tooltip title="新窗口打开">
-        <Button
-          icon={<ExportOutlined />}
-          aria-label="在新窗口打开 draw.io"
-          href={'/apps/drawio/?lang=zh'}
-          target="_blank"
-          rel="noreferrer"
-        />
-      </Tooltip>
-    </Flex>
-  );
+  const compact=!screens.lg;
+  const invoke=(fn:()=>void|Promise<void>)=>{setMoreOpen(false);void fn()};
+  const nameField=<Input style={{width:compact?undefined:200,flex:compact?'1 1 140px':'0 1 200px',minWidth:0}} value={name}
+     onChange={e=>{setName(e.target.value);setDirty(true)}} placeholder="图形名称" aria-label="图形名称" maxLength={64}/>;
+  const saveButton=<Button type="primary" aria-label="保存图形" icon={<SaveOutlined/>} loading={save.isPending} onClick={handleSave}>保存</Button>;
+  const libraryButton=<Button icon={<FolderOpenOutlined/>} onClick={()=>setListOpen(true)}>我的图形{drawingList.length?` · ${drawingList.length}`:''}</Button>;
+  const newButton=<Button icon={<FileAddOutlined/>} onClick={()=>guardDiscard(()=>openDrawing())}>新建</Button>;
+  const dirtyTag=<Tag color={dirty?'orange':'green'} style={{marginInlineEnd:0}}>{dirty?'未保存':ready?'已就绪':'加载中'}</Tag>;
+  const fileLink=lastExport?<Button type="link" size={compact?'small':'middle'} onClick={()=>{const parts=lastExport.split('/');const filename=parts.pop()||'';navigate(`/files?source=users&dir=${encodeURIComponent(parts.join('/'))}&q=${encodeURIComponent(filename)}`)}}>定位导出文件</Button>:null;
+  const secondaryActions=<>
+    <Button onClick={()=>invoke(changeEngine)} disabled={!ready}>{nativeGraph!==null?'兼容编辑器':'尝试原生编辑'}</Button>
+    {nativeGraph!==null&&<Button icon={<DownloadOutlined/>} onClick={()=>invoke(downloadVector)}>SVG 矢量图</Button>}
+    <Button aria-label="预览图片" icon={<PictureOutlined/>} loading={previewLoading} onClick={()=>invoke(showPreview)}>预览图片</Button>
+    <Button aria-label="导出到个人目录" icon={<DownloadOutlined/>} loading={exportToFiles.isPending} onClick={()=>invoke(()=>exportToFiles.mutate())}>导出到个人目录</Button>
+    <Upload accept=".drawio,.xml,text/xml,application/xml" showUploadList={false} beforeUpload={file=>{setMoreOpen(false);return importFile(file)}}>
+      <Button icon={<SyncOutlined/>}>导入图形</Button>
+    </Upload>
+    <Button icon={<FullscreenOutlined/>} aria-label={fullscreen?'退出全屏':'全屏'} onClick={()=>invoke(toggleFullscreen)}>{fullscreen?'退出全屏':'全屏画布'}</Button>
+    <Button icon={<ExportOutlined/>} aria-label="在新窗口打开 draw.io" href="/apps/drawio/?lang=zh" target="_blank" rel="noreferrer" onClick={()=>setMoreOpen(false)}>兼容编辑器新窗口</Button>
+  </>;
+  const toolbar=compact?<Flex vertical gap={7} style={{width:'100%',minWidth:0}}>
+    <Flex align="center" gap={8}>{nameField}{saveButton}</Flex>
+    <Flex wrap align="center" gap={6}>{newButton}{libraryButton}<Button aria-label="更多图形操作" onClick={()=>setMoreOpen(true)}>更多操作</Button>{dirtyTag}{fileLink}</Flex>
+  </Flex>:<Flex gap={8} wrap align="center">
+    {nameField}<Select style={{width:168}} value={drawingId} placeholder="打开我的图形" aria-label="打开我的图形" allowClear loading={isFetching}
+      onChange={v=>guardDiscard(()=>openDrawing(v))} options={drawingList.map(d=>({value:d.id,label:d.name}))}/>
+    {libraryButton}{newButton}{saveButton}{dirtyTag}{secondaryActions}{fileLink}
+  </Flex>;
 
   const canvas = (
     <div
       ref={wrapRef}
       style={{
         position: 'relative',
-        height: fullscreen ? '100dvh' : 'calc(100dvh - 210px)',
-        minHeight: 520,
+        height: fullscreen ? '100dvh' : nativeGraph!==null?'auto':'calc(100dvh - 210px)',
+        minHeight: nativeGraph!==null?420:520,
         border: '1px solid var(--d509-border-soft)',
         borderRadius: fullscreen ? 0 : 12,
-        overflow: 'hidden',
+        overflow: nativeGraph!==null?'auto':'hidden',
         background: 'var(--ant-color-bg-container, #fff)',
       }}
     >
+      {nativeGraph!==null?<NativeDiagramCanvas key={canvasKey} graph={nativeGraph} onChange={changeGraph}/>:<>
       {!ready && (
         <Flex align="center" justify="center" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
           <Typography.Text type="secondary">正在加载 draw.io 画布…</Typography.Text>
@@ -435,11 +432,11 @@ export default function Drawio() {
         key={src}
         ref={frameRef}
         src={src}
-        title="draw.io 流程图编辑器"
+        title="复杂图形兼容编辑器"
         style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
         allow="clipboard-read; clipboard-write; fullscreen"
         allowFullScreen
-      />
+      /></>}
     </div>
   );
 
@@ -450,11 +447,9 @@ export default function Drawio() {
           key={t.key}
           size="small"
           type="text"
-          onClick={() => {
-            setName(`${t.label} · 流程`);
-            setDrawingId(undefined);
-            loadXml(templateXml(t.label, t.steps), t.label);
-          }}
+          onClick={() => guardDiscard(()=>{
+            setName(t.label);setDrawingId(undefined);loadXml(toDiagramXml(template(t.steps),t.label),t.label);setDirty(true);
+          })}
         >
           {t.label}
         </Button>
@@ -465,10 +460,10 @@ export default function Drawio() {
   const drawingListPanel = (
     <Drawer
       title="我的图形"
-      size={520}
+      size={screens.sm?520:'100%'}
       open={listOpen}
       onClose={() => setListOpen(false)}
-      extra={<Button type="primary" onClick={() => void openDrawing()}>新建图形</Button>}
+      extra={<Button type="primary" onClick={() => guardDiscard(()=>openDrawing())}>新建图形</Button>}
     >
       {isFetching && !drawingList.length ? (
         <Empty description="加载中…" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -478,10 +473,10 @@ export default function Drawio() {
         <Listy
           items={drawingList}
           rowKey="id"
-          height={Math.min(drawingList.length * 84, 560)}
+          height={Math.min(drawingList.length * (screens.sm?84:112), 560)}
           itemRender={(d: { id: string; name: string; size: number; updated_at: string }) => (
-            <Flex gap={12} align="center" justify="space-between" style={{ padding: '8px 4px' }}>
-              <div style={{ minWidth: 0 }}>
+            <Flex gap={12} wrap align="center" justify="space-between" style={{ padding: '8px 4px' }}>
+              <div style={{ minWidth: 0, flex:"1 1 120px" }}>
                 <Typography.Text strong ellipsis style={{ display: 'block' }}>
                   {d.name}
                 </Typography.Text>
@@ -489,8 +484,8 @@ export default function Drawio() {
                   {formatDateTime(d.updated_at)} · {formatSize(d.size)}
                 </Typography.Text>
               </div>
-              <Flex gap={4} align="center">
-                <Button size="small" onClick={() => void openDrawing(d.id)}>继续编辑</Button>
+              <Flex gap={4} wrap align="center">
+                <Button size="small" onClick={() => guardDiscard(()=>openDrawing(d.id))}>继续编辑</Button>
                 <Tooltip title="重命名">
                   <Button
                     size="small"
@@ -527,8 +522,9 @@ export default function Drawio() {
   return (
     <>
       <PageShell
-        title="流程图设计"
-          extra={toolbar}
+        title="流程图设计工作台"
+        description={nativeGraph!==null?'原生流程图画布 · 本地编辑节点、连接与实验模板':'复杂图形兼容编辑器 · 保留原有图形格式'}
+        extra={toolbar}
       >
         <Flex vertical gap={10}>
           {templates}
@@ -536,6 +532,9 @@ export default function Drawio() {
         </Flex>
       </PageShell>
       {drawingListPanel}
+      {moreOpen&&<Drawer title="图形操作" open placement="bottom" size={Math.min(460,Math.round(window.innerHeight*.8))} onClose={()=>setMoreOpen(false)}>
+        <Flex gap={8} vertical>{secondaryActions}</Flex>
+      </Drawer>}
       <Modal
         open={Boolean(renaming)}
         title="重命名图形"

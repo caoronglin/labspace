@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import subprocess
+import xml.etree.ElementTree as ET
+from urllib.parse import quote
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import db
+from ..admin_research import labgo_user_request, go_detail_zh
 from ..config import settings
 from ..routers.deps import (
     safe_component as _safe_component,
@@ -23,32 +24,6 @@ router = APIRouter()
 XML_FORBIDDEN = re.compile(r"<!DOCTYPE|<!ENTITY|<script|javascript:", re.IGNORECASE)
 
 
-def _grant_user_acl(path: str) -> None:
-    """给文件服务账号（UID 1000 / labuser）授予目录读写位。
-
-    用 argv 调 setfacl，不走 shell；setfacl 不存在时静默跳过（不阻断主流程）。
-    """
-    if not shutil.which("setfacl"):
-        return
-    for args in (["-m", "u:1000:rwX", path], ["-d", "-m", "u:1000:rwX", path]):
-        try:
-            subprocess.run(["setfacl", *args], capture_output=True, timeout=5, check=False)
-        except (OSError, subprocess.SubprocessError):
-            return
-
-
-def _ensure_user_dir(user: dict[str, Any]) -> str:
-    path = _user_dir(user)
-    try:
-        os.makedirs(path, mode=0o700, exist_ok=True)
-        # Go 文件服务以 UID 1000 运行，需要写权限。
-        # 用 argv 形式而不是 shell 字符串：路径里出现空格/分号也不会被 shell 解释。
-        _grant_user_acl(path)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"无法准备个人目录: {exc}") from exc
-    return path
-
-
 # ------------------------------------------------------------------ Linux 命令库
 
 CMD_ROOT = os.getenv("LABSPACE_COMMANDS_DIR", "/opt/labspace/cmd")
@@ -58,31 +33,19 @@ _cmd_index: dict[str, dict[str, str]] | None = None
 
 def _validate_drawing_xml(content: str) -> str:
     if len(content.encode()) > settings.max_upload_bytes:
-        raise HTTPException(status_code=413, detail="图形文件过大")
+        raise HTTPException(413, "图形文件过大")
     if XML_FORBIDDEN.search(content):
-        raise HTTPException(status_code=400, detail="图形内容包含不允许的构造")
-    if "<svg" not in content and "<mxfile" not in content and "<mxGraphModel" not in content:
-        raise HTTPException(status_code=400, detail="不是有效的 draw.io 图形内容")
+        raise HTTPException(400, "图形内容包含不允许的构造")
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError:
+        raise HTTPException(400, "图形 XML 格式不完整或无效") from None
+    if root.tag.split("}")[-1] not in {"mxfile", "mxGraphModel", "svg"}:
+        raise HTTPException(400, "不是有效的流程图内容")
+    for element in root.iter():
+        if element.tag.split("}")[-1].lower() in {"script", "foreignobject"} or any(k.split("}")[-1].lower().startswith("on") for k in element.attrib):
+            raise HTTPException(400, "图形包含不安全的脚本或事件处理")
     return content
-
-
-
-def _user_dir(user: dict[str, Any]) -> str:
-    """用户在实验室文件空间中的个人目录（/srv/lab/users/<name>）。"""
-    candidates = [
-        user.get("preferred_username"),
-        user.get("name"),
-        (user.get("email") or "").split("@")[0],
-        user.get("id"),
-    ]
-    for c in candidates:
-        if c:
-            comp = _safe_component(str(c))
-            path = os.path.join(settings.users_root, comp)
-            if os.path.isdir(path):
-                return path
-    comp = _safe_component(str(user.get("email", "")).split("@")[0] or str(user.get("id")))
-    return os.path.join(settings.users_root, comp)
 
 
 # ------------------------------------------------------------------ 绘图路由
@@ -122,7 +85,8 @@ async def api_update_drawing(
     payload = await request.json()
     name = _safe_component(str(payload.get("name") or "diagram"), "diagram")
     content = _validate_drawing_xml(str(payload.get("content") or ""))
-    db.update_drawing(user["sub"], _safe_component(drawing_id, "d"), name, content)
+    if not db.update_drawing(user["sub"], _safe_component(drawing_id, "d"), name, content):
+        raise HTTPException(404, "图形不存在")
     return {"ok": True}
 
 
@@ -135,7 +99,8 @@ async def api_rename_drawing(
 ) -> dict[str, Any]:
     payload = await request.json()
     name = _safe_component(str(payload.get("name") or "diagram"), "diagram")
-    db.rename_drawing(user["sub"], _safe_component(drawing_id, "d"), name)
+    if not db.rename_drawing(user["sub"], _safe_component(drawing_id, "d"), name):
+        raise HTTPException(404, "图形不存在")
     return {"ok": True, "name": name}
 
 
@@ -149,7 +114,7 @@ async def api_download_drawing(drawing_id: str, user: dict = Depends(require_use
     return Response(
         content=row["content"],
         media_type="application/xml",
-        headers={"Content-Disposition": f'attachment; filename="{row["name"]}.drawio"'},
+        headers={"Content-Disposition": "attachment; filename=diagram.drawio; filename*=UTF-8''" + quote(str(row["name"]).removesuffix(".drawio")+".drawio",safe="")},
     )
 
 
@@ -157,7 +122,8 @@ async def api_download_drawing(drawing_id: str, user: dict = Depends(require_use
 async def api_delete_drawing(
     drawing_id: str, user: dict[str, Any] = Depends(require_user), _: None = Depends(require_csrf)
 ) -> dict[str, Any]:
-    db.delete_drawing(user["sub"], drawing_id)
+    if not db.delete_drawing(user["sub"], drawing_id):
+        raise HTTPException(404, "图形不存在")
     return {"ok": True}
 
 
@@ -177,22 +143,25 @@ async def api_export_drawing(
     name = _safe_component(str(payload.get("name") or row["name"]), "diagram")
     if not name.endswith(".drawio"):
         name += ".drawio"
-    target_dir = os.path.join(_ensure_user_dir(user), "drawio")
-    try:
-        os.makedirs(target_dir, mode=0o700, exist_ok=True)
-        _grant_user_acl(target_dir)
-        path = os.path.join(target_dir, name)
-        real = os.path.realpath(path)
-        if not real.startswith(os.path.realpath(target_dir) + os.sep):
-            raise HTTPException(status_code=400, detail="非法路径")
-        with open(real, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        os.chmod(real, 0o640)
-    except HTTPException:
-        raise
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"无法写入个人目录：{exc}") from exc
-    return {"ok": True, "path": real, "note": "已写入个人目录，可在文件管理中查看"}
+    # Go file core owns identity, ACL, quota, symlink checks and atomic publication.
+    # Never infer a home from display name, and never open a host filesystem path here.
+    home = str(user.get("email") or "").split("@", 1)[0]
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", home) or home in {".", ".."}:
+        raise HTTPException(409, "当前账号没有可用的个人文件身份，请联系管理员")
+    directory = f"{home}/drawio"
+    status, result = await labgo_user_request("POST", "/v1/files/mkdir", request, json_body={"source":"users","path":directory})
+    if status not in {200,409}:
+        raise HTTPException(status if status<500 else 502, "无法准备个人图形目录：" + go_detail_zh(str(result.get("error") or status)))
+    overwrite = payload.get("overwrite") is True
+    status, result = await labgo_user_request("POST", "/v1/files/upload", request,
+        params={"source":"users", "dir":directory, "overwrite":"1" if overwrite else "0"},
+        files={"file":(name,content.encode("utf-8"),"application/xml")})
+    if status == 409:
+        raise HTTPException(409, "同名文件已存在，需明确确认覆盖")
+    if status != 200:
+        raise HTTPException(status if status<500 else 502, "导出至个人文件失败：" + go_detail_zh(str(result.get("error") or status)))
+    entry = result.get("entry") or {}
+    return {"ok":True,"path":str(entry.get("path") or directory + "/" + name),"note":"已写入个人文件，可在文件管理中查看"}
 
 
 # ------------------------------------------------------------------ 管理端
