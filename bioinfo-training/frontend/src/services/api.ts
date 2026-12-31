@@ -178,6 +178,21 @@ export interface CourseLesson {
   progress: number;
 }
 
+export interface FormativeState {
+  answers: Record<string, number>;
+  submitted: boolean;
+  checkedReviews: string[];
+}
+
+export interface PracticeSnapshot {
+  revision: number;
+  contentKey: string;
+  state: FormativeState;
+  updatedAt?: string | null;
+}
+
+export interface PracticeResponse { canSync: boolean; record: PracticeSnapshot | null }
+
 export interface CourseModule {
   id: string;
   title: string;
@@ -247,6 +262,7 @@ export interface AssignmentSummary {
   maxScore?: number;
   status: string;
   createdBy?: string | null;
+  uploadRules?: {maxFileBytes: number; maxTotalBytes: number; maxFiles: number; acceptedFormats: string[]};
 }
 
 export interface DatasetSummary {
@@ -469,6 +485,12 @@ export const api = {
     request<{ ok: boolean }>(`/courses/${courseId}/lessons/${lessonId}`, { method: 'DELETE' }),
   completeCourseLesson: (courseId: string, lessonId: string, completed: boolean) =>
     request<{ ok: boolean; completed: boolean; progress: number }>(`/courses/${courseId}/lessons/${lessonId}/progress`, { method: 'POST', body: { completed } }),
+  coursePractice: (courseId: string, moduleId: string) =>
+    request<PracticeResponse>(`/courses/${courseId}/modules/${moduleId}/practice-state`),
+  saveCoursePractice: (courseId: string, moduleId: string, expectedRevision: number, contentKey: string, state: FormativeState) =>
+    request<PracticeResponse>(`/courses/${courseId}/modules/${moduleId}/practice-state`, {
+      method: 'PUT', body: { expectedRevision, contentKey, state },
+    }),
   deleteCourse: (id: string) =>
     request<{ ok: boolean }>(`/courses/${id}`, { method: 'DELETE' }),
   courseCategories: () =>

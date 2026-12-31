@@ -11,6 +11,7 @@ import json
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
+from .submission_rules import file_key
 
 TEXT_READ_LIMIT = 8 * 1024 * 1024
 BAM_READ_LIMIT = 256 * 1024
@@ -232,13 +233,13 @@ def grade_submission(
 
     by_name: dict[str, tuple[str, Path]] = {}
     for name, path in files:
-        by_name.setdefault(Path(name).name.lower(), (name, path))
+        by_name.setdefault(file_key(name), (name, path))
 
     checks: list[Check] = []
     required = [str(item).strip() for item in (required_files or []) if str(item).strip()]
     if required:
         for required_name in required:
-            match = by_name.get(Path(required_name).name.lower())
+            match = by_name.get(file_key(required_name))
             checks.append(
                 Check(
                     f"必需文件 {required_name}",

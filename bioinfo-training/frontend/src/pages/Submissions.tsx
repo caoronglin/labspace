@@ -77,7 +77,6 @@ export default function SubmissionsPage() {
   const [reviewing, setReviewing] = useState<Submission | null>(null);
   const [score, setScore] = useState<number | null>(null);
   const [feedback, setFeedback] = useState('');
-  const [missingFiles, setMissingFiles] = useState<string[]>([]);
 
   const assignmentsQuery = useQuery({
     queryKey: ['assignments'],
@@ -137,7 +136,6 @@ export default function SubmissionsPage() {
       });
       setFileList([]);
       setNotes('');
-      setMissingFiles([]);
       void queryClient.invalidateQueries({ queryKey: ['submissions'] });
     },
     onError: (error: unknown) => {
@@ -170,13 +168,13 @@ export default function SubmissionsPage() {
 
   const selectedAssignment = assignmentId ? assignmentMap.get(assignmentId) : undefined;
   const requiredFiles = useMemo(() => selectedAssignment?.requiredFiles ?? [], [selectedAssignment]);
+  const uploadRules = selectedAssignment?.uploadRules ?? {maxFileBytes:256*1024**2,maxTotalBytes:512*1024**2,maxFiles:20,acceptedFormats:[]};
+  const fileKey = (value: string) => (value.trim().split(/[\\/]/).pop() || '').toLowerCase();
 
-  /** 校验必交文件：已上传文件名与要求名匹配（完全一致或包含要求名） */
+  /** 与服务端评分使用相同的文件名规则，不接受仅包含要求名的伪匹配。 */
   const missingRequiredFiles = useMemo(() => {
-    const uploaded = fileList.map((item) => item.name);
-    return requiredFiles.filter(
-      (required) => !uploaded.some((name) => name === required || name.includes(required)),
-    );
+    const names = new Set(fileList.map((item) => fileKey(item.name)));
+    return requiredFiles.filter((name) => !names.has(fileKey(name)));
   }, [fileList, requiredFiles]);
 
   const handleSubmit = () => {
@@ -188,16 +186,27 @@ export default function SubmissionsPage() {
     fileList.forEach((item) => {
       if (item.originFileObj) files.push(item.originFileObj);
     });
-    if (files.length === 0) {
-      message.warning('请至少上传一个结果文件');
+    if (files.length === 0 && !notes.trim()) {
+      message.warning('请上传结果文件或填写作业说明');
+      return;
+    }
+    if (files.length > uploadRules.maxFiles || files.reduce((total, f) => total+f.size,0) > uploadRules.maxTotalBytes) {
+      message.error('附件数量或总大小超出本次提交限制');
+      return;
+    }
+    const names = files.map((f) => fileKey(f.name));
+    if (new Set(names).size !== names.length) {
+      message.error('同次提交不能包含同名附件');
+      return;
+    }
+    if (files.some((file) => file.size>uploadRules.maxFileBytes || (uploadRules.acceptedFormats.length && !uploadRules.acceptedFormats.some((ext) => file.name.toLowerCase().endsWith(ext))))) {
+      message.error('有附件的格式或大小不符合所选作业要求');
       return;
     }
     if (missingRequiredFiles.length > 0) {
-      setMissingFiles(missingRequiredFiles);
       message.error(`还缺少 ${missingRequiredFiles.length} 个必交文件，请先补齐后再提交`);
       return;
     }
-    setMissingFiles([]);
     createMutation.mutate({ assignmentId, notes: notes.trim(), files });
   };
 
@@ -206,7 +215,6 @@ export default function SubmissionsPage() {
     setAssignmentId(submission.assignmentId);
     setNotes('');
     setFileList([]);
-    setMissingFiles([]);
     window.setTimeout(() => document.getElementById('submission-form')?.scrollIntoView({ behavior: 'smooth' }), 0);
   };
 
@@ -450,7 +458,7 @@ export default function SubmissionsPage() {
                       </Typography.Text>
                       <Space orientation="vertical" size={4} style={{ width: '100%', marginTop: 6 }}>
                         {requiredFiles.map((file) => {
-                          const uploaded = fileList.some((item) => item.name === file || item.name.includes(file));
+                          const uploaded = fileList.some((item) => fileKey(item.name) === fileKey(file));
                           return (
                             <Space size={6} key={file}>
                               <Tag color={uploaded ? 'green' : 'orange'}>
@@ -465,15 +473,15 @@ export default function SubmissionsPage() {
                       </Space>
                     </div>
                   ) : null}
-                  {missingFiles.length > 0 ? (
+                  {missingRequiredFiles.length > 0 ? (
                     <Alert
                       type="warning"
                       showIcon
                       style={{ marginTop: 10 }}
-                      title={`还缺少 ${missingFiles.length} 个必交文件`}
+                      title={`还缺少 ${missingRequiredFiles.length} 个必交文件`}
                       description={
                         <span style={{ fontSize: 12 }}>
-                          缺少：{missingFiles.join('、')}。请先上传这些文件再提交。
+                          缺少：{missingRequiredFiles.join('、')}。请先上传这些文件再提交。
                         </span>
                       }
                     />
@@ -486,16 +494,26 @@ export default function SubmissionsPage() {
                   </Typography.Text>
                   <Upload.Dragger
                     multiple
+                    accept={uploadRules.acceptedFormats.join(',') || undefined}
                     fileList={fileList}
-                    beforeUpload={() => false}
-                    onChange={({ fileList: next }) => setFileList(next.slice(-20))}
+                    beforeUpload={(file) => {
+                      if (file.size > uploadRules.maxFileBytes || (uploadRules.acceptedFormats.length && !uploadRules.acceptedFormats.some((ext) => file.name.toLowerCase().endsWith(ext)))) {
+                        message.error(`${file.name} 的格式或大小不符合要求`);
+                        return Upload.LIST_IGNORE;
+                      }
+                      return false;
+                    }}
+                    onChange={({ fileList: next }) => {
+                      if (next.length > uploadRules.maxFiles) { message.warning(`最多选择 ${uploadRules.maxFiles} 个附件`); return; }
+                      setFileList(next);
+                    }}
                     style={{ marginTop: 6 }}
                   >
                     <p className="ant-upload-drag-icon">
                       <InboxOutlined />
                     </p>
                     <p className="ant-upload-text">点击或拖拽文件到此处上传</p>
-                    <p className="ant-upload-hint">支持多文件，单次最多保留 20 个附件</p>
+                    <p className="ant-upload-hint">单文件 {formatBytes(uploadRules.maxFileBytes)}，累计 {formatBytes(uploadRules.maxTotalBytes)}，最多 {uploadRules.maxFiles} 个附件{uploadRules.acceptedFormats.length ? `；格式：${uploadRules.acceptedFormats.join('、')}` : ''}</p>
                   </Upload.Dragger>
                 </div>
 

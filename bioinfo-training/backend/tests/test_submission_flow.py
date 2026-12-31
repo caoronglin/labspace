@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import db as database
-from app.models import (Assignment, AuditEvent, Course, CourseEnrollment, CourseModule, Lab,
+from app.models import (Assignment, AuditEvent, Course, CourseEnrollment, CourseModule, CoursePracticeRecord, Lab,
                         LearningProgress, Lesson, Submission, SubmissionFile, SubmissionReview, User, UserRole)
 from app.routers import courses, labs, submissions
 from app.security import current_user, require_csrf
@@ -26,7 +26,7 @@ def compile_jsonb_sqlite(_type, _compiler, **_kw):
 @pytest.fixture
 def classroom(tmp_path, monkeypatch):
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    tables = [i.__table__ for i in (User, UserRole, Course, CourseModule, Lesson, CourseEnrollment,
+    tables = [i.__table__ for i in (User, UserRole, Course, CourseModule, Lesson, CourseEnrollment, CoursePracticeRecord,
                                     Lab, Assignment, Submission, SubmissionFile, SubmissionReview,
                                     AuditEvent, LearningProgress)]
     database.Base.metadata.create_all(engine, tables=tables)
@@ -209,3 +209,80 @@ def test_dashboard_omits_archived_courses_and_keeps_next_lesson(classroom):
     assert cards[0]["nextLessonId"]==str(lesson.id)
     assert cards[0]["nextLessonTitle"]=="Next lesson"
     assert len(_enrolled_learning(db,user,teaching=True)[1])==2
+
+
+def test_formative_snapshot_is_private_versioned_and_never_a_grade(classroom):
+    db, client, user, course, *_ = classroom
+    course.is_public = True
+    module = CourseModule(course_id=course.id, title="Formative", position=1)
+    db.add(module); db.commit()
+    path = f"/api/v1/courses/{course.id}/modules/{module.id}/practice-state"
+    data = {"expectedRevision":0,"contentKey":"quiz-v1","state":{"answers":{"q1":1},"submitted":True,"checkedReviews":["复习"]}}
+    assert client.get(path).json() == {"canSync":False,"record":None}
+    assert client.put(path,json=data).status_code == 403
+    db.add(CourseEnrollment(course_id=course.id,user_id=user.id)); db.commit()
+    assert client.put(path,json={**data,"state":{**data["state"],"score":100}}).status_code == 422
+    saved = client.put(path,json=data)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["record"]["revision"] == 1
+    assert client.put(path,json=data).status_code == 409
+    assert client.get(path).json()["record"]["state"] == data["state"]
+    assert db.scalar(select(func.count()).select_from(SubmissionReview)) == 0
+    assert db.scalar(select(func.count()).select_from(LearningProgress)) == 0
+    other = User(external_id="other-practice",username="other")
+    db.add(other); db.flush()
+    db.add(CourseEnrollment(course_id=course.id,user_id=other.id)); db.commit()
+    client.app.dependency_overrides[current_user] = lambda: other
+    assert client.get(path).json() == {"canSync":True,"record":None}
+    assert client.put(path,json={**data,"expectedRevision":1}).status_code == 409
+    assert client.put(path,json=data).status_code == 200
+    client.app.dependency_overrides[current_user] = lambda: user
+    assert client.get(path).json()["record"]["revision"] == 1
+    assert client.put(path,json={**data,"expectedRevision":1}).json()["record"]["revision"] == 2
+    course.status = "archived"; db.commit()
+    assert client.get(path).status_code == 404
+
+
+def test_teacher_assignment_creation_respects_course_owner_and_lab_parent(classroom):
+    db, client, user, course, *_ = classroom
+    assert client.post("/api/v1/assignments", json={"title":"Task","courseId":str(course.id)}).status_code == 403
+    user.primary_role = "instructor"
+    db.commit()
+    assert client.post("/api/v1/assignments", json={"title":"Task","courseId":str(course.id)}).status_code == 403
+    assert client.post("/api/v1/labs", json={"slug":"bad","title":"Bad","courseId":str(course.id)}).status_code == 403
+    course.instructor_id = user.id
+    other = Course(code="other", title="Other", instructor_id=user.id, status="published")
+    db.add(other); db.flush()
+    lab = Lab(slug="for-course", title="Lab", course_id=course.id)
+    db.add(lab); db.commit()
+    assert client.post("/api/v1/assignments",json={"title":"Task","labId":str(lab.id),"courseId":str(other.id)}).status_code == 422
+    assert client.post("/api/v1/assignments",json={"title":"Task","maxScore":0}).status_code == 422
+    assert client.get("/api/v1/assignments?lab_id=invalid").status_code == 422
+    created=client.post("/api/v1/assignments",json={"title":"Task","labId":str(lab.id)})
+    assert created.status_code == 200, created.text
+    assert created.json()["courseId"] == str(course.id)
+
+
+def test_assignment_upload_contract_validates_before_committing(classroom):
+    db, client, user, course, task, root = classroom
+    lab = Lab(slug="limit", title="Limited", course_id=course.id,
+              submission_requirements={"accepted_formats":[".txt"],"max_file_size_mb":1})
+    db.add(lab); db.flush()
+    task.lab_id = lab.id
+    task.required_files = ["results/report.txt"]
+    db.add(CourseEnrollment(user_id=user.id, course_id=course.id)); db.commit()
+    result = client.get("/api/v1/assignments").json()["items"][0]
+    assert result["uploadRules"]["maxFileBytes"] == 1024*1024
+    assert result["uploadRules"]["acceptedFormats"] == [".txt"]
+    def upload(parts):
+        return client.post("/api/v1/submissions",data={"assignment_id":str(task.id)},
+                           files=[("files",(name,data,"text/plain")) for name,data in parts])
+    for parts, code in [([("my-report.txt",b"x")],422),
+                        ([("report.txt",b"x"),("other.md",b"y")],422),
+                        ([("report.txt",b"x"*(1024*1024+1))],413)]:
+        assert upload(parts).status_code==code
+        assert db.scalar(select(func.count()).select_from(Submission))==0
+        assert not any(p.is_file() for p in root.rglob("*"))
+    good = upload([("REPORT.TXT",b"valid report")])
+    assert good.status_code == 200, good.text
+    assert db.scalar(select(func.count()).select_from(Submission)) == 1

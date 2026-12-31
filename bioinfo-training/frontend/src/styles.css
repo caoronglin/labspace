@@ -3429,6 +3429,7 @@ html { scroll-padding-top: 72px; }
 .bio-step-knowledge { display: grid; gap: 9px; padding: 12px; margin-top: 14px; border: 1px solid var(--bio-border); border-radius: 8px; background: var(--bio-code-bg); }
 .bio-step-knowledge .ant-radio-group { display: flex; flex-direction: column; gap: 8px; }
 .bio-step-knowledge .ant-radio-wrapper { min-height: 40px; align-items: start; margin: 0; }
+.bio-practice-sync { display: grid; gap: 8px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--bio-border); border-radius: 10px; background: var(--bio-surface); }
 /* Route links must inherit menu text, not the normal AntD primary button seed.
    Explicitly preserve text contrast over dark translucent sidebar surfaces. */
 .bio-shell-sider .ant-menu-item:not(.ant-menu-item-selected),

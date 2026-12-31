@@ -708,6 +708,8 @@ export default function CourseDetailPage() {
                     <RnaseqPracticePanel
                       key={`${user?.id ?? "anonymous"}:${course.code}-${activeModule.id}`}
                       courseId={course.id}
+                      moduleId={activeModule.id}
+                      enrolled={course.enrolled}
                       modulePosition={activeModule.position}
                       courseCode={course.code}
                       practice={

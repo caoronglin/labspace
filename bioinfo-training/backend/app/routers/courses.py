@@ -10,6 +10,7 @@ from pydantic import BaseModel, StrictBool
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from .. import course_practice
 from ..learning_access import available_assignments, available_course_ids, enrolled_ids
 from ..models import (
     Assignment,
@@ -531,6 +532,20 @@ def enroll(
         db.add(CourseEnrollment(course_id=course.id, user_id=user.id))
         db.commit()
     return {"ok": True, "courseId": str(course.id)}
+
+
+@router.get("/{course_id}/modules/{module_id}/practice-state")
+def practice_state(course_id: uuid.UUID, module_id: uuid.UUID, db: Session = Depends(get_db),
+                   user: User = Depends(current_user)) -> dict:
+    can_sync = course_practice.access(db, user, course_id, module_id)
+    return course_practice.view(db, user.id, module_id, can_sync)
+
+
+@router.put("/{course_id}/modules/{module_id}/practice-state")
+def save_practice_state(course_id: uuid.UUID, module_id: uuid.UUID, payload: course_practice.PracticeSave,
+                        db: Session = Depends(get_db), user: User = Depends(current_user),
+                        _: None = Depends(require_csrf)) -> dict:
+    return course_practice.save(db, user, course_id, module_id, payload)
 
 
 class LessonProgress(BaseModel):
