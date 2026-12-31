@@ -3617,6 +3617,9 @@ html[data-wallpaper='true'] .ant-card {background:var(--d509-surface);}
 .d509-workspace-panel {min-width:0;}
 body {background-attachment:scroll;}
 /* Original homepage layout; scope refinements to the restored dashboard. */
+.d509-original-home .d509-hero {--hero-scrim:.66;}
+.d509-original-home .d509-hero .ant-typography-secondary {color:rgba(255,255,255,.84);}
+.d509-original-home .d509-hero .ant-input::placeholder {color:rgba(255,255,255,.84);}
 .d509-original-home .lab-service-card {transition:transform .18s ease,box-shadow .18s ease;}
 .d509-original-home :is(.d509-tile,.lab-service-card > a):focus-visible {outline:2px solid var(--d509-brand);outline-offset:-3px;border-radius:inherit;}
 .d509-original-home .d509-tile {color:var(--d509-text);text-decoration:none;}

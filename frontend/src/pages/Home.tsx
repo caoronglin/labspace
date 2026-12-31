@@ -210,7 +210,7 @@ function useHeroBackdrop(): CSSProperties {
     img.onload = () => {
       // 显式 string：下面会赋 hsl() 模板串，不能让它锁成字面量类型
       let accent: string = palette.brand.blue200;
-      let scrim = 0.58;
+      let scrim = 0.66;
       try {
         const size = 32;
         const canvas = document.createElement("canvas");
@@ -243,7 +243,7 @@ function useHeroBackdrop(): CSSProperties {
           }
           if (n > 0) {
             // 亮图需要更重的压暗层，暗图保留更多画面细节
-            scrim = Math.min(0.74, Math.max(0.36, 0.8 - (lum / n) * 0.55));
+            scrim = 0.66 + (lum / n) * 0.12;
           }
           let best = -1;
           let bestWeight = 0;
