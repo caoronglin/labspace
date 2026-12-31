@@ -256,12 +256,12 @@ export const api = {
       body: JSON.stringify(body),
     }),
   touchRecent: (id: string) => request<{ ok: boolean }>(`/api/recent/${id}`, { method: 'POST' }),
-  search: (q: string, categories = 'general', scope: 'web' | 'local' | 'all' = 'web', page = 1, pageSize = 30) =>
+  search: (q: string, categories = 'general', scope: 'web' | 'local' | 'all' = 'web', page = 1, pageSize = 30, signal?: AbortSignal) =>
     request<SearchResponse>(
-      `/api/search?q=${encodeURIComponent(q)}&categories=${encodeURIComponent(categories)}&scope=${scope}&page=${page}&pageSize=${pageSize}`,
+      `/api/search?q=${encodeURIComponent(q)}&categories=${encodeURIComponent(categories)}&scope=${scope}&page=${page}&pageSize=${pageSize}`, { signal },
     ),
-  suggest: (q: string, limit = 10) =>
-    request<{ suggestions: string[]; hot: string[] }>(`/api/search/suggest?q=${encodeURIComponent(q)}&limit=${limit}`),
+  suggest: (q: string, limit = 10, signal?: AbortSignal) =>
+    request<{ suggestions: string[]; hot: string[] }>(`/api/search/suggest?q=${encodeURIComponent(q)}&limit=${limit}`, { signal }),
   searchCategories: () =>
     request<{ categories: { value: string; label: string; hint: string }[]; default: string }>(
       '/api/search/categories',

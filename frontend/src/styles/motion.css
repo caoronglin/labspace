@@ -197,6 +197,12 @@
     scroll-behavior: auto !important;
   }
 
+  /* rc-trigger moves an offscreen popup to zero to measure its offset.
+     Even a 1ms inset transition reports the old rectangle in that frame. */
+  :is(.ant-select-dropdown,.ant-dropdown,.ant-picker-dropdown,.ant-popover,.ant-tooltip,.ant-menu-submenu-popup) {
+    transition: none !important;
+  }
+
   .d509-enter,
   .ant-layout-content > *:not(.d509-enter):not(.d509-stagger),
   .d509-stagger > *,

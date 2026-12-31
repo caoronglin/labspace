@@ -92,8 +92,13 @@ const PRESET_GLYPHS: Record<string, React.ReactNode> = {
 
 export default function PlotStudio({embedded=false,handoff}: {embedded?:boolean;handoff?:PlotHandoffPayload} = {}) {
   const { message } = App.useApp();
-  const [params] = useSearchParams();
+  const [params,setParams] = useSearchParams();
   const [colorOpen, setColorOpen] = useState(false);
+  const linkedColors = !embedded && params.get('panel') === 'colors';
+  const closeColors = () => {
+    setColorOpen(false);
+    if (linkedColors) { const next = new URLSearchParams(params); next.delete('panel'); setParams(next,{replace:true}); }
+  };
   const [dataFileOpen, setDataFileOpen] = useState(false);
   const [chartGroup,setChartGroup]=useState('');
   const queryClient = useQueryClient();
@@ -617,8 +622,8 @@ export default function PlotStudio({embedded=false,handoff}: {embedded?:boolean;
       />
 
       <PlotColorModal
-        open={colorOpen}
-        onClose={() => setColorOpen(false)}
+        open={colorOpen || linkedColors}
+        onClose={closeColors}
         palette={palette}
         customColors={customColors}
         onApply={(nextPalette, colors) => {

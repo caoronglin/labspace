@@ -151,6 +151,9 @@ async def api_daily_papers_refresh(
 #: 历史重定向命中计数（进程内）。目的是「敢不敢删」，不是精确统计 ——
 #: 重启归零没关系，运维看的是「一天里还有没有在跳」。
 _LEGACY_HITS: dict[str, int] = {}
+# Only aggregate documented static aliases: no user identifiers, query strings or arbitrary metric labels.
+_LEGACY_PATHS = frozenset({"/services", "/nav", "/favorites", "/drawings", "/baserow", "/translation",
+                           "/agent/hub", "/network", "/colors", "/papers", "/index.html"})
 
 @router.post("/api/legacy-hit")
 async def api_legacy_hit(request: Request) -> Response:
@@ -162,8 +165,8 @@ async def api_legacy_hit(request: Request) -> Response:
         body = await request.json()
     except Exception:  # noqa: BLE001 - 打点坏数据不该报错
         body = {}
-    path = str((body or {}).get("path") or "")[:200]
-    if path:
+    path = body.get("path") if isinstance(body, dict) else None
+    if isinstance(path, str) and path in _LEGACY_PATHS:
         _LEGACY_HITS[path] = _LEGACY_HITS.get(path, 0) + 1
     return Response(status_code=204)
 

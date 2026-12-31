@@ -152,11 +152,12 @@ export function renderFilterCard(deps: FilesDeps, showSourceTabs = false) {
     source, setSource, setDir, setQ, setPersonalScope, listableSources,
     isPersonal, personalScope, homePath, sharedWith,
     stats, activeSource, isSharedView, sourceWritable, writable,
-    viewMode, setViewMode, q, breadcrumb, parentDir, canGoUp,
+    viewMode, setViewMode, q, focus, clearFocus, breadcrumb, parentDir, canGoUp,
   } = deps;
   return (
       <Card size="small">
         <Flex vertical gap={12}>
+          {focus && <Alert type="info" showIcon title="按完整路径定位" description={focus} action={<Button size="small" onClick={clearFocus}>显示目录</Button>}/> }
           <Flex justify="space-between" align="center" wrap gap={12}>
             <Space size={8} wrap>
               {showSourceTabs ? <Space wrap role="group" aria-label="文件空间">

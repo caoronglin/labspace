@@ -31,6 +31,7 @@ export function useFilesState() {
   function changeParam(key:string,value:string){
     const existed=Boolean(pending.current);
     const next=pending.current??new URLSearchParams(latestParams.current);
+    if (['q','source','dir'].includes(key)) next.delete('focus');
     if(value)next.set(key,value);else next.delete(key);
     pending.current=next;
     if(existed)return;
@@ -45,6 +46,7 @@ export function useFilesState() {
   const source=urlParams.get('source')||'users';
   const dir=urlParams.get('dir')||'';
   const q=urlParams.get('q')||'';
+  const focus=urlParams.get('focus')||'';
   const rawSort=urlParams.get('sort') as FileSortKey|null;
   const sortKey:FileSortKey=rawSort&&SORT_KEYS.includes(rawSort)?rawSort:'name';
   const order:'asc'|'desc'=urlParams.get('order')==='desc'?'desc':'asc';
@@ -101,7 +103,7 @@ export function useFilesState() {
   useEffect(() => {
     setSelectedKeys([]);
     setViewPage(1);
-  }, [source, dir, q, personalScope]);
+  }, [source, dir, q, focus, personalScope]);
   useEffect(()=>setViewPage(1),[viewMode,sortKey,order]);
 
   useEffect(() => {
@@ -215,6 +217,10 @@ export function useFilesState() {
   // viewEntries 会按本人主目录过滤，把整棵共享目录过滤成空列表。
   const dirInSharedTree = Boolean(isPersonal && dir && sharedRootOf(dir));
   const isSharedView = isPersonal && (personalScope === 'shared' || dirInSharedTree);
+  const clearFocus=()=>{
+    changeParam('focus','');
+    if (isSharedView && dir && !dirInSharedTree) changeParam('dir','');
+  };
   useEffect(() => {
     if (dirInSharedTree && personalScope !== 'shared') setPersonalScope('shared');
   }, [dirInSharedTree, personalScope]);
@@ -316,6 +322,7 @@ export function useFilesState() {
   }, [isSharedView, baseDir, sharedWith, sortKey, order, entries, entryAccess]);
 
   const rows = useMemo(() => {
+    if (focus) return viewEntries.filter(e => e.path === focus);
     if (searching) {
       const found = viewEntries.filter(
         (e) => e.path && (e.name.toLowerCase().includes(keyword) || e.path.toLowerCase().includes(keyword)),
@@ -323,7 +330,7 @@ export function useFilesState() {
       return found;
     }
     return isSharedView && !baseDir ? sharedRootRows : children;
-  }, [searching, children, viewEntries, keyword, isSharedView, baseDir, sharedRootRows]);
+  }, [focus, searching, children, viewEntries, keyword, isSharedView, baseDir, sharedRootRows]);
 
   const orderedRows=useMemo(()=>viewMode!=='timeline'?rows:[...rows].sort((a,b)=>{
     const by=['public','genomes'].includes(source)?'created':'modified';
@@ -517,7 +524,7 @@ export function useFilesState() {
 
   return {
     message, modal, qc, navigate, isAdmin,
-    source, setSource, dir, setDir, q, setQ, personalScope, setPersonalScope,
+    source, setSource, dir, setDir, q, setQ, focus, clearFocus, personalScope, setPersonalScope,
     sortKey, setSortKey, order, setOrder,
     viewMode, setViewMode,
     sources, listableSources, list, entries, viewEntries,

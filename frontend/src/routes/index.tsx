@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom';
+import { Route, Routes, useLocation, type Location } from 'react-router-dom';
 import { Card, Flex, Skeleton, Typography } from 'antd';
 import AppLayout from '../app/AppLayout';
 import { useAuth } from '../app/AuthContext';
@@ -80,25 +80,6 @@ function RequireAdmin({ children }: { children: React.ReactNode }) {
  * 这里把 `tool` 参数换成路径，其余参数（例如 `drawing=<id>`）原样带过去，
  * 否则「继续编辑某个图形」的旧链接会落在空白画布上。
  */
-function ToolsRedirect() {
-  const location = useLocation();
-  const query = new URLSearchParams(location.search);
-  const tool = query.get('tool');
-  // 兼容旧工具深链：只保留白名单目标，未知参数仍回流程图设计。
-  const toolPaths: Record<string, string> = { plot: '/plot', genomes: '/genomes', drawio: '/drawio' };
-  const target = toolPaths[tool || ''] || '/drawio';
-  query.delete('tool');
-  const rest = query.toString();
-  return <Navigate to={rest ? `${target}?${rest}` : target} replace />;
-}
-
-function GenomesRedirect() {
-  const location = useLocation();
-  const query = new URLSearchParams(location.search);
-  query.set('tab','reference');
-  return <Navigate to={'/genome-browser?' + query.toString()} replace />;
-}
-
 function Result403({ what = 'lab-admin 管理员' }: { what?: string }) {
   return (
     <div style={{ padding: 24 }}>
@@ -121,7 +102,7 @@ function WorkspaceRoutes({location}:{location:Location}){
             {/* 历史重定向债：统一在 routes/legacyRedirects.tsx 登记 + 埋点，
                 攒够 30 天零命中就删表里那一行，路由表不用动。 */}
             {LEGACY_REDIRECTS.map((item) => (
-              <Route key={item.from} path={item.from} element={<LegacyRedirectRoute item={item} />} />
+              <Route key={item.from} path={item.from} element={<LegacyRedirectRoute />} />
             ))}
             <Route path="/services/:id" element={<ServiceDetail />} />
             <Route path="/embed/:id" element={<EmbedPage />} />
@@ -132,7 +113,7 @@ function WorkspaceRoutes({location}:{location:Location}){
             <Route path="/lab" element={<Lab />} />
             {/* 科研工具拆成三个独立页面；旧地址 /tools?tool=… 曾出现在收藏、
                 Agent 回复和帮助文档里，必须重定向而不是 404。 */}
-            <Route path="/tools" element={<ToolsRedirect />} />
+            <Route path="/tools" element={<LegacyRedirectRoute />} />
             <Route path="/drawio" element={<Drawio />} />
             {/* 我的图形已并入流程图页的右侧面板；旧书签直接打开面板。 */}
             <Route path="/plot" element={<PlotStudio />} />
@@ -148,7 +129,7 @@ function WorkspaceRoutes({location}:{location:Location}){
             <Route path="/agent" element={<Agent />} />
             {/* 能力中心已并入 /agent：旧深链重定向，避免外部链接失效 */}
             <Route path="/databases" element={<Databases />} />
-            <Route path="/genomes" element={<GenomesRedirect />} />
+            <Route path="/genomes" element={<LegacyRedirectRoute />} />
             <Route path="/bio-tools" element={<BioTools />} />
             <Route path="/primer" element={<PrimerEntry />} />
             <Route path="/genome-browser" element={<GenomeBrowser />} />
