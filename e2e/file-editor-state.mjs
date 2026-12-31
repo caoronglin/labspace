@@ -9,7 +9,7 @@ try {
  const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
  const file={id:'fixture',source:'public',path:'report.txt',name:'report.txt',dir:false,canEditText:true,size:50000,created:'2026-12-01T00:00:00Z',modified:'2026-12-01T00:00:00Z'};
  const requests=[];
- page.setDefaultTimeout(10000);
+ page.setDefaultTimeout(20000);
  await page.route('**/api/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    let payload={}; let status=200;
@@ -28,7 +28,16 @@ try {
  await page.getByText('在线编辑',{exact:true}).click();
  const input=page.getByRole('textbox',{name:'文件内容'});
  await input.waitFor();
- const bounds=await page.getByRole('dialog').boundingBox();
+ // Measure the exact dialog containing the editor using its actual DOM rect.
+ // Headless Chromium versions can stall Playwright's protocol boundingBox
+ // query on the large textarea dialog after opening; this still asserts the
+ // same physical viewport boundary without involving another modal.
+ const bounds=await input.evaluate((element)=>{
+   const dialog=element.closest('[role="dialog"]');
+   if(!dialog)return null;
+   const rect=dialog.getBoundingClientRect();
+   return {x:rect.x,width:rect.width};
+ });
  assert.ok(bounds && bounds.x>=-1 && bounds.x+bounds.width<=width+1,JSON.stringify(bounds));
  assert.equal(await input.inputValue(),'line\n'.repeat(12000));
  assert.ok(await page.getByRole('dialog').locator('[aria-hidden=true] div').count()<100);
