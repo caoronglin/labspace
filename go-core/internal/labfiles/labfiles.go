@@ -303,6 +303,8 @@ type Registry struct {
 	aclPath string
 	acl     ACL
 	mu      sync.RWMutex
+	// Full scans publish in order, preventing an older snapshot from winning.
+	scanMu  sync.Mutex
 	entries map[string]Entry
 	// trMu 只保护回收站清单的读改写；顺序必须是 trMu -> mu，见 trash.go。
 	trMu sync.Mutex
@@ -332,16 +334,24 @@ func (r *Registry) Root() string { return r.root }
 
 // Scan re-indexes the tree from disk.
 func (r *Registry) Scan() error {
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
 	entries := map[string]Entry{}
 	for _, src := range Sources() {
 		base := filepath.Join(r.root, src.ID)
 		if _, err := os.Stat(base); err != nil {
-			continue
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return storageError("stat source root", err)
 		}
 		births := birthTimes(base)
 		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
+				return err
 			}
 			rel, rerr := filepath.Rel(base, p)
 			if rerr != nil {
@@ -350,7 +360,10 @@ func (r *Registry) Scan() error {
 			if rel == "." {
 				info, ierr := d.Info()
 				if ierr != nil {
-					return nil
+					if errors.Is(ierr, os.ErrNotExist) {
+						return nil
+					}
+					return ierr
 				}
 				actual := info.ModTime().UTC().Format(time.RFC3339)
 				rootEntry := Entry{
@@ -370,7 +383,10 @@ func (r *Registry) Scan() error {
 			}
 			info, ierr := d.Info()
 			if ierr != nil {
-				return nil
+				if errors.Is(ierr, os.ErrNotExist) {
+					return nil
+				}
+				return ierr
 			}
 			size := info.Size()
 			if d.IsDir() {
@@ -388,7 +404,7 @@ func (r *Registry) Scan() error {
 			return nil
 		})
 		if err != nil {
-			return err
+			return storageError("scan source tree", err)
 		}
 	}
 	r.mu.Lock()
@@ -663,23 +679,31 @@ func (r *Registry) Scopes(identity Identity) []Scope {
 // Visible lists the entries of one source that the identity may see.
 func (r *Registry) Visible(identity Identity, source string) []Entry {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
 	out := []Entry{}
+	rules := r.rulesFor(identity)
+	canEntry := func(e Entry, action string) bool {
+		if e.Source == "users" && !r.personalAccessLocked(identity, e.Path, action) {
+			return false
+		}
+		ok, _ := decide(rules, e.Source, e.Path, action, identity.Admin)
+		return ok
+	}
 	for _, e := range r.entries {
 		if e.Source != source {
 			continue
 		}
 		if e.Path == "" {
-			if r.can(identity, e, "list") {
+			if canEntry(e, "list") {
 				out = append(out, e)
 			}
 			continue
 		}
-		if r.can(identity, e, "read") {
-			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && r.can(identity, e, "modify")
+		if canEntry(e, "read") {
+			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && canEntry(e, "modify")
 			out = append(out, e)
 		}
 	}
+	r.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Path == "" {
 			return true
@@ -689,7 +713,7 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 		}
 		return out[i].Path < out[j].Path
 	})
-	r.fillDirSizesLocked(out)
+	fillVisibleDirSizes(out)
 	return out
 }
 
@@ -2576,30 +2600,23 @@ func (r *Registry) Rename(identity Identity, id, newName string) (Entry, error) 
 	return Entry{}, ErrNotFound
 }
 
-// fillDirSizes 为一批条目里的目录累计其子树大小。
-// 直接遍历内存中的条目表（已由 Scan 建立），不做磁盘 IO；
-// 只统计同一来源下以 "<path>/" 开头的文件条目，因此不会跨源串味。
-// fillDirSizesLocked 给目录条目填充子树大小。
-//
-// **调用方必须已持有 r.mu 读锁**（名字带 Locked 就是提示）。
-// 这里绝不能再自己 RLock：Go 的 RWMutex 是写者优先的——
-// 一旦有写者在排队，新的 RLock 就会阻塞，递归读锁于是永久死锁。
-// 线上表现：文件列表与 /v1/admin/file-access 全部挂死，
-// goroutine 卡在 RLock 7~9 分钟，而进程 CPU 是 0%。
-func (r *Registry) fillDirSizesLocked(entries []Entry) {
-	for i := range entries {
-		if !entries[i].Dir || entries[i].Path == "" {
+// fillVisibleDirSizes takes only entries this identity can read. A pass over
+// file ancestors replaces a full registry traversal for every directory:
+// denied descendants cannot influence visible size metadata.
+func fillVisibleDirSizes(entries []Entry) {
+	totals := make(map[string]int64)
+	for _, e := range entries {
+		if e.Dir {
 			continue
 		}
-		prefix := entries[i].Path + "/"
-		var total int64
-		for _, other := range r.entries {
-			if other.Source != entries[i].Source || other.Dir || !strings.HasPrefix(other.Path, prefix) {
-				continue
-			}
-			total += other.Size
+		for parent := path.Dir(e.Path); parent != "." && parent != ""; parent = path.Dir(parent) {
+			totals[e.Source+"\x00"+parent] += e.Size
 		}
-		entries[i].DirSize = total
+	}
+	for i := range entries {
+		if entries[i].Dir && entries[i].Path != "" {
+			entries[i].DirSize = totals[entries[i].Source+"\x00"+entries[i].Path]
+		}
 	}
 }
 

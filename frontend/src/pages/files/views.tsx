@@ -265,9 +265,9 @@ export function renderListCard(deps: FilesDeps) {
                   <Typography.Text
                     type={r.dir && !r.dirSize ? 'secondary' : undefined}
                     style={{ fontVariantNumeric: 'tabular-nums' }}
-                    title={r.dir ? '目录内所有文件的字节数之和' : undefined}
+                    title={r.dir ? '按当前权限可见的目录内文件大小之和' : undefined}
                   >
-                    {r.dir ? (r.dirSize ? formatSize(r.dirSize) : '空') : formatSize(n)}
+                    {r.dir ? (r.dirSize ? formatSize(r.dirSize) : '0 B（可见）') : formatSize(n)}
                   </Typography.Text>
                 ),
               },

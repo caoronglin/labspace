@@ -5,7 +5,8 @@ const base=process.env.LAB_PREVIEW_BASE || 'http://127.0.0.1:4487';
 if (!['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname)) throw Error('local preview only');
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN || undefined});
 try {
- const page=await browser.newPage();
+ for(const width of [390,768,1440]){
+ const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});
  const file={id:'fixture',source:'public',path:'report.txt',name:'report.txt',dir:false,canEditText:true,size:50000,created:'2026-12-01T00:00:00Z',modified:'2026-12-01T00:00:00Z'};
  const requests=[];
  page.setDefaultTimeout(10000);
@@ -27,6 +28,8 @@ try {
  await page.getByText('在线编辑',{exact:true}).click();
  const input=page.getByRole('textbox',{name:'文件内容'});
  await input.waitFor();
+ const bounds=await page.getByRole('dialog').boundingBox();
+ assert.ok(bounds && bounds.x>=-1 && bounds.x+bounds.width<=width+1,JSON.stringify(bounds));
  assert.equal(await input.inputValue(),'line\n'.repeat(12000));
  assert.ok(await page.getByRole('dialog').locator('[aria-hidden=true] div').count()<100);
  await input.fill('changed in browser');
@@ -43,5 +46,7 @@ try {
  await page.getByRole('button',{name:'更多操作'}).first().click();
  await page.getByRole('menu').last().waitFor();
  assert.equal(await page.getByText('在线编辑',{exact:true}).count(),0);
- console.log('Files page: 12001 lines, bounded gutter, cancel/discard dialog and ETag conflict guard passed');
+ console.log(width+'px Files page: 12001 lines, bounded gutter, cancel/discard dialog and ETag conflict guard passed');
+ await page.close();
+ }
 } finally {await browser.close()}
