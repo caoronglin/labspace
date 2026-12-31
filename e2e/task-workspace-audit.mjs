@@ -98,7 +98,7 @@ try{
         });
         assert.deepEqual(geometry,{contained:true,ordered:true,overlap:false});
         await home.getByRole('button',{name:'更多入口'}).click();
-        await page.getByRole('menuitem',{name:'每日论文'}).waitFor();
+        await page.getByRole('dialog',{name:'更多入口'}).getByRole('link',{name:/每日论文/}).waitFor();
         await page.keyboard.press('Escape');
         const search=home.getByRole('searchbox',{name:'搜索科研功能'});
         await search.fill('RNA');await home.getByRole('button',{name:'RNA 示例'}).waitFor();
@@ -115,7 +115,7 @@ try{
         await directory.getByText('尚未收藏服务').waitFor();
         await page.keyboard.press('Escape');await directory.waitFor({state:'hidden'});
         await home.getByRole('button',{name:'更多入口'}).click();
-        await page.getByRole('menuitem',{name:'每日论文'}).click();
+        await page.getByRole('dialog',{name:'更多入口'}).getByRole('link',{name:/每日论文/}).click();
         await page.waitForURL(u=>u.pathname==='/literature'&&u.searchParams.get('tab')==='daily');
         assert.equal(documentNavigations,1,'home deep link performed a document reload');
         console.log('Original hero / six shortcuts / service cards / role-preserving directory / search / deep links OK',width);

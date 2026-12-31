@@ -8,7 +8,6 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import {
   Alert,
-  Dropdown,
   Modal,
   Button,
   Card,
@@ -184,12 +183,12 @@ const QUICK_ENTRIES: Array<{
 // Keep the six original daily shortcuts. More specialized deep links are one
 // explicit menu away rather than replacing the home screen with a tool wall.
 const moreEntries = [
-  { type: "group" as const, label: "实验与分析", children: [
+  { label: "实验与分析", children: [
     { key: "/bio-tools?mode=plasmid", label: "质粒与克隆" },
     { key: "/genome-browser", label: "基因组工作台" },
     { key: "/plot", label: "科研绘图" },
   ]},
-  { type: "group" as const, label: "协作与写作", children: [
+  { label: "协作与写作", children: [
     { key: "/meetings", label: "组会汇报" },
     { key: "/literature?tab=daily", label: "每日论文" },
     { key: "/drawio", label: "流程图设计" },
@@ -461,6 +460,7 @@ export default function Home() {
   const qc = useQueryClient();
   const { me } = useAuth();
   const [directory, setDirectory] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [q, setQ] = useState("");
   const heroVars = useHeroBackdrop();
@@ -958,9 +958,7 @@ export default function Home() {
           <Typography.Text className="d509-section-title">
             快捷入口
           </Typography.Text>
-          <Dropdown trigger={["click"]} menu={{items: moreEntries, onClick: ({key}) => navigate(key)}}>
-            <Button type="link" size="small">更多入口</Button>
-          </Dropdown>
+          <Button type="link" size="small" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>更多入口</Button>
         </Flex>
         <div
           className="d509-stagger d509-grid d509-quick-grid"
@@ -1124,6 +1122,15 @@ export default function Home() {
           </Typography.Link>
         </Flex>
       </Flex>
+      <Modal open={moreOpen} title="更多入口" footer={null} width={540}
+        destroyOnHidden onCancel={() => setMoreOpen(false)}>
+        {moreEntries.map(group => <section key={group.label}>
+          <Typography.Title level={5}>{group.label}</Typography.Title>
+          <div className="d509-directory-list">{group.children.map(item => <div key={item.key} className="d509-directory-item">
+            <Link to={item.key} onClick={() => setMoreOpen(false)}>{item.label} <ArrowRightOutlined/></Link>
+          </div>)}</div>
+        </section>)}
+      </Modal>
       <Modal open={directory} title="应用服务目录" footer={null} width={740}
         destroyOnHidden onCancel={() => setDirectory(false)}>
         <Flex gap={8} wrap align="center" style={{ marginBottom: 12 }}>
