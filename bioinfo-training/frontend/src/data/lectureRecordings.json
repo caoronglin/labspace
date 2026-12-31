@@ -1,0 +1,452 @@
+{
+  "fasta": {
+    "title": "FASTA 结构",
+    "boundary": "序列记录的标识、长度和 GC 组成。不能从标头推断完整功能。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic fasta --variant baseline",
+        "stdout": ">ref1\nACGTGGTT\nlength=8 GC=50.0%\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic fasta --variant compare",
+        "stdout": ">ref1\nACGTGGTT\nlength=8 GC=50.0%\n>ref2\nAAAACTAA\nlength=8 GC=12.5%\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "alignment": {
+    "title": "全局与局部比对",
+    "boundary": "同一对序列，NW 与 SW 允许的端部不同。线性空位罚分只是简化模型。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic alignment --variant baseline",
+        "stdout": "A=TTACGTAA B=ACGT\nmatch=2 mismatch=-1 gap=-2\nmode=global NW\nscore=0\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic alignment --variant compare",
+        "stdout": "A=TTACGTAA B=ACGT\nmatch=2 mismatch=-1 gap=-2\nmode=local SW\nscore=8\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "blast": {
+    "title": "词种子与扩展",
+    "boundary": "严格词匹配的数量随词长改变；这里只计算双侧精确种子，不是 BLAST 搜索或 E-value。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic blast --variant baseline",
+        "stdout": "query=ACGTACGTT database=GGACGTACGTA\nword_size=3\nexact seed hits=11\nquery_pos db_pos word\n1 3 ACG\n1 7 ACG\n2 4 CGT\n2 8 CGT\n3 5 GTA\n3 9 GTA\n4 6 TAC\n5 3 ACG\n5 7 ACG\n6 4 CGT\n6 8 CGT\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic blast --variant compare",
+        "stdout": "query=ACGTACGTT database=GGACGTACGTA\nword_size=4\nexact seed hits=8\nquery_pos db_pos word\n1 3 ACGT\n1 7 ACGT\n2 4 CGTA\n2 8 CGTA\n3 5 GTAC\n4 6 TACG\n5 3 ACGT\n5 7 ACGT\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "profile": {
+    "title": "多序列比对的列统计",
+    "boundary": "改变比对成员会改变每列频率；不是完整的 Profile HMM 模型。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic profile --variant baseline",
+        "stdout": "alignment members: 3 \nposition A C G T\n1 1.0 0.0 0.0 0.0\n2 0.0 0.667 0.0 0.333\n3 0.0 0.0 1.0 0.0\n4 0.0 0.0 0.0 1.0\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic profile --variant compare",
+        "stdout": "alignment members: 5 \nposition A C G T\n1 1.0 0.0 0.0 0.0\n2 0.0 0.6 0.0 0.4\n3 0.0 0.0 1.0 0.0\n4 0.0 0.0 0.0 1.0\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "hmm": {
+    "title": "简化 Profile 模型打分",
+    "boundary": "按对齐列估计发射概率的对数优势，包含伪计数但不建模插入/删除转移，不能替代 HMMER。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic hmm --variant baseline",
+        "stdout": "alignment= ['ACGT', 'ACGT', 'ATGT'] query= ACGT \nposition base emission log2_odds\n1 A 0.571 1.193\n2 C 0.429 0.778\n3 G 0.571 1.193\n4 T 0.571 1.193\ntotal emission log2 odds=4.356\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic hmm --variant compare",
+        "stdout": "alignment= ['ACGT', 'ACGT', 'ATGT'] query= TTGA \nposition base emission log2_odds\n1 T 0.143 -0.807\n2 T 0.286 0.193\n3 G 0.571 1.193\n4 A 0.143 -0.807\ntotal emission log2 odds=-0.229\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "tree": {
+    "title": "距离计算",
+    "boundary": "JC69 的等频和等速率假设很强；单一距离不代表一棵可靠的系统树。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic tree --variant baseline",
+        "stdout": "AACCGGTT\nAACCGGTA\np-distance=0.125\nJC69=0.1367\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic tree --variant compare",
+        "stdout": "AACCGGTT\nATCCAGTA\np-distance=0.375\nJC69=0.5199\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "assembly": {
+    "title": "组装连续性",
+    "boundary": "N50 只反映长度分布，不说明组装正确性、完整性或污染。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic assembly --variant baseline",
+        "stdout": "contigs=[14, 8, 5]\ntotal=27\nN50=14 L50=1\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic assembly --variant compare",
+        "stdout": "contigs=[8, 7, 5, 4, 3]\ntotal=27\nN50=7 L50=2\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "ld": {
+    "title": "连锁不平衡",
+    "boundary": "r² 衡量等位状态相关，不证明因果变异；这里只给出已定相的单倍型。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic ld --variant baseline",
+        "stdout": "haplotypes=[(0, 0), (0, 0), (0, 0), (1, 1), (1, 1), (1, 1)]\nD=0.2500\nr^2=1.0000\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic ld --variant compare",
+        "stdout": "haplotypes=[(0, 0), (0, 0), (1, 1), (1, 1), (0, 1), (1, 0)]\nD=0.0833\nr^2=0.1111\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "tpm": {
+    "title": "表达量归一化",
+    "boundary": "TPM 先按基因长度校正、再按总和缩放；不可直接用于原始计数差异检验。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic tpm --variant baseline",
+        "stdout": "gene count length_kb TPM\n1 100 1 571428.57\n2 100 2 285714.29\n3 100 4 142857.14\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic tpm --variant compare",
+        "stdout": "gene count length_kb TPM\n1 100 1 444444.44\n2 200 2 444444.44\n3 100 4 111111.11\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "fastq": {
+    "title": "FASTQ 质量",
+    "boundary": "Phred 由错误概率定义；不能凭几条 reads 判断整个文库。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic fastq --variant baseline",
+        "stdout": "@read1\nACGTAC\n+\nIIIIII\nQ=[40, 40, 40, 40, 40, 40]\nQ30=100.00%\nmean predicted error=0.00010\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic fastq --variant compare",
+        "stdout": "@read1\nACGTAC\n+\nIIII!5\nQ=[40, 40, 40, 40, 0, 20]\nQ30=66.67%\nmean predicted error=0.16840\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "fai": {
+    "title": "FASTA 随机访问",
+    "boundary": "FAI 坐标是字节偏移，换行宽度与版本必须对应。坐标从 1 开始。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic fai --variant baseline",
+        "stdout": "chr1\t12\t6\t4\t5\n1-based chr1:1-4\nsequence=ACGT\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic fai --variant compare",
+        "stdout": "chr1\t12\t6\t4\t5\n1-based chr1:4-9\nsequence=TGGTTA\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "design": {
+    "title": "生物学重复与批次",
+    "boundary": "平衡设计使组别与批次可区分；组别完全与批次混杂时无法单独估计组效应。本例不拟合线性模型。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic design --variant baseline",
+        "stdout": "group batch1 batch2\nA 2 1\nB 1 2\ndesign: crossed groups/batches\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic design --variant compare",
+        "stdout": "group batch1 batch2\nA 3 0\nB 0 3\ndesign: group and batch fully confounded\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "splice": {
+    "title": "CIGAR 与剪接",
+    "boundary": "N 消耗参考坐标但不消耗 read，表示跳过参考区间；CIGAR 本身不是基因表达定量。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic splice --variant baseline",
+        "stdout": "CIGAR=5S95M\nread bases=100\nreference span=95\nskipped=0\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic splice --variant compare",
+        "stdout": "CIGAR=50M2000N50M\nread bases=100\nreference span=2100\nskipped=2000\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "de": {
+    "title": "重复与效应量",
+    "boundary": "示例只计算组内均值与 log2 倍数；不执行 DESeq2，不输出伪显著性。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic de --variant baseline",
+        "stdout": "A=[10, 12, 11] B=[10, 12, 14]\nmean A=11.00 B=12.00\nlog2(B/A)=0.126\nNo p-value: descriptive example\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic de --variant compare",
+        "stdout": "A=[10, 12, 11] B=[18, 20, 22]\nmean A=11.00 B=20.00\nlog2(B/A)=0.862\nNo p-value: descriptive example\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "ora": {
+    "title": "过度代表分析",
+    "boundary": "固定背景基因集合和命中数计算超几何右尾；多通路需校正，背景选择影响结果。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic ora --variant baseline",
+        "stdout": "background=100 pathway=20 selected=10 overlap=3\nP(X >= 3)=0.318780\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic ora --variant compare",
+        "stdout": "background=100 pathway=20 selected=10 overlap=6\nP(X >= 6)=0.003933\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_data": {
+    "title": "稀疏表达矩阵",
+    "boundary": "细胞是行、基因是列，同时要保持细胞/基因元数据对应。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_data --variant baseline",
+        "stdout": "cells=3 genes=3\ncell1 [2, 0, 3] total= 5\ncell2 [0, 0, 1] total= 1\ncell3 [4, 1, 0] total= 5\nsparsity=0.444\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_data --variant compare",
+        "stdout": "cells=4 genes=3\ncell1 [2, 0, 3] total= 5\ncell2 [0, 0, 1] total= 1\ncell3 [4, 1, 0] total= 5\ncell4 [0, 0, 0] total= 0\nsparsity=0.583\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_qc": {
+    "title": "单细胞质量过滤",
+    "boundary": "检测基因数和线粒体比例阈值依样本而定，过严会丢弃真实亚群。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_qc --variant baseline",
+        "stdout": "mitochondrial_fraction_limit= 0.8 \ncell total detected mt_fraction decision\n1 31 3 0.032 keep\n2 11 3 0.727 keep\n3 31 3 0.032 keep\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_qc --variant compare",
+        "stdout": "mitochondrial_fraction_limit= 0.4 \ncell total detected mt_fraction decision\n1 31 3 0.032 keep\n2 11 3 0.727 exclude\n3 31 3 0.032 keep\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_cluster": {
+    "title": "距离与分组",
+    "boundary": "欧氏距离与特征尺度有关；此例仅演示两点距离，不是 Leiden 或 UMAP。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_cluster --variant baseline",
+        "stdout": "a=[1, 10] b=[2, 20] scale=[1, 1]\nEuclidean distance=10.0499\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_cluster --variant compare",
+        "stdout": "a=[1, 10] b=[2, 20] scale=[1, 0.1]\nEuclidean distance=1.4142\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_velocity": {
+    "title": "剪接状态与变化",
+    "boundary": "未剪接－剪接差值仅作直觉演示，不是 RNA velocity 动力学估计或方向证据。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_velocity --variant baseline",
+        "stdout": "cell spliced unspliced U-S\n1 2 1 -1\n2 5 4 -1\n3 8 6 -2\nNo inferred velocity or trajectory\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_velocity --variant compare",
+        "stdout": "cell spliced unspliced U-S\n1 2 4 2\n2 5 7 2\n3 8 6 -2\nNo inferred velocity or trajectory\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_de": {
+    "title": "以供体为独立重复",
+    "boundary": "按供体合计，避免把单个细胞当独立生物重复；这里只演示聚合，不做差异检验。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_de --variant baseline",
+        "stdout": "cells=4, independent donors=2\ndonor cells summed_count\ndonor1 2 7\ndonor2 2 15\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_de --variant compare",
+        "stdout": "cells=6, independent donors=2\ndonor cells summed_count\ndonor1 4 12\ndonor2 2 15\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_grn": {
+    "title": "共表达相关",
+    "boundary": "Pearson 相关不是因果、调控方向或 GRN 推断，不能替代扰动验证。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_grn --variant baseline",
+        "stdout": "geneA=[1, 2, 4, 7]\ngeneB=[2, 3, 6, 10]\nPearson r=0.9991\nCorrelation is not causation\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_grn --variant compare",
+        "stdout": "geneA=[1, 2, 4, 7]\ngeneB=[7, 4, 2, 1]\nPearson r=-0.9048\nCorrelation is not causation\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_atac": {
+    "title": "区间与开放峰",
+    "boundary": "半开 [start,end) 区间交叠；片段覆盖不等于基因调控活性。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_atac --variant baseline",
+        "stdout": "peak=[100,110)\nfragments=[(96, 102), (101, 109), (109, 114), (115, 120)]\noverlap=3\n[(96, 102), (101, 109), (109, 114)]\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_atac --variant compare",
+        "stdout": "peak=[105,115)\nfragments=[(96, 102), (101, 109), (109, 114), (115, 120)]\noverlap=2\n[(101, 109), (109, 114)]\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_spatial": {
+    "title": "空间邻域",
+    "boundary": "固定坐标的最近邻；尺度、组织边界和测量分辨率会影响解释。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_spatial --variant baseline",
+        "stdout": "coords=[(0, 0), (1, 1), (3, 0), (0, 4)] scale=(1, 1)\nnearest(cell0)=1 distance=1.414\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_spatial --variant compare",
+        "stdout": "coords=[(0, 0), (1, 1), (3, 0), (0, 4)] scale=(4, 1)\nnearest(cell0)=3 distance=4.000\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_cite": {
+    "title": "RNA 与蛋白模态",
+    "boundary": "同一细胞关联两种计数；RNA 与 ADT 不能直接按数值大小横向比较。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_cite --variant baseline",
+        "stdout": "cell RNA ADT\ncell1 3 8\ncell2 0 2\ncell3 5 9\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_cite --variant compare",
+        "stdout": "cell RNA ADT\ncell1 3 8\ncell2 0 missing\ncell3 5 9\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  },
+  "sc_tcr": {
+    "title": "克隆型统计",
+    "boundary": "按简化的克隆型标识统计频数；真实识别依赖链、CDR3、V/J 与明确规则。",
+    "stages": [
+      {
+        "command": "python3 lecture_demo.py --topic sc_tcr --variant baseline",
+        "stdout": "clone count frequency\nA 2 0.500\nB 1 0.250\nC 1 0.250\n",
+        "stderr": "",
+        "exit": 0
+      },
+      {
+        "command": "python3 lecture_demo.py --topic sc_tcr --variant compare",
+        "stdout": "clone count frequency\nA 5 0.714\nB 1 0.143\nC 1 0.143\n",
+        "stderr": "",
+        "exit": 0
+      }
+    ]
+  }
+}

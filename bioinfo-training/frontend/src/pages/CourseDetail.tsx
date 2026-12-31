@@ -709,6 +709,8 @@ export default function CourseDetailPage() {
                       key={`${user?.id ?? "anonymous"}:${course.code}-${activeModule.id}`}
                       courseId={course.id}
                       moduleId={activeModule.id}
+                      module={activeModule}
+                      requestedLessonId={lessonTarget}
                       enrolled={course.enrolled}
                       modulePosition={activeModule.position}
                       courseCode={course.code}

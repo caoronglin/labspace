@@ -34,7 +34,7 @@ import {
 } from '@ant-design/icons';
 import InteractiveLab from './InteractiveLab';
 import PracticeSyncBar, { allowedAnswers, practiceContentKey } from './PracticeSyncBar';
-import KnowledgeAnimation, { topicOfChapter } from './KnowledgeAnimation';
+import CourseLecture,{LectureMechanism} from './CourseLecture';
 import type { CourseChapter } from '../../data/enhancedCourses';
 import { isLabCourse } from '../../data/enhancedCourses';
 import type { CourseLesson, CourseModule } from '../../services/api';
@@ -169,7 +169,8 @@ export default function EnhancedCourseModule({
   const [tab, setTab] = useState<string>(() => {
     if (quizLesson && requestedLessonId === quizLesson.id) return 'quiz';
     if (quizLesson && nextLessonId === quizLesson.id && notesLesson?.completed) return 'quiz';
-    return 'notes';
+    if (notesLesson && requestedLessonId === notesLesson.id) return 'notes';
+    return 'lecture';
   });
 
   useEffect(() => {
@@ -655,7 +656,9 @@ export default function EnhancedCourseModule({
         more={{ icon: <EllipsisOutlined aria-label="更多页签" /> }}
         activeKey={tab}
         onChange={setTab}
+        destroyOnHidden
         items={[
+          { key: 'lecture', label: <Space size={6}><PlayCircleOutlined/><span>互动课件</span></Space>, children: <CourseLecture code={courseCode} module={module} chapter={chapter} questions={chapter.quizzes} lab={<InteractiveLab chapterNumber={chapter.interactiveLabType??chapter.number}/>} onSource={()=>setTab('notes')} onQuiz={()=>setTab('quiz')}/> },
           {
             key: 'notes',
             label: (
@@ -696,10 +699,7 @@ export default function EnhancedCourseModule({
               </Space>
             ),
             children: (
-              <KnowledgeAnimation
-                topic={topicOfChapter(courseCode, chapter.number)}
-                title={`${chapter.titleZh} · 知识点动画`}
-              />
+              <LectureMechanism code={courseCode} position={chapter.number}/>
             ),
           },
           {
