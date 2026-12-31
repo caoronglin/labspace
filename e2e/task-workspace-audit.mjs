@@ -150,9 +150,16 @@ try{
         await page.waitForURL(/source=public/);
         await page.locator('.ant-segmented-item').filter({hasText:'网格'}).first().click();
         await page.waitForURL(/view=grid/);
-        await page.getByRole('button',{name:'工作区首页'}).click();
-        await page.getByRole('tablist',{name:'已打开的工作区'}).getByRole('tab',{name:'文件空间'}).click();
-        await page.waitForURL(/source=public.*view=grid|view=grid.*source=public/);
+        for(let cycle=0;cycle<3;cycle++){
+          const view=cycle%2?'details':'grid';
+          if(cycle>0){
+            await page.locator('.ant-segmented-item').filter({hasText:cycle%2?'详情':'网格'}).first().click();
+            await page.waitForURL(u=>u.searchParams.get('view')===view);
+          }
+          await page.getByRole('button',{name:'工作区首页'}).click();
+          await page.getByRole('tablist',{name:'已打开的工作区'}).getByRole('tab',{name:'文件空间'}).click();
+          await page.waitForURL(u=>u.searchParams.get('source')==='public'&&u.searchParams.get('view')===view,{timeout:10000});
+        }
         console.log('file source and view retained',width);
       }
       assert.deepEqual(errors,[],name+' interactions '+width);

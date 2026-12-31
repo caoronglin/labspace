@@ -152,7 +152,7 @@ export function renderFilterCard(deps: FilesDeps, showSourceTabs = false) {
     source, setSource, setDir, setQ, setPersonalScope, listableSources,
     isPersonal, personalScope, homePath, sharedWith,
     stats, activeSource, isSharedView, sourceWritable, writable,
-    viewMode, setViewMode, setViewPinned, q, breadcrumb, parentDir, canGoUp,
+    viewMode, setViewMode, q, breadcrumb, parentDir, canGoUp,
   } = deps;
   return (
       <Card size="small">
@@ -255,7 +255,6 @@ export function renderFilterCard(deps: FilesDeps, showSourceTabs = false) {
                   value={viewMode}
                   onChange={(v) => {
                     setViewMode(v as typeof viewMode);
-                    setViewPinned(true);
                   }}
                   options={[
                     { value: 'list', icon: <UnorderedListOutlined />, label: '列表', title: '列表视图' },
