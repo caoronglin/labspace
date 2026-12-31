@@ -32,13 +32,15 @@ try {
  // Headless Chromium versions can stall Playwright's protocol boundingBox
  // query on the large textarea dialog after opening; this still asserts the
  // same physical viewport boundary without involving another modal.
- const bounds=await input.evaluate((element)=>{
-   const dialog=element.closest('[role="dialog"]');
+ const bounds=await page.evaluate(()=>{
+   const element=document.querySelector('textarea[aria-label="文件内容"]');
+   const dialog=element?.closest('[role="dialog"]');
    if(!dialog)return null;
    const rect=dialog.getBoundingClientRect();
-   return {x:rect.x,width:rect.width};
+   return {x:rect.x,width:rect.width,editorHeight:element.clientHeight,editors:document.querySelectorAll('textarea').length};
  });
  assert.ok(bounds && bounds.x>=-1 && bounds.x+bounds.width<=width+1,JSON.stringify(bounds));
+ assert.ok(bounds.editorHeight<=610 && bounds.editors===1,'large file must use a single bounded editor '+JSON.stringify(bounds));
  assert.equal(await input.inputValue(),'line\n'.repeat(12000));
  assert.ok(await page.getByRole('dialog').locator('[aria-hidden=true] div').count()<100);
  await input.fill('changed in browser');

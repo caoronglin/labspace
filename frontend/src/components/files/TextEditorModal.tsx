@@ -192,7 +192,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
               />
             </Flex>
           </Flex>
-          <Flex align="stretch" gap={8} style={{ border: '1px solid var(--ant-color-border-secondary)', borderRadius: 6, padding: 8 }}>
+          <Flex align="stretch" gap={8} style={{ border: '1px solid var(--ant-color-border-secondary)', borderRadius: 6, padding: 8, minWidth: 0 }}>
             {showLineNumbers ? (
               <div
 
@@ -207,6 +207,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
                   overflow: 'hidden',
                   userSelect: 'none',
                   minWidth: Math.max(32, String(lineCount).length * 9),
+                  flexShrink: 0,
                   position: 'relative',
                 }}
               >
@@ -222,7 +223,11 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
               readOnly={saving}
               onChange={(e) => setText(e.target.value)}
               aria-label="文件内容"
-              autoSize={{ minRows: 20, maxRows: 30 }}
+              // An auto-sized textarea measures a full duplicate of the text.
+              // Keep a bounded, responsive editing viewport so even a large
+              // file never needs a hidden 12,000-line measurement element.
+              rows={20}
+              style={{ flex: 1, minWidth: 0, height: 'clamp(180px, 55dvh, 600px)' }}
               spellCheck={false}
               wrap="off"
               styles={{
@@ -233,6 +238,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
                   whiteSpace: 'pre',
                   overflowWrap: 'normal',
                   resize: 'none',
+                  overflow: 'auto',
                 },
               }}
               onScroll={(e) => {
