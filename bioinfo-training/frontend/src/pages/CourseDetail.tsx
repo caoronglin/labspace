@@ -4,6 +4,7 @@ import {
   Alert,
   App,
   Button,
+  Collapse,
   Descriptions,
   Drawer,
   Empty,
@@ -30,11 +31,13 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { useAuth } from '../app/AuthContext';
 import { contentStatusText } from '../app/labels';
 import EnhancedCourseModule from '../components/course/EnhancedCourseModule';
 import RnaseqPracticePanel from '../components/course/RnaseqPracticePanel';
 import { getModulePractice } from '../data/rnaseqPractice';
 import { getEnhancedChapter, isLabCourse } from '../data/enhancedCourses';
+import { learningPath } from '../data/learningPaths';
 
 /** 课程正文：把纯文本拆成“段落 / 列表 / 检查点 / 代码块”，并保留可点击链接。 */
 type LessonBlock = { type: 'p' | 'code'; text: string; tone?: 'check' | 'bullet' };
@@ -233,6 +236,7 @@ export default function CourseDetailPage() {
   const requestedLessonId = searchParams.get('lesson');
   const requestedModule = searchParams.get('module');
   const navigate = useNavigate();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
@@ -370,6 +374,7 @@ export default function CourseDetailPage() {
 
   const categoryLabel = categoryLabels[course.category] ?? course.category;
   const labCourse = isLabCourse(course.code);
+  const path = learningPath(course.code);
   const unit = labCourse ? '实验' : '章';
   const activeModule =
     modules.find((module) => module.id === selectedModuleId) ?? modules[0] ?? null;
@@ -663,9 +668,24 @@ export default function CourseDetailPage() {
                 </header>
 
                 <div className="bio-module-body">
+                  <section className="bio-learning-path" aria-label="本章学习路径">
+                    <strong>本章学习路径</strong>
+                    <Collapse size="small" items={[{key:'goals', label:'本课程的前置知识与学习目标', children:
+                      <div className="bio-learning-goals">
+                        <p><strong>建议前置：</strong>{path.prerequisites}</p>
+                        <p><strong>达成证据：</strong>{path.evidence}</p>
+                        {(course.objectives ?? []).length > 0 && <ul>{course.objectives!.map((item,i) => <li key={i}>{item}</li>)}</ul>}
+                      </div> }]}/>
+                    {prevModule && <p>建议前置学习：<Button type="link" size="small" onClick={() => selectModule(prevModule.id)}>{prevModule.title}</Button>（不是强制限制）</p>}
+                    <ol>
+                      <li>理解本章讲解与课程目标。</li>
+                      <li>完成课时阅读与可用的互动练习，按反馈修正理解。</li>
+                      <li>按实际学习情况标记课时；正式作业以教师评阅为准。</li>
+                    </ol>
+                  </section>
                   {activeChapter ? (
                     <EnhancedCourseModule
-                      key={activeModule.id}
+                      key={`${user?.id ?? "anonymous"}:${activeModule.id}`}
                       courseId={course.id}
                       courseCode={course.code}
                       chapter={activeChapter}
@@ -686,7 +706,7 @@ export default function CourseDetailPage() {
                     />
                   ) : (
                     <RnaseqPracticePanel
-                      key={`${course.code}-${activeModule.id}`}
+                      key={`${user?.id ?? "anonymous"}:${course.code}-${activeModule.id}`}
                       courseId={course.id}
                       modulePosition={activeModule.position}
                       courseCode={course.code}

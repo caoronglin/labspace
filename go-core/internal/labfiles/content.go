@@ -125,6 +125,15 @@ func (r *Registry) WriteContent(identity Identity, e Entry, text, etag string) (
 	lock := &r.editLocks[h.Sum32()%uint32(len(r.editLocks))]
 	lock.Lock()
 	defer lock.Unlock()
+	dir := filepath.Dir(full)
+	unlock, err := lockWriteDirectory(dir)
+	if err != nil {
+		return Entry{}, "", storageError("lock edit directory", err)
+	}
+	defer unlock()
+	if !r.CanPath(identity, e.Source, e.Path, "modify") {
+		return Entry{}, "", ErrForbidden
+	}
 	current, mode, err := readEditable(full)
 	if err != nil {
 		return Entry{}, "", err
@@ -134,7 +143,6 @@ func (r *Registry) WriteContent(identity Identity, e Entry, text, etag string) (
 		return Entry{}, currentETag, &ConflictError{Current: currentETag}
 	}
 
-	dir := filepath.Dir(full)
 	tmp, err := os.CreateTemp(dir, ".edit-*")
 	if err != nil {
 		return Entry{}, "", storageError("open edit staging directory", err)
@@ -150,6 +158,9 @@ func (r *Registry) WriteContent(identity Identity, e Entry, text, etag string) (
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		return fail(storageError("chmod staged content", err))
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(storageError("sync staged content", err))
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)

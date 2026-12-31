@@ -1,6 +1,10 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
+  App,
+  Checkbox,
+  Progress,
+  Collapse,
   Button,
   Descriptions,
   Skeleton,
@@ -16,16 +20,32 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../services/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type LabSummary } from '../services/api';
+import { useAuth } from '../app/AuthContext';
+import StepKnowledgeCheck from '../components/course/StepKnowledgeCheck';
 import { contentStatusText, labCategoryText, resourceProfileText } from '../app/labels';
 
 export default function LabDetailPage() {
   const { labId } = useParams<{ labId: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const queryKey = ['lab', labId, user?.id] as const;
+  const update = useMutation({
+    mutationFn: ({ key, completed }: { key: string; completed: boolean }) =>
+      api.setLabStep(labId ?? '', key, completed),
+    onSuccess: (checklist) => {
+      queryClient.setQueryData<LabSummary>(queryKey, (value) => value ? { ...value, checklist } : value);
+      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
 
   const { data: lab, isLoading, error } = useQuery({
-    queryKey: ['lab', labId],
+    queryKey,
     queryFn: () => api.lab(labId ?? ''),
     enabled: Boolean(labId),
   });
@@ -64,6 +84,9 @@ export default function LabDetailPage() {
   }
 
   const steps = lab.steps ?? [];
+  const completed = lab.checklist?.items.filter((item) => item.completed).length ?? 0;
+  const next = lab.checklist?.items.findIndex((item) => !item.completed) ?? -1;
+  const percent = steps.length ? Math.round(completed * 100 / steps.length) : 0;
   const datasets = lab.datasets ?? [];
   const objectives = lab.objectives ?? [];
   const validation = lab.validationCriteria ?? [];
@@ -156,13 +179,14 @@ export default function LabDetailPage() {
 
         <div className="bio-course-hero-progress bio-lab-hero-side bio-glass-card">
           <div className="bio-hero-progress-head">
-            <span>实验流程</span>
-            <span>共 {steps.length} 步</span>
+            <span>我的实践记录</span>
+            <span>{completed} / {steps.length} 步</span>
           </div>
+          <Progress percent={percent} showInfo={false} aria-label="我的实验步骤进度" />
           <div className="bio-lab-hero-stats">
             <div>
-              <strong>{steps.length}</strong>
-              <span>执行步骤</span>
+              <strong>{completed}/{steps.length}</strong>
+              <span>已自检步骤</span>
             </div>
             <div>
               <strong>{datasets.length}</strong>
@@ -180,7 +204,7 @@ export default function LabDetailPage() {
         <main className="bio-lab-main">
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Overview</span>
+              <span className="bio-module-kicker">01 · 导读</span>
               <h2>实验介绍</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -196,7 +220,7 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Objectives</span>
+              <span className="bio-module-kicker">02 · 目标</span>
               <h2>学习目标</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -214,7 +238,7 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Background</span>
+              <span className="bio-module-kicker">03 · 知识准备</span>
               <h2>背景知识</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -228,7 +252,7 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Datasets</span>
+              <span className="bio-module-kicker">04 · 数据准备</span>
               <h2>所需数据集</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -256,29 +280,51 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Workflow</span>
-              <h2>执行步骤</h2>
+              <span className="bio-module-kicker">引导实践 · 自检</span>
+              <h2>逐步完成实验</h2>
             </header>
             <div className="bio-detail-section-body">
+              <div className="bio-guided-summary">
+                <Typography.Text strong aria-live="polite">已自检 {completed} / {steps.length} 步</Typography.Text>
+                <Progress percent={percent} aria-label="实践完成比例" />
+                {next >= 0 && <Button size="small" onClick={() => document.getElementById(`lab-step-${next}`)?.focus()}>继续下一步</Button>}
+              </div>
+              <Alert className="bio-guided-note" type="info" showIcon
+                title={lab.checklist?.canRecord ? '先实践，再自检' : '当前为预览模式'}
+                description={lab.checklist?.canRecord ? '运行后展开预期结果进行对照，勾选仅记录自检进度，不代表教师评分或命令已被验证。' : '加入已发布的所属课程后可记录自检进度。'}/>
               {steps.length === 0 ? (
                 <p className="bio-empty-inline">暂无执行步骤</p>
               ) : (
                 <ol className="bio-lab-steps">
                   {steps.map((step, index) => (
-                    <li key={step.id ?? `${index}-${step.title}`} className="bio-lab-step">
+                    <li id={`lab-step-${index}`} tabIndex={-1} key={lab.checklist?.items[index]?.key ?? `${index}-${step.title}`} className={`bio-lab-step bio-guided-step${lab.checklist?.items[index]?.completed ? " is-checked" : ""}`}>
                       <span className="bio-lab-step-index">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <div className="bio-lab-step-main">
                         <h3>{step.title}</h3>
                         {step.command ? (
-                          <pre className="bio-code-block bio-lab-step-command">
-                            {step.command}
-                          </pre>
+                          <div className="bio-guided-command">
+                            <Button size="small" onClick={async () => {
+                              try { await navigator.clipboard.writeText(step.command ?? ''); message.success('已复制命令'); }
+                              catch { message.info('无法访问剪贴板，请选中代码手动复制'); }
+                            }}>复制命令</Button>
+                            <pre className="bio-code-block bio-lab-step-command">{step.command}</pre>
+                          </div>
                         ) : null}
                         {step.description ? (
                           <p className="bio-lab-step-desc">{step.description}</p>
                         ) : null}
+                        {(step.expected_output || step.expectedOutput) && <Collapse size="small"
+                          items={[{ key: 'expected', label: '查看预期结果与自检提示',
+                            children: <pre className="bio-guided-output">{step.expected_output || step.expectedOutput}</pre> }]}/>}
+                        {step.self_check && <StepKnowledgeCheck check={step.self_check}/>}
+                        <Checkbox checked={lab.checklist?.items[index]?.completed ?? false}
+                          disabled={!lab.checklist?.canRecord || !lab.checklist.items[index] || update.isPending}
+                          onChange={(e) => {
+                            const key = lab.checklist?.items[index]?.key;
+                            if (key) update.mutate({ key, completed: e.target.checked });
+                          }}>我已完成并对照第 {index + 1} 步</Checkbox>
                       </div>
                     </li>
                   ))}
@@ -289,7 +335,7 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Output</span>
+              <span className="bio-module-kicker">06 · 结果</span>
               <h2>预期输出</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -303,7 +349,7 @@ export default function LabDetailPage() {
 
           <section className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Validation</span>
+              <span className="bio-module-kicker">07 · 验收</span>
               <h2>验证标准</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -326,7 +372,7 @@ export default function LabDetailPage() {
 
           <section id="bio-lab-submit" className="bio-glass-card bio-detail-section">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Submission</span>
+              <span className="bio-module-kicker">08 · 作业</span>
               <h2>提交要求</h2>
             </header>
             <div className="bio-detail-section-body">
@@ -385,9 +431,18 @@ export default function LabDetailPage() {
         </main>
 
         <aside className="bio-lab-side">
+          {lab.classChecklist && <section className="bio-glass-card bio-detail-section" aria-label="教师班级进度">
+            <header className="bio-detail-section-head"><h2>班级自检概况</h2><span>已选 {lab.classChecklist.enrolled} 人 · 非评分</span></header>
+            <div className="bio-detail-section-body">
+              {steps.map((step, i) => <div key={i} className="bio-class-step">
+                <Typography.Text>{step.title} · {lab.classChecklist!.completed[i] ?? 0}/{lab.classChecklist!.enrolled}</Typography.Text>
+                <Progress showInfo={false} percent={lab.classChecklist!.enrolled ? Math.round(100 * (lab.classChecklist!.completed[i] ?? 0) / lab.classChecklist!.enrolled) : 0}/>
+              </div>)}
+            </div>
+          </section>}
           <section className="bio-glass-card bio-detail-section bio-lab-info-card">
             <header className="bio-detail-section-head">
-              <span className="bio-module-kicker">Details</span>
+              <span className="bio-module-kicker">实验档案</span>
               <h2>实验信息</h2>
             </header>
             <div className="bio-detail-section-body">

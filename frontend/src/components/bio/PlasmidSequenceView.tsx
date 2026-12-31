@@ -21,6 +21,8 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
   const { message } = App.useApp();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
+  const cursorRef = useRef(1);
+  const anchorRef = useRef<number | null>(null);
   const sequence = gjson.sequence || '';
   const len = sequence.length;
   const [target, setTarget] = useState({ pos: 1 });
@@ -33,7 +35,11 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
       ...line, start: line.start + offset,
     })), [sequence, offset, pageEnd]);
   const gc = useMemo(() => gcPercent(sequence), [sequence]);
-  const scrollToPosition = useCallback((pos: number) => setTarget({ pos }), []);
+  const scrollToPosition = useCallback((pos: number) => {
+    cursorRef.current = pos;
+    anchorRef.current = null;
+    setTarget({ pos });
+  }, []);
 
   const featureAt = useMemo(() => {
     const map = new Map<number, GJSONFeature>();
@@ -65,11 +71,32 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
     const target = e.target as HTMLElement;
     const pos = Number(target.dataset.pos);
     if (!Number.isFinite(pos) || pos < 1) return;
+    cursorRef.current = pos;
+    anchorRef.current = null;
     if (e.shiftKey) {
       onSelectRange(Math.min(selection.start, pos), Math.max(selection.start, pos));
     } else {
       onSelectRange(pos, pos);
     }
+  };
+
+  const handleKeyboard = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!len || e.ctrlKey || e.altKey || e.metaKey || e.target !== containerRef.current) return;
+    const current = cursorRef.current > offset && cursorRef.current <= pageEnd ? cursorRef.current : activePos;
+    const movement: Record<string, number> = {
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -ROW_BP, ArrowDown: ROW_BP,
+      PageUp: -PAGE_BP, PageDown: PAGE_BP,
+    };
+    const destination = e.key === 'Home' ? 1 : e.key === 'End' ? len
+      : movement[e.key] !== undefined ? current + movement[e.key] : null;
+    if (destination === null) return;
+    e.preventDefault();
+    const pos = Math.max(1, Math.min(len, destination));
+    const anchor = e.shiftKey ? anchorRef.current ?? current : pos;
+    anchorRef.current = e.shiftKey ? anchor : null;
+    cursorRef.current = pos;
+    setTarget({ pos });
+    onSelectRange(Math.min(anchor, pos), Math.max(anchor, pos));
   };
 
   const findInSequence = (value: string) => {
@@ -94,7 +121,7 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
         <Space wrap size={6}>
           <Tag variant="filled">{len} bp</Tag>
           <Tag variant="filled">GC {gc}%</Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }} aria-live="polite">
             选区 {selection.start}..{selection.end}（{Math.max(0, selection.end - selection.start + 1)} bp）
           </Typography.Text>
         </Space>
@@ -123,7 +150,7 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
         <span><i className="bio-wb-seq-base bio-wb-base-T">T</i> 胸腺嘧啶</span>
         <span><i className="bio-wb-seq-base bio-wb-base-G">G</i> 鸟嘌呤</span>
         <span><i className="bio-wb-seq-base bio-wb-base-C">C</i> 胞嘧啶</span>
-        <span>点击碱基选定位点，Shift+点击扩展选区；下划线颜色表示注释区间</span>
+        <span>点击或聚焦后用方向键定位；Shift 扩展选区，Home/End 跳至首尾。下划线表示注释区间。</span>
       </div>
       {len > PAGE_BP && (
         <Flex wrap gap={8} align="center" justify="space-between" className="bio-wb-seq-pages">
@@ -133,7 +160,7 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
             onChange={(next) => scrollToPosition((next - 1) * PAGE_BP + 1)} />
         </Flex>
       )}
-      <div className="bio-wb-seq" ref={containerRef} role="region" aria-label="序列碱基浏览区" tabIndex={0}>
+      <div className="bio-wb-seq" ref={containerRef} role="region" aria-label="序列碱基浏览区" tabIndex={0} onKeyDown={handleKeyboard}>
         {lines.map((line) => (
           <div key={line.start} className="bio-wb-seq-line" data-line-start={line.start}>
             <span className="bio-wb-seq-no">{line.start}</span>

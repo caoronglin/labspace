@@ -30,12 +30,17 @@ func TestEditorsKeepOneWinnerAndExistingPermissions(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	var wg sync.WaitGroup
-	for _, body := range []string{"left", "right"} {
+	other := New(root, aclWritable())
+	if err := other.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	for i, body := range []string{"left", "right"} {
+		editor := []*Registry{r, other}[i]
 		wg.Add(1)
 		go func(body string) {
 			defer wg.Done()
 			<-start
-			_, _, err := r.WriteContent(student(), entry, body, version)
+			_, _, err := editor.WriteContent(student(), entry, body, version)
 			results <- err
 		}(body)
 	}
@@ -96,4 +101,57 @@ func TestInlineEditCapabilityFollowsIdentityAndFileType(t *testing.T) {
 			t.Errorf("fixture not visible: %s", tc.path)
 		}
 	}
+}
+
+// Ensure no-overwrite creation is atomic even across separate registry instances.
+func TestConcurrentUploadCreatesExactlyOneFile(t *testing.T) {
+	root := writeTree(t)
+	a, b := New(root, aclWritable()), New(root, aclWritable())
+	ready := make(chan struct{}, 2)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i, reg := range []*Registry{a, b} {
+		go func(reg *Registry, body string) {
+			reader := &barrierUploadReader{reader: strings.NewReader(body), ready: ready, start: start}
+			_, err := reg.WriteFile(student(), "users", "student01", "new.txt", reader, false)
+			results <- err
+		}(reg, []string{"first", "second"}[i])
+	}
+	<-ready
+	<-ready
+	close(start)
+	var wins, conflicts int
+	for range 2 {
+		err := <-results
+		if err == nil {
+			wins++
+		} else if errors.Is(err, ErrExists) {
+			conflicts++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if wins != 1 || conflicts != 1 {
+		t.Fatalf("wins=%d conflicts=%d", wins, conflicts)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "users/student01/new.txt"))
+	if err != nil || (string(got) != "first" && string(got) != "second") {
+		t.Fatalf("file=%q err=%v", got, err)
+	}
+}
+
+type barrierUploadReader struct {
+	reader *strings.Reader
+	ready  chan<- struct{}
+	start  <-chan struct{}
+	waited bool
+}
+
+func (b *barrierUploadReader) Read(p []byte) (int, error) {
+	if !b.waited {
+		b.waited = true
+		b.ready <- struct{}{}
+		<-b.start
+	}
+	return b.reader.Read(p)
 }

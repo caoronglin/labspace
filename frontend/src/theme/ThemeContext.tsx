@@ -1,3 +1,4 @@
+import { isHexColor, readableBrand, readPreference, writePreference } from './contrast';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -59,13 +60,16 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function readPrimary(): string {
-  const saved = localStorage.getItem(PRIMARY_KEY);
-  return saved && /^#[0-9a-f]{6}$/i.test(saved) ? saved : tokens.colorPrimary;
+  const saved = readPreference(PRIMARY_KEY);
+  return isHexColor(saved) ? saved : tokens.colorPrimary;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(
-    () => (localStorage.getItem(STORAGE_KEY) as ThemeMode) || 'light',
+    () => {
+      const saved = readPreference(STORAGE_KEY);
+      return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+    },
   );
   const [primary, setPrimaryState] = useState(readPrimary);
   const [systemDark, setSystemDark] = useState(
@@ -89,13 +93,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.colorScheme = resolved;
   }, [resolved]);
 
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(mq.matches);
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+  const actionPrimary = useMemo(() => readableBrand(primary, '#ffffff'), [primary]);
+  const linkPrimary = useMemo(() => readableBrand(primary, resolved === 'dark' ? '#202d3b' : '#ffffff'), [primary, resolved]);
+
   // 供非 antd 样式引用（--d509-brand 以此为基准）；默认色时不写入，
 // 让深色主题的明亮蓝 fallback 生效。
   useEffect(() => {
     const root = document.documentElement;
-    if (primary === tokens.colorPrimary) root.style.removeProperty('--d509-primary');
-    else root.style.setProperty('--d509-primary', primary);
-  }, [primary]);
+    root.style.setProperty('--d509-primary', linkPrimary);
+    root.style.setProperty('--d509-action-primary', actionPrimary);
+  }, [linkPrimary, actionPrimary]);
 
   // 随主题主色与深浅模式实时更新浏览器标签页 Favicon
   useEffect(() => {
@@ -113,17 +127,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m);
-    localStorage.setItem(STORAGE_KEY, m);
+    writePreference(STORAGE_KEY, m);
   }, []);
 
   const setPrimary = useCallback((color: string) => {
+    if (!isHexColor(color)) return;
     setPrimaryState(color);
-    localStorage.setItem(PRIMARY_KEY, color);
+    writePreference(PRIMARY_KEY, color);
   }, []);
 
   const resetPrimary = useCallback(() => {
     setPrimaryState(tokens.colorPrimary);
-    localStorage.removeItem(PRIMARY_KEY);
+    writePreference(PRIMARY_KEY, null);
   }, []);
 
   const themeConfig = useMemo(() => {
@@ -134,9 +149,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       token: {
         ...base.token,
         fontFamily: FONT_FAMILY,
-        colorPrimary: primary,
-        colorInfo: primary,
-        colorLink: primary,
+        colorPrimary: actionPrimary,
+        colorInfo: linkPrimary,
+        colorLink: linkPrimary,
+        motion: !reducedMotion,
         controlOutline: hexToRgba(primary, isDark ? 0.24 : 0.18),
       },
       components: {
@@ -155,10 +171,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               }
             : {}),
         },
-        Progress: { ...base.components?.Progress, defaultColor: primary },
+        Progress: { ...base.components?.Progress, defaultColor: linkPrimary },
       },
     };
-  }, [resolved, primary]);
+  }, [resolved, primary, actionPrimary, linkPrimary, reducedMotion]);
 
   const value = useMemo(
     () => ({ mode, resolved, setMode, primary, setPrimary, resetPrimary }),
@@ -171,7 +187,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         locale={zhCN}
         theme={themeConfig}
         componentSize="middle"
-        wave={{ disabled: false }}
+        wave={{ disabled: reducedMotion }}
         // 所有对话框默认垂直居中：此前 stick 在 top:100px，高分屏上显得贴顶，
         // 长表单配合 70vh 最大高度时下半屏空白过多。单个 Modal 可用 centered={false} 覆盖。
         modal={{ centered: true }}

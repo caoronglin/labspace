@@ -206,6 +206,13 @@ export interface CourseDetail extends CourseSummary {
   };
 }
 
+export interface LabChecklist {
+  canRecord: boolean;
+  items: { key: string; completed: boolean }[];
+}
+
+export interface LabSelfCheck { question: string; options: string[]; answer_index: number; explanation: string }
+
 export interface LabSummary {
   id: string;
   slug: string;
@@ -215,7 +222,9 @@ export interface LabSummary {
   introduction?: string;
   objectives?: string[];
   background?: string;
-  steps?: { id: string; title: string; command?: string; description?: string }[];
+  steps?: { id: string; title: string; command?: string; description?: string; expected_output?: string; expectedOutput?: string; self_check?: LabSelfCheck }[];
+  checklist?: LabChecklist;
+  classChecklist?: { enrolled: number; completed: number[] };
   expectedOutput?: string;
   validationCriteria?: string[];
   submissionRequirements?: Record<string, unknown>;
@@ -478,6 +487,8 @@ export const api = {
   labs: (params?: { category?: string; courseId?: string }) =>
     request<{ items: LabSummary[] }>('/labs', { params }),
   lab: (id: string) => request<LabSummary>(`/labs/${id}`),
+  setLabStep: (labId: string, stepKey: string, completed: boolean) =>
+    request<LabChecklist>(`/labs/${labId}/steps/${stepKey}/progress`, { method: 'PUT', body: { completed } }),
   createLab: (body: Partial<LabSummary>) => request<LabSummary>('/labs', { method: 'POST', body }),
   assignments: (params?: { courseId?: string; labId?: string }) =>
     request<{ items: AssignmentSummary[] }>('/assignments', { params }),

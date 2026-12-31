@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
-from app.routers.courses import complete_lesson
+from app.routers.courses import LessonProgress, complete_lesson
 
 
 class _FakeSession:
@@ -54,9 +54,9 @@ def test_complete_lesson_counts_current_progress():
     db = _FakeSession(course, lesson, enrollment)
 
     result = complete_lesson(
-        str(course.id),
-        str(lesson.id),
-        {"completed": True},
+        course.id,
+        lesson.id,
+        LessonProgress(completed=True),
         db=db,
         user=user,
         _=Mock(),

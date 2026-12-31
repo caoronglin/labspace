@@ -5,7 +5,7 @@ const base = process.env.LAB_PREVIEW_BASE || 'http://127.0.0.1:4487';
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) throw Error('local preview only');
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_BIN || undefined});
 try {
- for (const width of [1440, 390]) {
+ for (const width of [1440, 768, 390]) {
   const page = await browser.newPage({viewport: {width, height: 900}});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -27,6 +27,14 @@ try {
     await search.fill('TTTT'); await search.press('Enter');
     await page.locator('.bio-wb-seq [data-pos="125004"].is-selected').waitFor();
     assert.equal(await cells.count(),204);
+    const region = page.getByRole('region', {name:'序列碱基浏览区'});
+    await region.focus();
+    await page.keyboard.press('Home');
+    await page.locator('.bio-wb-seq [data-pos="1"].is-selected').waitFor();
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.locator('.bio-wb-seq [data-pos="2"].is-selected').waitFor();
+    await page.keyboard.press('End');
+    await page.locator('.bio-wb-seq [data-pos="125004"].is-selected').waitFor();
     const browserWidths=await page.evaluate(()=>({doc:document.documentElement.scrollWidth,view:innerWidth}));
     assert.ok(browserWidths.doc<=browserWidths.view, JSON.stringify(browserWidths));
     assert.deepEqual(errors, []);

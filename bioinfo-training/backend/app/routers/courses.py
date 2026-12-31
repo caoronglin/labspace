@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
+from pydantic import BaseModel, StrictBool
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -51,17 +52,15 @@ def _course_readiness(course: Course, modules: list[CourseModule], lessons: list
 
 
 def _course_dict(course: Course, db: Session, user: User) -> dict:
-    modules = db.scalars(
-        select(CourseModule).where(CourseModule.course_id == course.id).order_by(CourseModule.position)
-    ).all()
-    lesson_count = db.scalar(
-        select(func.count()).select_from(Lesson).where(Lesson.course_id == course.id)
-    ) or 0
-    enrollment = db.scalar(
-        select(CourseEnrollment).where(
-            CourseEnrollment.course_id == course.id, CourseEnrollment.user_id == user.id
-        )
-    )
+    module_count = db.scalar(select(func.count()).select_from(CourseModule).where(CourseModule.course_id == course.id)) or 0
+    lesson_count = db.scalar(select(func.count()).select_from(Lesson).where(Lesson.course_id == course.id)) or 0
+    enrollment = db.scalar(select(CourseEnrollment).where(
+        CourseEnrollment.course_id == course.id, CourseEnrollment.user_id == user.id
+    ))
+    return _course_summary(course, module_count, lesson_count, enrollment)
+
+
+def _course_summary(course: Course, module_count: int, lesson_count: int, enrollment: CourseEnrollment | None) -> dict:
     return {
         "id": str(course.id),
         "code": course.code,
@@ -73,7 +72,7 @@ def _course_dict(course: Course, db: Session, user: User) -> dict:
         "isPublic": course.is_public,
         "estimatedHours": course.estimated_hours,
         "instructorId": str(course.instructor_id) if course.instructor_id else None,
-        "moduleCount": len(modules),
+        "moduleCount": module_count,
         "lessonCount": lesson_count,
         "enrolled": enrollment is not None,
         "progress": enrollment.progress if enrollment else 0.0,
@@ -100,12 +99,30 @@ def list_courses(
     if not _teaching_roles(db, user):
         stmt = stmt.where(Course.id.in_(available_course_ids(user.id)))
     courses = db.scalars(stmt.order_by(Course.created_at.desc())).all()
-    return {"items": [_course_dict(c, db, user) for c in courses]}
+    ids = [course.id for course in courses]
+    if not ids:
+        return {"items": []}
+    # Three batched queries instead of loading course modules and per-course
+    # enrollment/count queries for every catalogue card.
+    module_counts = dict(db.execute(select(CourseModule.course_id, func.count()).where(
+        CourseModule.course_id.in_(ids)
+    ).group_by(CourseModule.course_id)).all())
+    lesson_counts = dict(db.execute(select(Lesson.course_id, func.count()).where(
+        Lesson.course_id.in_(ids)
+    ).group_by(Lesson.course_id)).all())
+    enrollment_by_course = {row.course_id: row for row in db.scalars(select(CourseEnrollment).where(
+        CourseEnrollment.user_id == user.id, CourseEnrollment.course_id.in_(ids)
+    ))}
+    return {"items": [_course_summary(c, module_counts.get(c.id, 0), lesson_counts.get(c.id, 0),
+                                      enrollment_by_course.get(c.id)) for c in courses]}
 
 
 @router.get("/categories")
-def categories(db: Session = Depends(get_db)) -> dict:
-    rows = db.execute(select(Course.category, func.count(Course.id)).group_by(Course.category)).all()
+def categories(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    stmt = select(Course.category, func.count(Course.id))
+    if not _teaching_roles(db, user):
+        stmt = stmt.where(Course.id.in_(available_course_ids(user.id)))
+    rows = db.execute(stmt.group_by(Course.category)).all()
     labels = {
         "linux": "Linux 基础",
         "fastq": "FASTQ 质控",
@@ -118,7 +135,6 @@ def categories(db: Session = Depends(get_db)) -> dict:
         "methylation": "DNA 甲基化",
         "singlecell": "单细胞转录组",
         "bioinformatics": "生物信息学",
-        "singlecell": "单细胞转录组",
     }
     return {
         "items": [{"value": value, "label": labels.get(value, value), "count": count} for value, count in rows]
@@ -517,17 +533,21 @@ def enroll(
     return {"ok": True, "courseId": str(course.id)}
 
 
+class LessonProgress(BaseModel):
+    completed: StrictBool = True
+
+
 @router.post("/{course_id}/lessons/{lesson_id}/progress")
 def complete_lesson(
-    course_id: str,
-    lesson_id: str,
-    payload: dict,
+    course_id: uuid.UUID,
+    lesson_id: uuid.UUID,
+    payload: LessonProgress,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
     _: None = Depends(require_csrf),
 ) -> dict:
-    course = db.get(Course, uuid.UUID(course_id))
-    lesson = db.get(Lesson, uuid.UUID(lesson_id))
+    course = db.get(Course, course_id)
+    lesson = db.get(Lesson, lesson_id)
     if course is None or lesson is None or lesson.course_id != course.id:
         raise HTTPException(status_code=404, detail="课时不存在")
     if course.status != "published" and not _teaching_roles(db, user):
@@ -535,11 +555,11 @@ def complete_lesson(
     enrollment = db.scalar(
         select(CourseEnrollment).where(
             CourseEnrollment.course_id == course.id, CourseEnrollment.user_id == user.id
-        )
+        ).with_for_update()
     )
     if enrollment is None:
         raise HTTPException(status_code=403, detail="请先加入课程")
-    completed = bool(payload.get("completed", True))
+    completed = payload.completed
     progress = db.scalar(
         select(LearningProgress).where(
             LearningProgress.user_id == user.id,

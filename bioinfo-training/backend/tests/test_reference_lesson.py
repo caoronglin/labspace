@@ -31,3 +31,11 @@ def test_lesson_steps_create_the_files_students_must_submit(tmp_path):
     index = tmp_path / "invalid.fai"
     index.write_text("example\t120000\t0\t60\t61\n")
     assert not all(c.passed for c in _validate_fai("fixture", index))
+
+
+def test_all_seed_labs_have_valid_formative_checks():
+    validate = runpy.run_path(str(ROOT / "scripts/seed_content.py"))["validate"]
+    for path in sorted((ROOT/"seed/labs").glob("*.yaml")):
+        doc=yaml.safe_load(path.read_text())
+        validate(doc, "labs", path)
+        assert any(s.get("self_check") for s in doc["steps"]), path.name

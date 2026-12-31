@@ -28,6 +28,14 @@ background: |
 steps:
   - id: inspect-fasta
     title: 查看 FASTA 与既有索引
+    self_check:
+      question: "FAI 索引中的首碱基偏移为什么不是通用的 0？"
+      options:
+        - "它是文件中的实际字节位置，标题行也占用空间。"
+        - "它是样本的实验序号。"
+        - "它是序列长度的另一种写法。"
+      answer_index: 0
+      explanation: "索引描述的是具体文件中的字节布局。文件改变后，即使名称相同，也应核对索引是否仍适用。"
     command: |
       S=/srv/labdata/bioinfo-training/shared
       D=$S/reference/maize-b73-v5

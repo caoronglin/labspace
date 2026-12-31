@@ -1,3 +1,4 @@
+import { useAuth } from '../../app/AuthContext';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, App, Button, Card, Flex, InputNumber, Progress, Radio, Space, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -413,14 +414,10 @@ export default function RnaseqPracticePanel({
   lessonsView: React.ReactNode;
 }) {
   const { message } = App.useApp();
-  const storageKey = `bio:rnaseq:${courseId}:${modulePosition}:v1`;
+  const { user } = useAuth();
+  const storageKey = `bio:rnaseq:${user?.id ?? "anonymous"}:${courseId}:${modulePosition}:v2`;
   const [tab, setTab] = useState<'lessons' | 'quiz' | 'lab' | 'animation'>('lessons');
   const [state, setState] = useState<PracticeState>(() => loadState(storageKey));
-
-  useEffect(() => {
-    setState(loadState(storageKey));
-    setTab('lessons');
-  }, [storageKey]);
 
   useEffect(() => {
     try {

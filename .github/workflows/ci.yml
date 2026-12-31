@@ -124,7 +124,7 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
       - name: Install frontend dependencies
-        run: pnpm --filter labspace-frontend --filter labspace-e2e install --no-frozen-lockfile --ignore-scripts
+        run: pnpm --filter labspace-frontend --filter labspace-e2e install --frozen-lockfile --ignore-scripts
       - name: Ant Design CLI Doctor & Lint
         working-directory: frontend
         run: |
@@ -136,17 +136,29 @@ jobs:
       - name: Run frontend unit tests
         working-directory: frontend
         run: node --test tests/*.test.ts
+      - name: Build and validate training frontend
+        working-directory: bioinfo-training/frontend
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          node --test tests/*.test.ts
+          ../../frontend/node_modules/.bin/antd lint ./src
+          pnpm --config.verify-deps-before-run=false build
       - name: Browser regression on built local portal (no credentials)
         env:
           LAB_PREVIEW_BASE: http://127.0.0.1:4487
+          TRAINING_PREVIEW_BASE: http://127.0.0.1:4488/apps/bioinfo/
         run: |
           pnpm --dir e2e exec playwright install --with-deps chromium
           frontend/node_modules/.bin/vite preview frontend --host 127.0.0.1 --port 4487 --strictPort &
           preview=$!
-          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          (cd bioinfo-training/frontend && node_modules/.bin/vite preview --host 127.0.0.1 --port 4488 --strictPort) &
+          training=$!
+          trap 'kill "$preview" "$training" 2>/dev/null || true' EXIT
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$LAB_PREVIEW_BASE/" -o /dev/null
           node e2e/plasmid-reading-pagination.mjs
           node e2e/file-editor-state.mjs
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$TRAINING_PREVIEW_BASE" -o /dev/null
+          node e2e/training-guided-learning.mjs
       - name: Upload frontend dist artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
