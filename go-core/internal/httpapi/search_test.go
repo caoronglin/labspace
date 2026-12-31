@@ -25,6 +25,11 @@ type searchPayload struct {
 func knowledgeBackend(t *testing.T, body string, calls *int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/research-hub/search" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"hits":[]}`)
+			return
+		}
 		atomic.AddInt32(calls, 1)
 		if r.URL.Path != "/api/knowledge/search" {
 			t.Errorf("backend path = %s", r.URL.Path)

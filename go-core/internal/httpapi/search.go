@@ -26,7 +26,7 @@ var backendHTTP = &http.Client{Timeout: 4 * time.Second}
 // private by default and their visibility rules are implemented in the backend.
 // Forwarding the caller's own cookie (never the service token) keeps that single
 // ACL decision authoritative instead of duplicating it in two languages.
-func (s *Server) knowledgeHits(r *http.Request, query string, limit int) []map[string]any {
+func (s *Server) privateHits(r *http.Request, query string, limit int, endpointPath string) []map[string]any {
 	base := strings.TrimRight(strings.TrimSpace(s.BackendBase), "/")
 	if base == "" || strings.TrimSpace(query) == "" {
 		return nil
@@ -35,7 +35,7 @@ func (s *Server) knowledgeHits(r *http.Request, query string, limit int) []map[s
 	if cookie == "" {
 		return nil
 	}
-	endpoint := base + "/api/knowledge/search?q=" + url.QueryEscape(query) +
+	endpoint := base + endpointPath + "?q=" + url.QueryEscape(query) +
 		"&limit=" + strconv.Itoa(limit)
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
@@ -59,6 +59,18 @@ func (s *Server) knowledgeHits(r *http.Request, query string, limit int) []map[s
 		return nil
 	}
 	return payload.Hits
+}
+
+// Both services independently enforce the caller's permissions. Parallel
+// local calls avoid making unavailable knowledge and research services serial delays.
+func (s *Server) contextHits(r *http.Request, query string) []map[string]any {
+	knowledge := make(chan []map[string]any, 1)
+	research := make(chan []map[string]any, 1)
+	go func() { knowledge <- s.privateHits(r, query, 8, "/api/knowledge/search") }()
+	go func() { research <- s.privateHits(r, query, 8, "/api/research-hub/search") }()
+	k := <-knowledge
+	h := <-research
+	return append(k, h...)
 }
 
 // categoryAliases maps the category names the frontend may send onto the real
@@ -233,7 +245,7 @@ func (s *Server) servePortalSearch(w http.ResponseWriter, r *http.Request, actor
 
 	// Knowledge entries are the caller's own notes, so they rank first.
 	if scope == "local" || scope == "all" {
-		if hits := s.knowledgeHits(r, query, 8); len(hits) > 0 {
+		if hits := s.contextHits(r, query); len(hits) > 0 {
 			localResults = append(hits, localResults...)
 		}
 	}

@@ -317,6 +317,14 @@ def _attrs_public(item: Any, parent: str) -> dict[str, Any]:
     }
 
 
+@app.get("/api/sessions/{session_id}/slurm")
+async def slurm_jobs(session_id:str,user_id:str=Depends(current_user_id)):
+    """Only query the already connected account, never a caller-specified command."""
+    from .slurm import snapshot
+    session=manager.get(user_id,session_id)
+    return await snapshot(session)
+
+
 @app.get("/api/sessions/{session_id}/files")
 async def list_files(
     session_id: str,

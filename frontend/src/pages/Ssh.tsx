@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {useSearchParams} from 'react-router-dom';
 import {
   Alert,
   App,
@@ -28,6 +29,7 @@ import { SshApiError, sshApi } from '../services/ssh';
 import type { SshAuditEntry, SshConnection, SshConnectionInput, SshSession } from '../services/ssh-types';
 import SshFiles from './ssh/SshFiles';
 import SshTerminal from './ssh/SshTerminal';
+import SlurmPanel from './ssh/SlurmPanel';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -49,7 +51,9 @@ export default function Ssh() {
   const [sessions, setSessions] = useState<SshSession[]>([]);
   const [audit, setAudit] = useState<SshAuditEntry[]>([]);
   const [activeId, setActiveId] = useState('');
-  const [tab, setTab] = useState('terminal');
+  const [params,setParams]=useSearchParams();
+  const tab=['terminal','files','slurm','audit'].includes(params.get('tab')||'')?params.get('tab')!:'terminal';
+  const setTab=useCallback((next:string)=>setParams(old=>{const q=new URLSearchParams(old);q.set('tab',next);return q;},{replace:true}),[setParams]);
   const [loading, setLoading] = useState(true);
   const [connectingId, setConnectingId] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -87,7 +91,7 @@ export default function Ssh() {
     try {
       const data = await sshApi.createSession(connection.id);
       setActiveId(data.session.id);
-      setTab('terminal');
+      if(tab!=='slurm')setTab('terminal');
       message.success(`已连接 ${connection.username}@${connection.host}`);
       await loadAll();
     } catch (error) {
@@ -108,7 +112,7 @@ export default function Ssh() {
     } finally {
       setConnectingId('');
     }
-  }, [loadAll, message]);
+  }, [loadAll, message,tab,setTab]);
 
   const confirmHostKey = async () => {
     if (!hostKey || !pendingConnection) return;
@@ -239,6 +243,7 @@ export default function Ssh() {
               items={[
                 { key: 'terminal', label: '终端', children: <SshTerminal key={activeSession.id} sessionId={activeSession.id} /> },
                 { key: 'files', label: '文件目录', children: <SshFiles key={activeSession.id} sessionId={activeSession.id} /> },
+                { key: 'slurm', label: 'HPC 作业', children: <SlurmPanel key={activeSession.id} sessionId={activeSession.id} /> },
                 {
                   key: 'audit',
                   label: '操作审计',
@@ -247,7 +252,7 @@ export default function Ssh() {
               ]}
             />
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择左侧连接开始会话" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={tab==='slurm'?'先连接本人有权访问的 HPC 主机，再读取 Slurm 作业；未连接时不会生成模拟作业':'选择左侧连接开始会话'} />
           )}
         </Card>
       </Flex>

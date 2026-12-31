@@ -674,9 +674,14 @@ def api_seed_rows(
     user: dict[str, Any] = Depends(require_user),
     page: int = Query(default=1, ge=1, le=10000),
     size: int = Query(default=50, ge=1, le=500),
+    search:str=Query("",max_length=200),order_by:str=Query("",max_length=100),
 ) -> dict[str, Any]:
-    return _guard(extras.seed_rows, user, page, size)
+    return _guard(extras.seed_rows, user, page, size,search,order_by)
 
+
+@router.get("/seed/rows/{row_id}")
+def api_seed_row(row_id:int,user:dict[str,Any]=Depends(require_user)):
+    return _guard(extras.seed_row,row_id,user)
 
 @router.post("/seed/rows", dependencies=[Depends(require_csrf)])
 def api_seed_create_row(

@@ -8,7 +8,7 @@ import psycopg2
 from psycopg2.extensions import parse_dsn
 from psycopg2.pool import ThreadedConnectionPool
 from fastapi import FastAPI, Header, HTTPException
-from app import accounts, db, migrate, labops, workbench, lab_management
+from app import accounts, db, migrate, labops, workbench, lab_management, datatable
 from app.research_hub.router import router
 from app.security import require_user
 
@@ -26,8 +26,12 @@ conn.commit();migrate.apply(conn);conn.close()
 pool=ThreadedConnectionPool(1,12,dsn=dsn)
 db.get_pool=lambda:pool
 accounts.directory=lambda:people
+# The shared seed table is reused across disposable fixture suites; grant only this synthetic actor.
+from app.datatable import extras as seed_extras, store as seed_store
+seed_template=seed_extras.ensure_seed_template({"sub":actors["owner"]})
+seed_store.add_member(seed_template["workspaceId"],actors["owner"],"editor")
 app=FastAPI()
-app.include_router(router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router)
+app.include_router(router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router);app.include_router(datatable.router)
 def identity(x_fixture_actor:str=Header(default="")):
     if x_fixture_actor not in actors:raise HTTPException(401,"fixture identity required")
     return {"sub":actors[x_fixture_actor],"roles":["lab-admin"] if x_fixture_actor=="manager" else ["lab-teacher"] if x_fixture_actor=="teacher" else []}

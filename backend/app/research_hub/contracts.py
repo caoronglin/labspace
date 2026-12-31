@@ -7,7 +7,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi import HTTPException
 
-Kind = Literal["sample","dataset","reference","sop","training","field_plot","observation","sequencing","result","milestone","action","handover"]
+Kind = Literal["sample","dataset","reference","sop","training","field_plot","observation","sequencing","result","milestone","action","handover","workflow","breeding"]
 Role = Literal["viewer","editor","reviewer"]
 Relation = Literal["derived_from","uses","measures","fulfills","contains"]
 
@@ -46,6 +46,11 @@ CATALOG: dict[str, dict[str,Any]] = {
         field("release_date","正式发布日期",mode="date"),field("notes","摘要与状态说明",mode="long")]},
     "milestone":{"label":"里程碑","group":"计划与行动","prefix":"MI","initial":"planned","fields":[field("criterion","可验收目标",mode="long",required=True),field("notes","进展",mode="long")]},
     "action":{"label":"行动项","group":"计划与行动","prefix":"AC","initial":"planned","fields":[field("source","会议/任务来源"),field("criterion","完成条件",mode="long",required=True),field("notes","进展和反馈",mode="long")]},
+    "workflow":{"label":"研究工作流","group":"计划与行动","prefix":"WF","initial":"draft","fields":[
+        field("version","模板版本",required=True),field("purpose","适用研究场景",required=True,mode="long"),field("steps","可复用执行步骤",required=True,mode="steps")]},
+    "breeding":{"label":"种质与育种记录","group":"实验与样本","prefix":"BR","initial":"draft","fields":[
+        field("material","材料/品系标识",required=True),field("generation","世代或批次",required=True),
+        field("objective","研究目标",required=True,mode="long"),field("season","年度/季节"),field("notes","材料和表型记录",mode="long")]},
     "handover":{"label":"课题交接","group":"计划与行动","prefix":"HO","initial":"draft","fields":[field("scope","交接范围",mode="long",required=True),field("pending","遗留事项与风险",mode="long"),field("checklist","已核对的材料",mode="long"),field("recipient","接收人说明")]},
 }
 # Only these transitions are offered, and only the server decides who may take them.
@@ -61,6 +66,8 @@ TRANSITIONS = {
     "result":{"draft":("submitted","archived"),"submitted":("approved","draft"),"approved":("published","draft","archived"),"published":("archived",)},
     "milestone":{"planned":("in_progress","done","archived"),"in_progress":("planned","done","archived"),"done":("in_progress","archived")},
     "action":{"planned":("in_progress","done","archived"),"in_progress":("planned","done","archived"),"done":("in_progress","archived")},
+    "workflow":{"draft":("ready","archived"),"ready":("draft","archived")},
+    "breeding":{"draft":("active","archived"),"active":("ready","archived"),"ready":("draft","archived")},
     "handover":{"draft":("submitted","archived"),"submitted":("accepted","draft"),"accepted":("archived",)},
 }
 STATE_LABELS={"registered":"已登记","stored":"已入库","in_use":"使用中","consumed":"已耗用","archived":"已归档",
@@ -78,8 +85,10 @@ RELATIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "sequencing":{"uses":("sample",),"contains":("dataset",)},
     "result":{"derived_from":("dataset","observation","result"),"uses":("reference","sop")},
     "milestone":{"contains":("action","result")},
-    "action":{"fulfills":("milestone",),"uses":("sample","dataset","sop","sequencing","result")},
-    "handover":{"contains":("sample","dataset","sop","result","action")},
+    "action":{"fulfills":("milestone","workflow"),"uses":("sample","dataset","sop","sequencing","result")},
+    "workflow":{"uses":("sop","reference","dataset")},
+    "breeding":{"derived_from":("breeding",),"uses":("sample","field_plot"),"contains":("observation",)},
+    "handover":{"contains":("sample","dataset","sop","result","action","breeding","workflow")},
 }
 
 class Strict(BaseModel):
@@ -121,6 +130,38 @@ class FileChange(Strict):
     file_id:str=Field(pattern=r"^f_[0-9a-f]{24}$")
     revision:int=Field(ge=1)
 
+class WorkflowRun(Strict):
+    title:str=Field(min_length=1,max_length=160)
+    started_on:date
+    run_key:str=Field(pattern=r"^[A-Za-z0-9_-]{12,100}$")
+    revision:int=Field(ge=1)
+
+class SeedRef(Strict):
+    row_id:int=Field(ge=1)
+    revision:int=Field(ge=1)
+
+class WorkflowStep(Strict):
+    title:str=Field(min_length=1,max_length=160)
+    criterion:str=Field(min_length=1,max_length=3000)
+    due_after:int|None=Field(default=None,ge=0,le=3650)
+    depends_on:list[int]=Field(default_factory=list,max_length=25)
+
+def workflow_steps(value):
+    if not isinstance(value,list) or not 1<=len(value)<=25:
+        raise HTTPException(422,"工作流必须包含 1–25 个实际步骤")
+    try: steps=[WorkflowStep.model_validate(x).model_dump() for x in value]
+    except ValueError as exc:raise HTTPException(422,"工作流步骤的名称、验收条件或日期无效") from exc
+    edges={i:set(s["depends_on"]) for i,s in enumerate(steps,1)}
+    if any(i in deps or any(d<1 or d>len(steps) for d in deps) for i,deps in edges.items()):
+        raise HTTPException(422,"步骤依赖不存在或指向自身")
+    remaining=set(edges)
+    while remaining:
+        ready={i for i in remaining if not (edges[i]&remaining)}
+        if not ready:raise HTTPException(422,"工作流依赖存在循环")
+        remaining-=ready
+    for s in steps:s["depends_on"]=sorted(set(s["depends_on"]))
+    return steps
+
 class ElnWrite(Strict):
     title:str=Field(min_length=1,max_length=160)
     entry_date:date
@@ -151,7 +192,9 @@ def normalize(kind:str, payload:dict[str,Any])->dict[str,Any]:
             if f["required"]: raise HTTPException(422,f"请填写{f['label']}")
             continue
         mode=f["mode"]
-        if mode in ("number","decimal"):
+        if mode=="steps":
+            value=workflow_steps(value)
+        elif mode in ("number","decimal"):
             if type(value) not in (int,float) or not math.isfinite(value) or abs(value)>1e15 or (mode=="number" and value<0):
                 raise HTTPException(422,f"{f['label']}不是有效数值")
         else:

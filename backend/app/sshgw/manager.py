@@ -51,6 +51,9 @@ class Session:
     websocket_attached: bool = False
     sftp: Any = None
     sftp_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    slurm_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    slurm_cache: dict[str, Any] | None = None
+    slurm_cached_at: float = 0.0
 
     def public(self) -> dict[str, Any]:
         return {

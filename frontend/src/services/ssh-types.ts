@@ -48,3 +48,6 @@ export interface SshAuditEntry {
   detail: Record<string, unknown>;
   createdAt: string;
 }
+
+export type SlurmJob={id:string;name:string;state:string;elapsed:string;timeLimit:string;nodes:number|null;cpus:number|null;partition:string;exitCode:string;allocatedResources:string};
+export type SlurmSnapshot={checkedAt:string;cached:boolean;nextRefreshSeconds:number;account?:string;queueStatus:string;accountingStatus:string;jobs:SlurmJob[];history:SlurmJob[];queueTruncated:boolean;historyTruncated:boolean;partial:boolean;message:string;historyStartDate?:string};

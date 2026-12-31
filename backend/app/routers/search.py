@@ -37,6 +37,7 @@ from ..routers.deps import (
 )
 from ..searchconfig import SEARCH_CATEGORIES as _SEARCH_CATEGORIES
 from ..searchconfig import normalize_category
+from ..research_hub.store import search_hits as research_search
 from ..security import (
     require_user,
     require_user_or_service,
@@ -205,12 +206,21 @@ async def api_search(
         except Exception as exc:  # noqa: BLE001 - 联动失败不能拖垮搜索
             log.warning("知识库检索联动失败：%s", exc)
 
+    if scope in ("local","all") and not user.get("is_service"):
+        try:
+            knowledge_hits += await asyncio.to_thread(research_search,q,user["sub"],8)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("科研课题检索暂不可用：%s",type(exc).__name__)
+
     # Go 核心（LabGo）已经接管统一搜索：本地语料 + SearXNG 联网结果。
     # 只有在 Go 核心不可达时才回退到本模块的实现。
     go_result = await go_portal_search(q, categories, scope, page, page_size)
     if go_result is not None:
         if knowledge_hits:
-            merged = knowledge_hits + list(go_result.get("results") or [])
+            existing=list(go_result.get("results") or [])
+            seen={item.get("url") for item in existing}
+            knowledge_hits=[item for item in knowledge_hits if item.get("url") not in seen]
+            merged = knowledge_hits + existing
             go_result["results"] = merged
             try:
                 local_total = int(go_result.get("localTotal") or 0)
