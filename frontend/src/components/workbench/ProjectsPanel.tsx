@@ -16,6 +16,7 @@
  * 组件自取数据，不需要父组件传 props。
  */
 import { useMemo, useState } from 'react';
+import {Link} from 'react-router-dom';
 import {
   Alert,
   App,
@@ -224,7 +225,8 @@ function ProjectActions({
           />
         </Tooltip>
       )}
-      <Popconfirm
+      <Link to={'/research-hub?'+new URLSearchParams({project:project.id})}><Button size="small" type="text">{project.research_enabled?'科研课题':'共享课题'}</Button></Link>
+      {!project.research_enabled&&      <Popconfirm
         title="确定删除这个项目？"
         description="项目下的任务会一并删除，且不可恢复。"
         okText="删除"
@@ -242,7 +244,7 @@ function ProjectActions({
             loading={busy}
           />
         </Tooltip>
-      </Popconfirm>
+      </Popconfirm>}
     </Flex>
   );
 }
@@ -441,19 +443,8 @@ export default function ProjectsPanel() {
    */
   const deleteMutation = useMutation({
     mutationFn: async (project: WorkbenchProject) => {
-      const res = await api.workbenchItems({ project_id: project.id, limit: 200 });
-      for (const item of res.items) {
-        try {
-          await api.workbenchDeleteItem(item.id);
-        } catch {
-          /* 单条任务清理失败不阻断项目删除 */
-        }
-      }
-      await projectRequest<{ ok: boolean }>(
-        `/api/workbench/projects/${encodeURIComponent(project.id)}`,
-        { method: 'DELETE' },
-      );
-      return res.items.length;
+      const result=await projectRequest<{ok:boolean;tasks_deleted:number}>(`/api/workbench/projects/${encodeURIComponent(project.id)}?cascade_tasks=true`,{method:'DELETE'});
+      return result.tasks_deleted;
     },
     onSuccess: (taskCount: number) => {
       message.success(taskCount ? `项目已删除，连带清理 ${taskCount} 项任务` : '项目已删除');

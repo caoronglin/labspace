@@ -167,6 +167,18 @@ jobs:
   frontend:
     name: Frontend (Ant Design CLI Lint, Typecheck & Build)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: research_hub_browser_fixture
+          POSTGRES_USER: labspace
+          POSTGRES_PASSWORD: browser-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labspace -d research_hub_browser_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -196,17 +208,27 @@ jobs:
           node --test tests/*.test.ts
           ../../frontend/node_modules/.bin/antd lint ./src
           pnpm --config.verify-deps-before-run=false build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install research browser fixture dependencies
+        run: python -m pip install -r backend/requirements.txt
       - name: Browser regression on built local portal (no credentials)
         env:
           LAB_PREVIEW_BASE: http://127.0.0.1:4487
           TRAINING_PREVIEW_BASE: http://127.0.0.1:4488/apps/bioinfo/
+          LAB_RESEARCH_FIXTURE_BASE: http://127.0.0.1:4498
+          LABSPACE_RESEARCH_BROWSER_DSN: postgresql://labspace:browser-fixture-only@127.0.0.1:5432/research_hub_browser_fixture
         run: |
           pnpm --dir e2e exec playwright install --with-deps chromium
           frontend/node_modules/.bin/vite preview frontend --host 127.0.0.1 --port 4487 --strictPort &
           preview=$!
           (cd bioinfo-training/frontend && node_modules/.bin/vite preview --host 127.0.0.1 --port 4488 --strictPort) &
           training=$!
-          trap 'kill "$preview" "$training" 2>/dev/null || true' EXIT
+          (cd backend && python -m uvicorn research_browser_fixture:app --app-dir tests --host 127.0.0.1 --port 4498) &
+          research=$!
+          trap 'kill "$preview" "$training" "$research" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$LAB_RESEARCH_FIXTURE_BASE/fixture/people" -o /dev/null
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$LAB_PREVIEW_BASE/" -o /dev/null
           node e2e/plasmid-reading-pagination.mjs
           node e2e/file-editor-state.mjs
@@ -215,6 +237,7 @@ jobs:
           node e2e/data-views-and-appearance.mjs
           node e2e/meeting-materials.mjs
           node e2e/search-workspace-contracts.mjs
+          node e2e/research-hub-live.mjs
           node e2e/daily-paper-flow.mjs
           node e2e/agent-personal-models.mjs
           node e2e/native-diagrams.mjs

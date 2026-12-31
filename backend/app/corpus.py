@@ -41,6 +41,7 @@ PAGES: list[dict[str, Any]] = [
     {"id": "/snapotter", "name": "文件工坊", "keywords": "snapotter 文件 图像 图片 pdf 音视频 转换 ocr 压缩 去背景"},
     {"id": "/files", "name": "文件管理", "keywords": "文件 网盘 共享 个人文件 公共基因组 公共质粒 回收站"},
     {"id": "/knowledge", "name": "知识库", "keywords": "知识库 文档 rag 笔记 检索"},
+    {"id": "/research-hub", "name": "科研课题", "keywords": "共享课题 项目 LIMS ELN 样本 数据集 SOP 培训 研究成果"},
     {"id": "/workbench", "name": "个人工作台", "keywords": "工作台 任务 课题 指派 待办 日历 甘特"},
     {"id": "/colors", "name": "配色搭配", "keywords": "配色 色板 调色 取色 科研配色 nature science ggsci"},
     {"id": "/help", "name": "帮助中心", "keywords": "帮助 faq 文档 更新日志 上手"},

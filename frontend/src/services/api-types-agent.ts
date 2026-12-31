@@ -360,6 +360,7 @@ export interface LabopsTemplate {
 
 
 export interface LabopsEntry {
+  research_project_id?: string|null;
   id: string;
   template_id: string | null;
   title: string;

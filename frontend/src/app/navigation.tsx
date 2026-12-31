@@ -188,6 +188,15 @@ export const NAV_ITEMS: NavItem[] = [
     keywords: ['shared', '组员', '共享文件', '共享', '组员共享', '学号', '目录'],
   },
   {
+    path: '/research-hub',
+    label: '科研课题',
+    icon: <ProfileOutlined />,
+    group: 'files',
+    sub: 'data',
+    hint: '共享课题 · 样本 · 数据与记录 · 成果',
+    keywords: ['research hub','课题中心','LIMS','ELN','科研管理','数据溯源'],
+  },
+  {
     path: '/research',
     label: '课题资料',
     icon: <ProfileOutlined />,

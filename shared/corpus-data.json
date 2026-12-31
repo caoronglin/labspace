@@ -18,6 +18,23 @@
    ]
   },
   {
+   "id": "pubscholar",
+   "featured": true,
+   "name": "PubScholar",
+   "cn": "中科院公益学术平台",
+   "desc": "中国科学院建设的公益性学术资源平台，整合期刊论文、预印本、学位论文、专利、科学数据与图书等资源；支持在站内检索后带关键词跳到原站继续浏览。",
+   "url": "https://pubscholar.cn/explore?query=plant%20genomics",
+   "category": "通用",
+   "tags": [
+    "文献",
+    "中科院",
+    "公益平台",
+    "预印本",
+    "专利",
+    "科学数据"
+   ]
+  },
+  {
    "id": "kegg",
    "featured": true,
    "name": "KEGG",
@@ -1609,19 +1626,14 @@
    "keywords": "图形 存档"
   },
   {
-   "id": "/docparse",
-   "name": "文档解析",
-   "keywords": "docling docparse 解析 pdf markdown 扫描件 表格"
-  },
-  {
    "id": "/genomes",
    "name": "公共基因组",
-   "keywords": "genomes genome jbrowse 基因组 浏览器 变异 序列 fasta orf gc cropgenome rust-bio"
+   "keywords": "genomes genome jbrowse 基因组 浏览器 变异 序列 fasta orf gc 生信工具 biotools"
   },
   {
    "id": "/bioinfo",
-   "name": "生信实验实训",
-   "keywords": "bioinfo 生信 实训 课程 实验 终端 作业 批阅 terminal"
+   "name": "生物信息学习平台",
+   "keywords": "bioinfo bioinformatics 3123214 生物信息 生信 学习平台 课程 课件 ncbi psa blast msa 系统发育 基因组组装 gwas 转录组 rna-seq 实训 实验 终端 terminal"
   },
   {
    "id": "/translate",
@@ -1652,6 +1664,11 @@
    "id": "/knowledge",
    "name": "知识库",
    "keywords": "知识库 文档 rag 笔记 检索"
+  },
+  {
+   "id": "/research-hub",
+   "name": "科研课题",
+   "keywords": "共享课题 项目 LIMS ELN 样本 数据集 SOP 培训 研究成果"
   },
   {
    "id": "/workbench",
