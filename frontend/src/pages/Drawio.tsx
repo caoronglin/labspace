@@ -70,7 +70,7 @@ function decodeXml(reply: ExportReply): string {
   return '';
 }
 
-/** 嵌入式 draw.io 画布：保存、预览与导出都走浏览器内的 embed 协议，不依赖公网服务。 */
+/** 原生流程图画布为默认入口；复杂历史图形可按需使用同源 draw.io 兼容编辑器。 */
 export default function Drawio() {
   const { message,modal } = App.useApp();
   const { resolved } = useThemeMode();

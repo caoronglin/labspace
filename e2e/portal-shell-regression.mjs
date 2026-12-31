@@ -35,6 +35,7 @@ async function fixturePage(width){
    let payload;let status=200;
    if(path==='/api/me') payload={authenticated:true,id:'shell-fixture',name:'本地验证',roles:['lab-student'],permissions:[],e2e:true};
    else if(path==='/api/agent/status') payload={available:true,models:[],quotas:{messages_per_hour:10,messages_per_day:30,tokens_per_day:1000,max_sessions:4}};
+   else if(path==='/api/drawings') payload={drawings:[]};
    else if(path==='/api/agent/models') payload={models:[]};
    else if(path==='/api/agent/sessions') payload={sessions:[]};
    else if(path==='/api/files/sources') payload={sources:[{id:'public',label:'本地文件',listable:true,writable:false,writePaths:[],downloadPaths:[]}]};
@@ -47,7 +48,7 @@ async function fixturePage(width){
 }
 const routes=[
  ['/',/工作台|实验室|D509/],
- ['/drawio',/打开|绘图|文件/],
+ ['/drawio',null],
  ['/translate',/翻译/],
  ['/literature',/文献|检索/],
  ['/workbench',/工作台|工作空间|科研/],
@@ -63,7 +64,11 @@ try {
    for(const [path,expected] of routes){
     await page.goto(base+path,{waitUntil:'domcontentloaded'});
     const main=page.locator('#d509-main');
-    await main.getByText(expected).first().waitFor({timeout:25000});
+    if(path==='/drawio'){
+      await main.getByLabel('原生流程图画布',{exact:true}).waitFor({timeout:25000});
+      await main.getByRole('button',{name:'保存图形',exact:true}).waitFor();
+      assert.equal(await main.locator('iframe').count(),0,'default diagram must be native');
+    }else await main.getByText(expected).first().waitFor({timeout:25000});
     assert.equal(await page.getByText('页面出现异常',{exact:true}).count(),0,path);
     assert.deepEqual(errors,[],path);
     const bounds=await page.evaluate(()=>{
@@ -84,7 +89,7 @@ try {
  const {page,errors,requests}=await fixturePage(1440);
  try{
   await page.goto(base+'/drawio',{waitUntil:'domcontentloaded'});
-  await page.locator('#d509-main').getByText(/打开|绘图|文件/).first().waitFor();
+  await page.locator('#d509-main').getByLabel('原生流程图画布',{exact:true}).waitFor();
   assert.ok(!requests.some(url=>url.includes('vendor-conversation') && url.endsWith('.js')), 'chat bundle fetched on ordinary route');
   await page.getByRole('button',{name:'打开全站 AI 助手'}).click();
   await page.getByText('D509 全站 AI 助手已就绪',{exact:true}).waitFor({timeout:25000});
