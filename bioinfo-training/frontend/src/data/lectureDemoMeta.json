@@ -1,0 +1,102 @@
+{
+  "fasta": {
+    "title": "FASTA 结构",
+    "boundary": "序列记录的标识、长度和 GC 组成。不能从标头推断完整功能。"
+  },
+  "alignment": {
+    "title": "全局与局部比对",
+    "boundary": "同一对序列，NW 与 SW 允许的端部不同。线性空位罚分只是简化模型。"
+  },
+  "blast": {
+    "title": "词种子与扩展",
+    "boundary": "严格词匹配的数量随词长改变；这里只计算双侧精确种子，不是 BLAST 搜索或 E-value。"
+  },
+  "profile": {
+    "title": "多序列比对的列统计",
+    "boundary": "改变比对成员会改变每列频率；不是完整的 Profile HMM 模型。"
+  },
+  "hmm": {
+    "title": "简化 Profile 模型打分",
+    "boundary": "按对齐列估计发射概率的对数优势，包含伪计数但不建模插入/删除转移，不能替代 HMMER。"
+  },
+  "tree": {
+    "title": "距离计算",
+    "boundary": "JC69 的等频和等速率假设很强；单一距离不代表一棵可靠的系统树。"
+  },
+  "assembly": {
+    "title": "组装连续性",
+    "boundary": "N50 只反映长度分布，不说明组装正确性、完整性或污染。"
+  },
+  "ld": {
+    "title": "连锁不平衡",
+    "boundary": "r² 衡量等位状态相关，不证明因果变异；这里只给出已定相的单倍型。"
+  },
+  "tpm": {
+    "title": "表达量归一化",
+    "boundary": "TPM 先按基因长度校正、再按总和缩放；不可直接用于原始计数差异检验。"
+  },
+  "fastq": {
+    "title": "FASTQ 质量",
+    "boundary": "Phred 由错误概率定义；不能凭几条 reads 判断整个文库。"
+  },
+  "fai": {
+    "title": "FASTA 随机访问",
+    "boundary": "FAI 坐标是字节偏移，换行宽度与版本必须对应。坐标从 1 开始。"
+  },
+  "design": {
+    "title": "生物学重复与批次",
+    "boundary": "平衡设计使组别与批次可区分；组别完全与批次混杂时无法单独估计组效应。本例不拟合线性模型。"
+  },
+  "splice": {
+    "title": "CIGAR 与剪接",
+    "boundary": "N 消耗参考坐标但不消耗 read，表示跳过参考区间；CIGAR 本身不是基因表达定量。"
+  },
+  "de": {
+    "title": "重复与效应量",
+    "boundary": "示例只计算组内均值与 log2 倍数；不执行 DESeq2，不输出伪显著性。"
+  },
+  "ora": {
+    "title": "过度代表分析",
+    "boundary": "固定背景基因集合和命中数计算超几何右尾；多通路需校正，背景选择影响结果。"
+  },
+  "sc_data": {
+    "title": "稀疏表达矩阵",
+    "boundary": "细胞是行、基因是列，同时要保持细胞/基因元数据对应。"
+  },
+  "sc_qc": {
+    "title": "单细胞质量过滤",
+    "boundary": "检测基因数和线粒体比例阈值依样本而定，过严会丢弃真实亚群。"
+  },
+  "sc_cluster": {
+    "title": "距离与分组",
+    "boundary": "欧氏距离与特征尺度有关；此例仅演示两点距离，不是 Leiden 或 UMAP。"
+  },
+  "sc_velocity": {
+    "title": "剪接状态与变化",
+    "boundary": "未剪接－剪接差值仅作直觉演示，不是 RNA velocity 动力学估计或方向证据。"
+  },
+  "sc_de": {
+    "title": "以供体为独立重复",
+    "boundary": "按供体合计，避免把单个细胞当独立生物重复；这里只演示聚合，不做差异检验。"
+  },
+  "sc_grn": {
+    "title": "共表达相关",
+    "boundary": "Pearson 相关不是因果、调控方向或 GRN 推断，不能替代扰动验证。"
+  },
+  "sc_atac": {
+    "title": "区间与开放峰",
+    "boundary": "半开 [start,end) 区间交叠；片段覆盖不等于基因调控活性。"
+  },
+  "sc_spatial": {
+    "title": "空间邻域",
+    "boundary": "固定坐标的最近邻；尺度、组织边界和测量分辨率会影响解释。"
+  },
+  "sc_cite": {
+    "title": "RNA 与蛋白模态",
+    "boundary": "同一细胞关联两种计数；RNA 与 ADT 不能直接按数值大小横向比较。"
+  },
+  "sc_tcr": {
+    "title": "克隆型统计",
+    "boundary": "按简化的克隆型标识统计频数；真实识别依赖链、CDR3、V/J 与明确规则。"
+  }
+}

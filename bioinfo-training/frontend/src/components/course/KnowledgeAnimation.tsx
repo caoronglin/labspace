@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import {runPairwiseDP} from '../../data/pairwise';
 import { Button, Card, Flex, Segmented, Space, Tag, Typography } from 'antd';
 import {
   CaretRightOutlined,
@@ -30,8 +31,8 @@ const TOPIC_META: Record<AnimatedTopic, { label: string; steps: Step[] }> = {
   blast: {
     label: 'BLAST 三阶段启发式搜索',
     steps: [
-      { title: '建词表（List）', narration: '把查询序列切成固定长度的词 w，并生成得分 ≥ T 的邻域词；w 或 T 越大越快、越严格。' },
-      { title: '扫描（Scan）', narration: '在数据库中快速查找命中种子，双命中（Two-Hit）且同对角线上才触发扩展，显著减少随机命中。' },
+      { title: '建词表（List）', narration: '以典型蛋白 BLAST 为例，把查询序列切成长度 w 的词，并生成得分 ≥ T 的邻域词；词长与阈值影响速度和灵敏度，具体策略随程序而异。' },
+      { title: '扫描（Scan）', narration: '在数据库中快速查找种子。采用双命中策略时，同对角且间隔满足条件的两次命中触发扩展；不同 BLAST 程序的触发机制不同。' },
       { title: '扩展（Extend）', narration: '从种子向两侧按打分矩阵延伸，得分下降时停止，得到 HSP。' },
       { title: '统计显著性', narration: '转换为 Bit Score 并计算 E-value；E 随数据库长度线性增大，随 Bit Score 指数下降。' },
     ],
@@ -39,7 +40,7 @@ const TOPIC_META: Record<AnimatedTopic, { label: string; steps: Step[] }> = {
   hmm: {
     label: 'Profile HMM 状态路径',
     steps: [
-      { title: 'Match 状态', narration: 'M₁…Mₖ 对应多序列比对的保守列，每个状态保存 20 种氨基酸的发射概率。' },
+      { title: 'Match 状态', narration: 'M₁…Mₖ 对应多序列比对的保守列；蛋白质 Profile HMM 的匹配状态保存各氨基酸的发射概率。' },
       { title: 'Insert 状态', narration: 'Iₖ 允许保守列之间出现可变长度插入，靠自环概率容纳长环区。' },
       { title: 'Delete 状态', narration: 'Dₖ 是静默状态，不发射任何字符，用于跳过某个保守位点（缺失）。' },
       { title: 'Viterbi 路径', narration: '动态规划找出最可能的 M/I/D 状态序列；伪计数避免零概率让整条路径似然归零。' },
@@ -165,61 +166,29 @@ const TOPIC_META: Record<AnimatedTopic, { label: string; steps: Step[] }> = {
   },
 };
 
-function DpVisual({ step, mode }: { step: number; mode: 'global' | 'local' }) {
-  const rows = 5;
-  const cols = 6;
-  const a = 'GAATTC';
-  const b = 'GGATCG';
-  // 预置一组可读的示意得分，重点展示“填充波”与“回溯路径”
-  const cells: number[][] = Array.from({ length: rows + 1 }, (_, i) =>
-    Array.from({ length: cols + 1 }, (_, j) => {
-      if (mode === 'local') return Math.max(0, i + j - Math.abs(i - j) + (a[i - 1] === b[j - 1] ? 4 : -2));
-      return i * -4 + j * -4 + Math.min(i, j) * 3 + (i && j && a[i - 1] === b[j - 1] ? 3 : 0);
-    }),
-  );
-  const max = Math.max(...cells.flat());
-  const trace = [
-    [4, 5], [3, 4], [2, 3], [2, 2], [1, 1], [0, 0],
-  ];
-  const wave = Math.min(rows + cols, step * 3 + 1);
-  return (
-    <svg viewBox="0 0 360 230" className="bio-anim-svg" role="img" aria-label="动态规划矩阵填充示意">
-      <text x="44" y="16" className="bio-anim-label">序列 B → {b}</text>
-      <text x="8" y="40" className="bio-anim-label">{a}</text>
-      {cells.map((row, i) =>
-        row.map((v, j) => {
-          const filled = i + j <= wave || step >= 3;
-          const onTrace = step === 3 && trace.some(([r, c]) => r === i && c === j);
-          const isBest = step === 2 && v === max;
-          return (
-            <g key={`${i}-${j}`}>
-              <rect
-                x={34 + j * 48}
-                y={24 + i * 36}
-                width="44"
-                height="32"
-                rx="6"
-                className={onTrace ? 'bio-anim-cell is-trace' : isBest ? 'bio-anim-cell is-best' : filled ? 'bio-anim-cell is-filled' : 'bio-anim-cell'}
-              />
-              <text x={56 + j * 48} y={44 + i * 36} className="bio-anim-num" textAnchor="middle">
-                {filled ? v : '·'}
-              </text>
-            </g>
-          );
-        }),
-      )}
-      {step === 3 && (
-        <polyline
-          points={trace.map(([r, c]) => `${56 + c * 48},${40 + r * 36}`).join(' ')}
-          fill="none"
-          className="bio-anim-trace"
-        />
-      )}
-      {step === 3 && <circle cx={56 + 5 * 48} cy={40 + 4 * 36} r="5" className="bio-anim-dot" />}
-    </svg>
-  );
+function DpVisual({step,mode}:{step:number;mode:'global'|'local'}){
+ const result=useMemo(()=>runPairwiseDP('GAATTC','GGATCG',mode,5,-3,-4),[mode]);
+ const {matrix,path,optimum,sequenceA:a,sequenceB:b,score}=result;
+ const dx=38,dy=28,left=38,top=52;
+ const cx=(j:number)=>left+j*dx+17,cy=(i:number)=>top+i*dy+12;
+ const width=left+matrix[0].length*dx+7,height=top+matrix.length*dy+38;
+ return <svg viewBox={"0 0 "+width+" "+height} className="bio-anim-svg" role="img" aria-label={step>=2?"动态规划矩阵，最优分 "+score:"动态规划矩阵填充示意"}>
+  <text x="10" y="15" className="bio-anim-label">精确线性罚分：match +5 · mismatch −3 · gap −4</text>
+  <text x={left-8} y="35" textAnchor="end" className="bio-anim-label">A / B</text>
+  <text x={cx(0)} y="40" textAnchor="middle" className="bio-anim-label">∅</text>
+  {[...b].map((base,j)=><text key={j} x={cx(j+1)} y="40" textAnchor="middle" className="bio-anim-label">{base}</text>)}
+  <text x={left-12} y={cy(0)+4} textAnchor="middle" className="bio-anim-label">∅</text>
+  {[...a].map((base,i)=><text key={i} x={left-12} y={cy(i+1)+4} textAnchor="middle" className="bio-anim-label">{base}</text>)}
+  {matrix.map((row,i)=>row.map((v,j)=>{
+   const filled=step>=2||i===0||j===0||step===1&&i+j<=7;
+   const best=step>=2&&i===optimum[0]&&j===optimum[1];
+   const onTrace=step===3&&path.some(([r,c])=>r===i&&c===j);
+   return <g key={i+'-'+j}><rect x={left+j*dx} y={top+i*dy} width="34" height="24" rx="4" className={'bio-anim-cell'+(best?' is-best':onTrace?' is-trace':filled?' is-filled':'')}/><text x={cx(j)} y={cy(i)+4} textAnchor="middle" className="bio-anim-num">{filled?v:'·'}</text></g>
+  }))}
+  {step===3&&path.length>1&&<polyline points={path.map(([r,c])=>cx(c)+','+cy(r)).join(' ')} fill="none" className="bio-anim-trace" opacity=".66"/>}
+  {step>=2&&<text x="10" y={height-12} className="bio-anim-label">{mode==='global'?'右下角全局最优':'局部矩阵最高'}：{score}{step===3?' · 回溯 '+path.length+' 个格点':''}</text>}
+ </svg>
 }
-
 function BlastVisual({ step }: { step: number }) {
   const words = ['ATG', 'TGC', 'GCA', 'CAT', 'ATC'];
   return (

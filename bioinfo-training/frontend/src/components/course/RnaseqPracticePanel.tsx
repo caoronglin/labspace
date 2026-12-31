@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, App, Button, Card, Flex, InputNumber, Progress, Radio, Space, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ModulePractice } from '../../data/rnaseqPractice';
-import KnowledgeAnimation, { topicOfChapter } from './KnowledgeAnimation';
+import CourseLecture,{LectureMechanism} from './CourseLecture';
+import type {CourseModule} from '../../services/api';
 import PracticeSyncBar, { allowedAnswers, practiceContentKey } from './PracticeSyncBar';
 
 interface PracticeState {
@@ -409,6 +410,8 @@ export default function RnaseqPracticePanel({
   practice,
   courseCode,
   lessonsView,
+  module,
+  requestedLessonId,
 }: {
   courseId: string;
   moduleId: string;
@@ -417,11 +420,15 @@ export default function RnaseqPracticePanel({
   practice: ModulePractice;
   courseCode: string;
   lessonsView: React.ReactNode;
+  module:CourseModule;
+  requestedLessonId?:string|null;
 }) {
   const { message } = App.useApp();
   const { user } = useAuth();
   const storageKey = `bio:rnaseq:${user?.id ?? "anonymous"}:${courseId}:${modulePosition}:v2`;
-  const [tab, setTab] = useState<'lessons' | 'quiz' | 'lab' | 'animation'>('lessons');
+  const [tab, setTab] = useState<'lecture' | 'lessons' | 'quiz' | 'lab' | 'animation'>(requestedLessonId?'lessons':'lecture');
+  useEffect(()=>{if(requestedLessonId)setTab('lessons')},[requestedLessonId]);
+  const jumpSource=(id?:string)=>{setTab('lessons');if(id)window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>document.getElementById('lesson-'+id)?.scrollIntoView({block:'start'})));};
   const [state, setState] = useState<PracticeState>(() => loadState(storageKey));
 
   useEffect(() => {
@@ -455,9 +462,6 @@ export default function RnaseqPracticePanel({
 
   const reset = () => setState({ ...EMPTY });
 
-  if (practice.quizzes.length === 0) {
-    return <div className="bio-rnaseq-practice">{lessonsView}</div>;
-  }
 
   return (
     <div className="bio-rnaseq-practice">
@@ -471,11 +475,12 @@ export default function RnaseqPracticePanel({
         }}/>}
       <div className="bio-rnaseq-tabs" role="tablist">
         {([
+          ['lecture', '互动课件'],
           ['lessons', '课时内容'],
           ['quiz', `随堂自测（${practice.quizzes.length} 题）`],
           ['lab', '互动演算'],
           ['animation', '动画讲解'],
-        ] as const).map(([key, label]) => (
+        ] as const).filter(([key])=>practice.quizzes.length>0||key==='lecture'||key==='lessons').map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -490,6 +495,7 @@ export default function RnaseqPracticePanel({
       </div>
 
       <div className="bio-rnaseq-pane">
+        {tab === 'lecture' && <CourseLecture code={courseCode} module={module} questions={practice.quizzes} lab={practice.quizzes.length>0&&!(courseCode==='BIO-RNASEQ-101'&&modulePosition===3)?<MiniLab type={practice.labType}/>:undefined} onSource={jumpSource} onQuiz={practice.quizzes.length?()=>setTab('quiz'):undefined}/>}
         {tab === 'lessons' && lessonsView}
 
         {tab === 'quiz' && (
@@ -582,7 +588,7 @@ export default function RnaseqPracticePanel({
         {tab === 'lab' && <MiniLab type={practice.labType} />}
 
         {tab === 'animation' && (
-          <KnowledgeAnimation topic={topicOfChapter(courseCode, modulePosition)} />
+          <LectureMechanism code={courseCode} position={modulePosition}/>
         )}
       </div>
     </div>

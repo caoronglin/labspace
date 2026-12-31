@@ -3453,3 +3453,49 @@ html[data-theme='dark'] .bio-mobile-menu .ant-menu-item-selected .ant-menu-title
   .bio-shell-sider .ant-menu-item, .bio-shell-sider .ant-menu-item *,
   .bio-mobile-menu .ant-menu-item, .bio-mobile-menu .ant-menu-item * { transition: none !important; }
 }
+
+/* Interactive lecture stage: responsive reading mode, not a fixed 16:9 canvas.
+   Uses the user's existing theme and motion preferences. */
+.bio-lecture { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.bio-lecture-toolbar,.bio-lecture-navigation { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.bio-lecture-toolbar>div { min-width:0; overflow-wrap:anywhere; }
+.bio-lecture-path { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; color:var(--bio-text-secondary); font-size:clamp(10px,1.4vw,13px); }
+.bio-lecture-path>span { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--bio-border); padding:5px 0; min-width:0; overflow-wrap:anywhere; }
+.bio-lecture-path .active { color:var(--bio-brand); border-color:var(--bio-brand); font-weight:650; }
+.bio-lecture-node { display:block; flex:none; width:7px; height:7px; border:1px solid currentColor; border-radius:50%; }
+.bio-lecture-path .active .bio-lecture-node { background:currentColor; }
+.bio-lecture-slide { background:var(--bio-surface); border:1px solid var(--bio-border); border-radius:12px; padding:clamp(14px,3vw,34px); min-height:300px; min-width:0; outline-offset:3px; overflow-wrap:anywhere; animation:bio-lecture-reveal var(--bio-dur-enter) var(--bio-ease-out); }
+.bio-lecture-slide h2 { font-size:clamp(21px,3vw,32px); font-weight:650; line-height:1.3; margin:12px 0 14px; color:var(--bio-text); }
+.bio-lecture-lead.ant-typography { font-size:clamp(14px,1.7vw,17px); color:var(--bio-text-secondary); line-height:1.65; }
+.bio-lecture-points { display:grid; gap:9px; margin:12px 0; }
+.bio-lecture-point { display:grid; grid-template-columns:30px minmax(0,1fr); gap:9px; padding:11px 0; border-bottom:1px solid var(--bio-border); line-height:1.6; animation:bio-lecture-reveal var(--bio-dur-enter) var(--bio-ease-out); }
+.bio-lecture-point>span { font:600 13px ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--bio-brand); padding-top:3px; }
+.bio-lecture-terminal { border:1px solid var(--bio-border); background:var(--bio-code-bg); border-radius:8px; min-width:0; color:var(--bio-text); }
+.bio-lecture-terminal header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-bottom:1px solid var(--bio-border); font-size:12px; color:var(--bio-text-secondary); }
+.bio-lecture-terminal-body { padding:12px; min-height:150px; min-width:0; }
+.bio-lecture-command,.bio-lecture-terminal pre,.bio-lecture-compare pre,.bio-lecture-compare code { font-family:"JetBrains Mono","IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace; font-size:clamp(11px,1.6vw,14px); line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
+.bio-lecture-command { padding:6px 0 10px; color:var(--bio-brand); }
+.bio-lecture-terminal pre,.bio-lecture-compare pre { margin:8px 0; }
+.bio-lecture-cursor { display:inline-block; width:.6ch; height:1em; background:currentColor; vertical-align:text-bottom; }
+.bio-lecture-exit { border-top:1px solid var(--bio-border); padding-top:8px; font-size:12px; color:var(--bio-text-secondary); }
+.bio-lecture-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.bio-lecture-compare section { border:1px solid var(--bio-border); padding:12px; border-radius:6px; min-width:0; }
+.bio-lecture-compare code { display:block; margin-top:8px; }
+.bio-lecture-options { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.bio-lecture-footnote { font-size:12px; }
+@keyframes bio-lecture-reveal { from { opacity:.2; transform:translateY(5px); } to {opacity:1; transform:none;} }
+@media(max-width:575px) {
+ .bio-lecture-slide { min-height:0; padding:12px; }
+ .bio-lecture-path { gap:3px; }
+ .bio-lecture-path>span { flex-direction:column; align-items:flex-start; }
+ .bio-lecture-compare { grid-template-columns:1fr; }
+ .bio-lecture-navigation { justify-content:space-between; }
+ .bio-lecture-navigation>span { order:3; width:100%; text-align:center; }
+}
+@media(prefers-reduced-motion:reduce){.bio-lecture-slide,.bio-lecture-point{animation:none!important;}}
+.bio-lecture-toolbar>.ant-flex { max-width:100%; }
+.bio-lecture-anchor,.bio-lecture-host { min-width:0; }
+.bio-lecture-host.is-presenting { position:fixed; inset:0; z-index:800; overflow:auto; padding:clamp(14px,3vw,36px) max(clamp(14px,3vw,36px),calc((100vw - 1320px)/2)); background:var(--bio-bg); overscroll-behavior:contain; }
+.bio-lecture.is-presenting { min-height:100%;outline:none; }
+.bio-lecture.is-presenting .bio-lecture-slide { min-height:min(510px,50dvh); }
+.bio-lecture.is-presenting .bio-lecture-navigation { position:sticky; bottom:0; background:var(--bio-bg); padding:8px 0; border-top:1px solid var(--bio-border); }
