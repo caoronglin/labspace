@@ -268,11 +268,11 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     path: '/genome-browser',
-    label: '基因组与 SNP-index',
+    label: '基因组工作台',
     icon: <CompassOutlined />,
     group: 'tools',
     sub: 'bioResources',
-    hint: 'SNPindexViewer · JBrowse 线性轨道',
+    hint: '参考序列 · SNP-index · 注释轨道',
     keywords: ['genome', 'jbrowse', 'snpindex', 'qtlseq', 'mutmap', 'gff3', 'bed', 'vcf', '基因组浏览器', '滑窗'],
   },
   {

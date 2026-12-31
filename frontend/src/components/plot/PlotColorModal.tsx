@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type ColorPalette } from '../../services/api';
 
 /** 与 ops/plot_worker.py 的 PALETTES 保持一致，用于弹窗内即时预览。 */
-const BUILTIN_PALETTES: { key: string; label: string; colors: string[] }[] = [
+export const BUILTIN_PALETTES: { key: string; label: string; colors: string[] }[] = [
   { key: 'npg', label: 'NPG 自然', colors: ['#E64B35', '#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#8491B4', '#91D1C2', '#DC0000'] },
   { key: 'aaas', label: 'AAAS 科学', colors: ['#3B4992', '#EE0000', '#008B45', '#631879', '#008280', '#BB0021', '#5F559B', '#A20056'] },
   { key: 'lancet', label: 'Lancet 柳叶刀', colors: ['#00468B', '#ED0000', '#42B540', '#0099B4', '#925E9F', '#FDAF91', '#AD002A', '#ADB6B6'] },

@@ -2,6 +2,7 @@ import { Button, Empty, Space, Typography } from 'antd';
 import { BarChartOutlined } from '@ant-design/icons';
 import { Box, Column, Heatmap, Line, Scatter } from '@ant-design/plots';
 import { toNumber, type ParsedTable } from './plotTable';
+import { BUILTIN_PALETTES } from './PlotColorModal';
 
 /**
  * 浏览器内 AntV 实时预览。
@@ -12,16 +13,19 @@ import { toNumber, type ParsedTable } from './plotTable';
 export default function PreviewChart({
   chartId,
   table,
-  values,
+  values, palette, customColors,
 }: {
   chartId: string;
   table: ParsedTable;
   values: Record<string, unknown>;
+  palette: string; customColors: string[];
 }) {
   if (!table.rows.length) {
     return <Empty description="粘贴或上传数据后显示实时预览" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
   }
   const { headers, rows } = table;
+  const colors = customColors.length ? customColors : BUILTIN_PALETTES.find(p=>p.key===palette)?.colors || BUILTIN_PALETTES[0].colors;
+  const colorScale={color:{range:colors}};
   const pick = (key: string, fallback?: string) => {
     const v = values[key];
     return typeof v === 'string' && v ? v : fallback;
@@ -36,7 +40,8 @@ export default function PreviewChart({
   if (chartId === 'bar' && x && y) {
     const grouped = new Map<string, { x: string; y: number; group?: string; sum: number; n: number }>();
     rows.forEach((r) => {
-      const key = `${r[x]}|${group ? r[group] : ''}`;
+      if (!Number.isFinite(toNumber(r[y]))) return;
+      const key = JSON.stringify([r[x],group ? r[group] : '']);
       const item = grouped.get(key) ?? { x: r[x], y: 0, group: group ? r[group] : undefined, sum: 0, n: 0 };
       item.sum += toNumber(r[y]);
       item.n += 1;
@@ -50,7 +55,8 @@ export default function PreviewChart({
         yField="y"
         colorField={group ? 'group' : undefined}
         group={Boolean(group)}
-        height={420}
+        height={360}
+        scale={colorScale}
         axis={{ y: { title: y } }}
       />
     );
@@ -58,33 +64,36 @@ export default function PreviewChart({
   if (chartId === 'line' && x && y) {
     return (
       <Line
-        data={rows.map((r) => ({ x: r[x], y: toNumber(r[y]), group: group ? r[group] : '' }))}
+        data={rows.map((r) => ({ x: r[x], y: toNumber(r[y]), group: group ? r[group] : '' })).filter(r=>Number.isFinite(r.y))}
         xField="x"
         yField="y"
         colorField={group ? 'group' : undefined}
-        height={420}
+        height={360}
+        scale={colorScale}
       />
     );
   }
   if (chartId === 'scatter' && x && y) {
     return (
       <Scatter
-        data={rows.map((r) => ({ x: toNumber(r[x]), y: toNumber(r[y]), group: group ? r[group] : '' }))}
+        data={rows.map((r) => ({ x: toNumber(r[x]), y: toNumber(r[y]), group: group ? r[group] : '' })).filter(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))}
         xField="x"
         yField="y"
         colorField={group ? 'group' : undefined}
-        height={420}
+        height={360}
+        scale={colorScale}
       />
     );
   }
   if ((chartId === 'box' || chartId === 'violin') && x && y) {
     return (
       <Box
-        data={rows.map((r) => ({ x: r[x], y: toNumber(r[y]), group: group ? r[group] : '' }))}
+        data={rows.map((r) => ({ x: r[x], y: toNumber(r[y]), group: group ? r[group] : '' })).filter(r=>Number.isFinite(r.y))}
         xField="x"
         yField="y"
         colorField={group ? 'group' : undefined}
-        height={420}
+        height={360}
+        scale={colorScale}
       />
     );
   }
@@ -97,15 +106,16 @@ export default function PreviewChart({
       data = rows.map((r) => ({ x: r[lx], y: r[ly], value: toNumber(r[lv]) }));
     } else {
       const cols = headers.slice(1);
-      data = rows.flatMap((r) => cols.map((c) => ({ x: c, y: r[headers[0]], value: toNumber(r[c]) })));
+      data = rows.slice(0,Math.max(1,Math.floor(5000/Math.max(1,cols.length)))).flatMap((r) => cols.map((c) => ({ x: c, y: r[headers[0]], value: toNumber(r[c]) })));
     }
     return (
       <Heatmap
-        data={data}
+        data={data.filter(r=>Number.isFinite(r.value))}
         xField="x"
         yField="y"
         colorField="value"
-        height={420}
+        height={360}
+        scale={colorScale}
         style={{ stroke: '#fff', lineWidth: 1 }}
       />
     );
@@ -116,10 +126,11 @@ export default function PreviewChart({
     if (gx && gy) {
       return (
         <Scatter
-          data={rows.map((r) => ({ x: toNumber(r[gx]), y: -Math.log10(Math.max(toNumber(r[gy]), 1e-300)) }))}
+          data={rows.filter(r=>toNumber(r[gy])>=0&&toNumber(r[gy])<=1).map((r) => ({ x: toNumber(r[gx]), y: -Math.log10(Math.max(toNumber(r[gy]), 1e-300)) })).filter(r=>Number.isFinite(r.x)&&Number.isFinite(r.y))}
           xField="x"
           yField="y"
-          height={420}
+          height={360}
+        scale={colorScale}
           axis={{ x: { title: 'log2FC' }, y: { title: '-log10(p)' } }}
         />
       );
@@ -138,7 +149,8 @@ export default function PreviewChart({
           xField="x"
           yField="y"
           colorField="group"
-          height={420}
+          height={360}
+        scale={colorScale}
           axis={{ x: { title: numeric[0] }, y: { title: numeric[1] } }}
         />
       );

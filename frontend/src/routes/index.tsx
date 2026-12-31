@@ -19,9 +19,9 @@ const Drawio = lazy(() => import('../pages/Drawio'));
 const PlotStudio = lazy(() => import('../pages/PlotStudio'));
 const BioTools = lazy(() => import('../pages/BioTools'));
 const PrimerEntry = lazy(() => import('../pages/PrimerEntry'));
-const GenomeBrowser = lazy(() => import('../pages/GenomeBrowser'));
+const GenomeBrowser = lazy(() => import('../pages/GenomeWorkspace'));
 const BioNav = lazy(() => import('../pages/BioNav'));
-const Genomes = lazy(() => import('../pages/Genomes'));
+
 const Translate = lazy(() => import('../pages/Translate'));
 const Commands = lazy(() => import('../pages/Commands'));
 const Bioinfo = lazy(() => import('../pages/Bioinfo'));
@@ -92,6 +92,13 @@ function ToolsRedirect() {
   return <Navigate to={rest ? `${target}?${rest}` : target} replace />;
 }
 
+function GenomesRedirect() {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  query.set('tab','reference');
+  return <Navigate to={'/genome-browser?' + query.toString()} replace />;
+}
+
 function Result403({ what = 'lab-admin 管理员' }: { what?: string }) {
   return (
     <div style={{ padding: 24 }}>
@@ -144,7 +151,7 @@ export function AppRoutes() {
             <Route path="/agent" element={<Agent />} />
             {/* 能力中心已并入 /agent：旧深链重定向，避免外部链接失效 */}
             <Route path="/databases" element={<Databases />} />
-            <Route path="/genomes" element={<Genomes />} />
+            <Route path="/genomes" element={<GenomesRedirect />} />
             <Route path="/bio-tools" element={<BioTools />} />
             <Route path="/primer" element={<PrimerEntry />} />
             <Route path="/genome-browser" element={<GenomeBrowser />} />

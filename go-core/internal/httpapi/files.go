@@ -315,6 +315,8 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, a actor, q u
 		}
 		s.recordFileEvent(r.Context(), a, entry, "preview", int64(len(data)))
 		jsonResponse(w, 200, result)
+	case len(parts) == 2 && parts[1] == "reference":
+		s.serveGenomeReference(w, r, a, identity, entry)
 	case len(parts) == 2 && parts[1] == "content":
 		s.readFileContent(w, identity, entry)
 	case len(parts) == 2 && parts[1] == "view":
