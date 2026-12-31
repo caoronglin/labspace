@@ -65,9 +65,9 @@ try {
     await page.goto(base+path,{waitUntil:'domcontentloaded'});
     const main=page.locator('#d509-main');
     if(path==='/drawio'){
-      await main.getByLabel('原生流程图画布',{exact:true}).waitFor({timeout:25000});
+      await main.getByTitle('draw.io 流程图编辑器',{exact:true}).waitFor({timeout:25000});
       await main.getByRole('button',{name:'保存图形',exact:true}).waitFor();
-      assert.equal(await main.locator('iframe').count(),0,'default diagram must be native');
+      assert.equal(await main.locator('iframe').count(),1,'draw.io is the default editor');
     }else await main.getByText(expected).first().waitFor({timeout:25000});
     assert.equal(await page.getByText('页面出现异常',{exact:true}).count(),0,path);
     assert.deepEqual(errors,[],path);
@@ -89,7 +89,7 @@ try {
  const {page,errors,requests}=await fixturePage(1440);
  try{
   await page.goto(base+'/drawio',{waitUntil:'domcontentloaded'});
-  await page.locator('#d509-main').getByLabel('原生流程图画布',{exact:true}).waitFor();
+  await page.locator('#d509-main').getByTitle('draw.io 流程图编辑器',{exact:true}).waitFor();
   assert.ok(!requests.some(url=>url.includes('vendor-conversation') && url.endsWith('.js')), 'chat bundle fetched on ordinary route');
   await page.getByRole('button',{name:'打开全站 AI 助手'}).click();
   await page.getByText('D509 全站 AI 助手已就绪',{exact:true}).waitFor({timeout:25000});
