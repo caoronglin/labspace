@@ -133,7 +133,7 @@ try{
         if(width===390)await page.getByRole('button',{name:/选择生信工具/}).click();
         await page.getByLabel('搜索生信工具').fill('凝胶');
         await page.getByRole('button',{name:/DNA 虚拟琼脂糖凝胶电泳/}).first().click();
-        await page.getByText(/非真实胶图定量/).last().waitFor();
+        await page.locator('[data-workspace-active="true"]').getByText(/非真实胶图定量/).last().waitFor();
         console.log('bio search and distinct gel simulation verified',width);
       }
       if(name==='papers'){
