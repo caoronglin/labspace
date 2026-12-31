@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -20,7 +20,8 @@ import {
   Typography,
 } from 'antd';
 import { FilePdfOutlined, LinkOutlined, ReloadOutlined, RobotOutlined } from '@ant-design/icons';
-import dayjs, { type Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
+import {labToday,readDailyRoute,updateDailyRoute} from '../utils/dailyPaperRoute';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import PageShell from '../components/PageShell';
 import { api, type DailyPaper, type DailyPapersResponse } from '../services/api';
@@ -28,7 +29,6 @@ import { handoffToAgent } from '../utils/agentHandoff';
 import DailySubsCard from './DailySubsCard';
 
 /** 文献源徽标文案：后端 source 取值就是这几个小写串。 */
-const labToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const SOURCE_LABELS: Record<string, string> = {
   openalex: 'OpenAlex',
   semanticscholar: 'Semantic Scholar',
@@ -178,20 +178,21 @@ function PaperItem({ paper }: { paper: DailyPaper }) {
 }
 
 export default function DailyPapers({ embedded = false }: { embedded?: boolean } = {}) {
-  const [day, setDay] = useState<Dayjs>(()=>dayjs(labToday()));
-  const [topicInput, setTopicInput] = useState('');
-  const [topic, setTopic] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [params,setParams]=useSearchParams();
+  const {day:dayStr,topic,page,pageSize}=readDailyRoute(params);
+  const day=dayjs(dayStr);
+  const [topicInput,setTopicInput]=useState(topic);
+  useEffect(()=>{setTopicInput(topic);},[topic]);
+  const update=(patch:Parameters<typeof updateDailyRoute>[1])=>setParams(old=>updateDailyRoute(old,patch),{replace:true});
+  const selectTopic=(value:string)=>{setTopicInput(value);update({topic:value,page:1});};
   /** 最近一次刷新的结果：全源失败时的失败原因只在这里有。 */
   const [note, setNote] = useState<{ key: string; result: DailyPapersResponse } | null>(null);
   const qc = useQueryClient();
   const [subscriptionsOpen,setSubscriptionsOpen]=useState(false);
   const subscriptions=useQuery({queryKey:['daily-subs'],queryFn:api.dailySubs,staleTime:30_000,retry:false});
 
-  const dayStr = day.format('YYYY-MM-DD');
   const topicKey = topicInput.trim();
-  const noteKey = `${dayStr}|${topicKey}`;
+  const noteKey = `${dayStr}|${topic}`;
 
   const { data, isFetching, error } = useQuery({
     queryKey: ['daily-papers', dayStr, topic, page, pageSize],
@@ -200,21 +201,23 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
     retry: false,
   });
 
-  const runAll=useMutation({mutationFn:api.dailySubRun,onSuccess:()=>{setTopic('');setTopicInput('');setNote(null);setPage(1);void qc.invalidateQueries({queryKey:['daily-papers']});void qc.invalidateQueries({queryKey:['daily-subs']});}});
+  // In-flight jobs belong to the requested day/topic. A late result must
+  // never replace the view the reader has switched to in the meantime.
+  const runAll=useMutation({mutationFn:(_requestedDay:string)=>api.dailySubRun(),onSuccess:()=>{void qc.invalidateQueries({queryKey:['daily-papers']});void qc.invalidateQueries({queryKey:['daily-subs']});}});
   const eligibleCount=subscriptions.data?.subscriptions.filter(s=>s.enabled).length??0;
   const refresh = useMutation({
-    mutationFn: () => api.dailyPapersRefresh({ day: dayStr, topic: topicKey }),
-    onSuccess: (result) => {
-      setNote({ key: noteKey, result });
-      setTopic(topicKey);
-      setPage(1);
-      void qc.invalidateQueries({ queryKey: ['daily-papers'] });
+    mutationFn: (requested:{day:string;topic:string})=>api.dailyPapersRefresh(requested),
+    onSuccess: (result,requested) => {
+      setNote({key:`${requested.day}|${requested.topic}`,result});
+      void qc.invalidateQueries({ queryKey: ['daily-papers',requested.day] });
     },
   });
-
-  const applyTopic = () => {
-    setTopic(topicKey);
-    setPage(1);
+  const refreshHere=refresh.variables?.day===dayStr&&refresh.variables?.topic===topic;
+  const bulkHere=runAll.variables===dayStr && !topic;
+  const applyTopic=()=>selectTopic(topicKey);
+  const fetchTopic=()=>{
+    if(topicKey){selectTopic(topicKey);refresh.mutate({day:dayStr,topic:topicKey});}
+    else{selectTopic('');runAll.mutate(dayStr);}
   };
 
   // A mixed-version deployment must not label undated legacy records as new.
@@ -232,13 +235,13 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
       embedded={embedded}
       title="每日论文"
       description="按发布日期追踪订阅主题：最近 7 天的新增文献，按最新日期排列。"
-      extra={<Button type="primary" onClick={()=>setSubscriptionsOpen(true)}>管理订阅 · {subscriptions.data?.subscriptions.length??0}</Button>}
+      extra={<Button type="primary" onClick={()=>setSubscriptionsOpen(true)}>管理订阅 · {subscriptions.isError?'加载失败':subscriptions.data?.subscriptions.length??0}</Button>}
     >
       <Card size="small" styles={{ body: { padding: 16 } }}>
         <Flex gap={6} wrap align="center" style={{marginBottom:10}}>
           <Typography.Text strong>订阅主题</Typography.Text>
-          <Button size="small" type={!topic?'primary':'default'} onClick={()=>{setTopic('');setTopicInput('');setPage(1)}}>全部</Button>
-          {(subscriptions.data?.subscriptions??[]).map(s=><Button key={s.topic} size="small" type={topic===s.topic?'primary':'default'} onClick={()=>{setTopic(s.topic);setTopicInput(s.topic);setPage(1)}}>{s.topic}</Button>)}
+          <Button size="small" type={!topic?'primary':'default'} onClick={()=>selectTopic('')}>全部</Button>
+          {(subscriptions.data?.subscriptions??[]).map(s=><Button key={s.topic} size="small" type={topic===s.topic?'primary':'default'} onClick={()=>selectTopic(s.topic)}>{s.topic}</Button>)}
           <Button size="small" type="link" onClick={()=>setSubscriptionsOpen(true)}>订阅设置与抓取状态</Button>
         </Flex>
         <Row gutter={[12, 12]} align="middle">
@@ -247,8 +250,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
               value={day}
               onChange={(d) => {
                 if (!d) return;
-                setDay(d);
-                setPage(1);
+                update({day:d.format('YYYY-MM-DD'),page:1});
               }}
               format="YYYY-MM-DD"
               disabledDate={d=>d.isAfter(dayjs(labToday()),'day')}
@@ -258,6 +260,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
           </Col>
           <Col xs={24} md={12}>
             <Input
+              maxLength={120}
               value={topicInput}
               onChange={(e) => setTopicInput(e.target.value)}
               onPressEnter={applyTopic}
@@ -275,7 +278,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
                     icon={<ReloadOutlined />}
                     loading={refresh.isPending||runAll.isPending}
                     disabled={!topicKey&&(eligibleCount===0||dayStr!==labToday())}
-                    onClick={() => topicKey?refresh.mutate():runAll.mutate()}
+                    onClick={fetchTopic}
                   >
                     {topicKey?'抓取当前主题':'抓取全部订阅'}
                   </Button>
@@ -289,9 +292,10 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
         </Typography.Text>
       </Card>
 
-      {runAll.isSuccess&&<Alert showIcon type={runAll.data.failed?'warning':'success'} title={`订阅同步完成：${runAll.data.done} 个成功，${runAll.data.failed} 个失败`} description={runAll.data.failed?'可在订阅设置中查看各主题状态。':undefined}/>}
-      {runAll.isError&&<Alert showIcon type="error" title="订阅同步失败" description={runAll.error.message}/>}
-      {refresh.isError ? (
+      {subscriptions.isError&&<Alert type="warning" showIcon title="订阅列表暂时不可用" description="这不代表没有订阅；仍可查询已收录论文。" action={<Button onClick={()=>void subscriptions.refetch()}>重试订阅列表</Button>}/>}
+      {bulkHere&&runAll.isSuccess&&<Alert showIcon type={runAll.data.failed?'warning':'success'} title={`订阅同步完成：${runAll.data.done} 个成功，${runAll.data.failed} 个失败`} description={runAll.data.failed?'可在订阅设置中查看各主题状态。':undefined}/>}
+      {bulkHere&&runAll.isError&&<Alert showIcon type="error" title="订阅同步失败" description={runAll.error.message}/>}
+      {refreshHere&&refresh.isError ? (
         <Alert
           type="error"
           showIcon
@@ -330,7 +334,11 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
 
       {!isFetching && !error && papers.length === 0 ? (
         <Card size="small">
-          {allSourcesFailed ? (
+          {page>1&&!allSourcesFailed ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这一页没有论文，订阅筛选未改变。">
+              <Button onClick={()=>update({page:1})}>返回论文第一页</Button>
+            </Empty>
+          ) : allSourcesFailed ? (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
@@ -400,8 +408,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
                 pageSizeOptions={[20, 50, 100]}
                 showLessItems
                 onChange={(p, ps) => {
-                  setPage(ps !== pageSize ? 1 : p);
-                  setPageSize(ps);
+                  update({pageSize:ps,page:ps!==pageSize?1:p});
                 }}
               />
             </Flex>

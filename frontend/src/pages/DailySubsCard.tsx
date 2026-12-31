@@ -8,6 +8,7 @@
  */
 import { useState } from 'react';
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -49,9 +50,9 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
   const upsert = useMutation({
     mutationFn: (body: { topic: string; limit?: number; enabled?: boolean }) =>
       api.dailySubUpsert(body),
-    onSuccess: () => {
+    onSuccess: (_data,request) => {
       message.success('已保存订阅');
-      setTopic('');
+      if(request.enabled===undefined)setTopic(draft=>draft.trim()===request.topic?'':draft);
       invalidate();
     },
     onError: (e) => message.error(`保存失败：${errText(e)}`),
@@ -104,6 +105,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
       width: 80,
       render: (v: boolean, row) => (
         <Switch
+          aria-label={'启用订阅 '+row.topic}
           size="small"
           checked={v}
           loading={upsert.isPending}
@@ -210,6 +212,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
           </Button>
         </Flex>
 
+        {subs.isError&&<Alert showIcon type="warning" title="订阅列表加载失败" description={errText(subs.error)} action={<Button onClick={()=>void subs.refetch()}>重新加载</Button>}/>}
         <Table<DailySub>
           rowKey="topic"
           size="small"
@@ -222,7 +225,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
             emptyText: (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="还没有订阅；订阅后每天会自动抓取对应主题的论文"
+                description={subs.isError?'暂时无法显示列表':'还没有订阅；订阅后每天会自动抓取对应主题的论文'}
               />
             ),
           }}
