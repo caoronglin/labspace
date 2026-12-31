@@ -472,7 +472,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
   const {
     isPersonal, isSharedView, homePath, shareOf, openShare, revokeShare,
     ingestToKnowledge, createTodoFromEntry, source, navigate,
-    canWrite, canDelete, canDownload, canMoveEntry, openMove, copyToClipboard,
+    canModify, canDelete, canDownload, canMoveEntry, openMove, copyToClipboard,
     openOffice, openPreview, setTextEditTarget,
     setDialog, setDialogName, confirmRemove, confirmDestroy, openEntry,
   } = deps;
@@ -524,7 +524,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
     });
     // PDF 联动：直接把这份 PDF 带进门户自绘的 PDF 工具箱
     // （合并/拆分/压缩/加水印…），不用先下载到本地再传回去。
-    if (!entry.dir && entry.name.toLowerCase().endsWith('.pdf')) {
+    if (!entry.dir && canDownload(entry.path) && entry.name.toLowerCase().endsWith('.pdf')) {
       items.push({
         key: 'pdf-tools',
         icon: <ToolOutlined />,
@@ -541,7 +541,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
     }
     if (!entry.dir && isOfficeEditable(entry.name)) {
       items.push({ type: 'divider' });
-      if (canWrite(entry.path)) {
+      if (canModify(entry.path)) {
         items.push({
           key: 'office-edit',
           icon: <EditOutlined />,
@@ -567,7 +567,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
         onClick: () => setTextEditTarget(entry),
       });
     }
-    if (!entry.dir && isGenomeFile(entry.name)) {
+    if (!entry.dir && isGenomeFile(entry.name) && /\.(?:fa|fasta|fna|fas|ffn|frn|faa)$/i.test(entry.name) && canDownload(entry.path)) {
       const toGenomes = (action: 'jbrowse' | 'analyze') =>
         navigate(
           `/genomes?genome=${encodeURIComponent(entry.name)}&gid=${encodeURIComponent(entry.id)}&action=${action}`,
@@ -576,13 +576,13 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
       items.push({
         key: 'jbrowse',
         icon: <GlobalOutlined />,
-        label: '在 JBrowse 中浏览',
+        label: '在基因组工作台浏览',
         onClick: () => toGenomes('jbrowse'),
       });
       items.push({
         key: 'analyze',
         icon: <ExperimentOutlined />,
-        label: 'rust-bio 序列分析',
+        label: '参考序列分析',
         onClick: () => toGenomes('analyze'),
       });
     }
@@ -594,7 +594,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns,
         onClick: () => openMove([entry]),
       });
     }
-    if (canWrite(entry.path)) {
+    if (canDownload(entry.path)) {
       items.push({
         key: 'copy',
         icon: <CopyOutlined />,

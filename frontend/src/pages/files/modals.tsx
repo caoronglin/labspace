@@ -74,7 +74,7 @@ export function renderMoveModal(deps: FilesDeps) {
 
 export function renderPreviewModal(deps: FilesDeps) {
   const {
-    previewId, setPreviewId, previewEntry, canWrite, canDownload, openOffice,
+    previewId, setPreviewId, previewEntry, canModify, canDownload, openOffice,
     nativePreview, bioDirect, preview, setNativePreview,
   } = deps;
   const renderPreviewContent = () => {
@@ -123,7 +123,7 @@ export function renderPreviewModal(deps: FilesDeps) {
           previewEntry ? (
             <Space wrap>
               <Button onClick={() => setPreviewId(null)}>关闭</Button>
-              {isOfficeEditable(previewEntry.name) && canWrite(previewEntry.path) ? (
+              {isOfficeEditable(previewEntry.name) && canModify(previewEntry.path) ? (
                 <Button icon={<EditOutlined />} onClick={() => openOffice(previewEntry, 'edit')}>
                   网页编辑
                 </Button>

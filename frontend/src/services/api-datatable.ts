@@ -13,6 +13,8 @@ export interface TableWorkspace {
   id: number;
   name: string;
   databases: TableDatabaseRef[];
+  role?: "viewer"|"editor"|"admin";
+  is_owner?: boolean;
 }
 export interface TableTableRef {
   id: number;
@@ -59,7 +61,8 @@ export interface TableOverview {
 }
 export interface TableMember {
   id: number;
-  user_id: number;
+  user_id: string;
+  is_owner?: boolean;
   name: string;
   email: string;
   permissions: string;
@@ -169,11 +172,13 @@ function tableRowQuery(p: {
   search?: string;
   order_by?: string;
   view_id?: number | null;
+  date_field?: number; date_from?: string; date_to?: string;
 }): string {
   const sp = new URLSearchParams({ page: String(p.page), size: String(p.size) });
   if (p.search) sp.set('search', p.search);
   if (p.order_by) sp.set('order_by', p.order_by);
   if (p.view_id) sp.set('view_id', String(p.view_id));
+  if(p.date_field){sp.set('date_field',String(p.date_field));sp.set('date_from',p.date_from||'');sp.set('date_to',p.date_to||'');}
   return sp.toString();
 }
 
@@ -295,7 +300,7 @@ export const datatableApi = {
     request<{ fields: TableField[] }>(`/api/datatable/tables/${tableId}/fields`),
   people: (tableId: number) =>
     request<{ table_id: number; people: TablePerson[] }>(`/api/datatable/tables/${tableId}/people`),
-  rows: (tableId: number, p: { page: number; size: number; search?: string; order_by?: string; view_id?: number | null }) =>
+  rows: (tableId: number, p: { page: number; size: number; search?: string; order_by?: string; view_id?: number | null; date_field?: number; date_from?: string; date_to?: string }) =>
     request<TableRows>(`/api/datatable/tables/${tableId}/rows?${tableRowQuery(p)}`),
   /** 视图列表（含各自的筛选与排序）。 */
   views: (tableId: number) => request<{ views: TableView[] }>(`/api/datatable/tables/${tableId}/views`),

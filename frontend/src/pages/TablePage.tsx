@@ -14,7 +14,7 @@ export default function TablePage({
   const vr = renderViewRenderers(st);
   const cv = renderContentViews(st, vr);
   const {
-    selectedRowKeys,
+    selectedRowKeys,canEdit,canAdmin,
     editingRow,
     fields,
     updateMemberMutation,
@@ -96,7 +96,7 @@ export default function TablePage({
           <Button
             icon={<PlusOutlined />}
             onClick={() => openCreate("database")}
-            disabled={!selectedWorkspace}
+            disabled={!selectedWorkspace||!canEdit}
           >
             新建数据表
           </Button>
@@ -297,7 +297,7 @@ export default function TablePage({
         size={narrow ? "100%" : 520}
       >
         <Flex vertical gap={16}>
-          <Flex gap={8} wrap>
+          {canAdmin&&<Flex gap={8} wrap>
             <Input
               placeholder="成员邮箱"
               value={inviteEmail}
@@ -319,7 +319,8 @@ export default function TablePage({
             >
               邀请
             </Button>
-          </Flex>
+          </Flex>}
+          <Typography.Text type="secondary">当前身份：{canAdmin?"管理员 · 可管理成员":canEdit?"编辑者 · 可编辑数据":"查看者 · 只读"}</Typography.Text>
           <Spin spinning={membersQuery.isLoading}>
             {members.length ? (
               <Flex vertical gap={8}>
@@ -339,10 +340,11 @@ export default function TablePage({
                         </Typography.Text>
                       </Flex>
                       <Space size={6}>
-                        <Select
+                        {m.is_owner?<Tag color="blue">所有者</Tag>:<Select
                           size="small"
                           value={m.permissions}
                           options={ROLE_OPTIONS}
+                          disabled={!canAdmin}
                           style={{ width: 110 }}
                           onChange={(permissions) =>
                             updateMemberMutation.mutate({
@@ -350,8 +352,8 @@ export default function TablePage({
                               permissions,
                             })
                           }
-                        />
-                        <Button
+                        />}
+                        {canAdmin&&!m.is_owner&&<Button
                           size="small"
                           danger
                           type="text"
@@ -367,7 +369,7 @@ export default function TablePage({
                                 removeMemberMutation.mutateAsync(m.id),
                             })
                           }
-                        />
+                        />}
                       </Space>
                     </Flex>
                   </Card>
@@ -384,20 +386,20 @@ export default function TablePage({
       </Drawer>
 
       <Modal
-        title={editingRow ? "编辑记录" : "新增记录"}
+        title={editingRow ? (canEdit?"编辑记录":"查看记录") : "新增记录"}
         open={rowOpen}
         onCancel={() => {
           setRowOpen(false);
           setEditingRow(null);
         }}
-        onOk={submitRow}
-        okText="保存"
+        onOk={canEdit?submitRow:()=>setRowOpen(false)}
+        okText={canEdit?"保存":"关闭"}
         cancelText="取消"
         confirmLoading={rowMutation.isPending}
         destroyOnHidden
         width={640}
       >
-        <Form form={rowForm} layout="vertical">
+        {!canEdit ? <Flex vertical gap={12}>{fields.map(f=><Flex key={f.id} vertical gap={3}><Typography.Text type="secondary">{f.name}</Typography.Text>{renderValue(f,editingRow?.[f.name],peopleByRow)}</Flex>)}</Flex> : <Form form={rowForm} layout="vertical">
           <div
             style={{
               display: "grid",
@@ -480,7 +482,7 @@ export default function TablePage({
               rowId={editingRow.id}
             />
           ) : null}
-        </Form>
+        </Form>}
       </Modal>
 
       <Modal

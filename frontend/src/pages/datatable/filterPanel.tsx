@@ -29,7 +29,7 @@ export function renderFilterPanelFn(st: TablePageState) {
   /** 筛选与排序面板：贴在视图栏上的 Popover 内容。 */
     if (!activeView) return null;
     return (
-      <Flex vertical gap={10} style={{ width: 380 }}>
+      <Flex vertical gap={10} style={{ width: "100%" }}>
         <Flex align="center" justify="space-between">
           <Typography.Text strong>筛选与排序</Typography.Text>
           <Segmented
@@ -100,13 +100,13 @@ export function renderFilterPanelFn(st: TablePageState) {
               </Typography.Text>
             )}
           </Flex>
-          <Flex gap={6} style={{ marginTop: 6 }}>
+          <Flex gap={6} wrap style={{ marginTop: 6 }}>
             <Select
               size="small"
               style={{ width: 120 }}
               placeholder="字段"
               value={newFilterField ?? undefined}
-              options={fields.map((f) => ({ value: f.id, label: f.name }))}
+              options={fields.filter(f=>f.type!=="password").map((f) => ({ value: f.id, label: f.name }))}
               onChange={(v) => setNewFilterField(v)}
             />
             <Select
@@ -202,13 +202,13 @@ export function renderFilterPanelFn(st: TablePageState) {
               </Typography.Text>
             )}
           </Flex>
-          <Flex gap={6} style={{ marginTop: 6 }}>
+          <Flex gap={6} wrap style={{ marginTop: 6 }}>
             <Select
               size="small"
               style={{ width: 130 }}
               placeholder="字段"
               value={newSortField ?? undefined}
-              options={fields.map((f) => ({ value: f.id, label: f.name }))}
+              options={fields.filter(f=>f.type!=="password").map((f) => ({ value: f.id, label: f.name }))}
               onChange={(v) => setNewSortField(v)}
             />
             <Select

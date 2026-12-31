@@ -35,7 +35,7 @@ def list_workspaces_for_user(user_id: str) -> list[dict[str, Any]]:
     return query(
         """
         SELECT w.id, w.name, w.owner_id, w.created_at,
-               m.role,
+               CASE WHEN w.owner_id = m.user_id THEN 'admin' ELSE m.role END AS role,
                (w.owner_id = %s) AS is_owner
         FROM labspace.dt_workspaces w
         JOIN labspace.dt_members m ON m.workspace_id = w.id
@@ -78,7 +78,7 @@ def delete_workspace(workspace_id: int) -> None:
 def member_role(workspace_id: int, user_id: str) -> str | None:
     """用户在工作区里的角色；不在工作区返回 None。"""
     rows = query(
-        "SELECT role FROM labspace.dt_members WHERE workspace_id = %s AND user_id = %s",
+        "SELECT CASE WHEN w.owner_id = m.user_id THEN 'admin' ELSE m.role END AS role FROM labspace.dt_members m JOIN labspace.dt_workspaces w ON w.id=m.workspace_id WHERE m.workspace_id = %s AND m.user_id = %s",
         (workspace_id, user_id),
     )
     return rows[0]["role"] if rows else None
@@ -285,6 +285,18 @@ def list_rows(table_id: int) -> list[dict[str, Any]]:
     for row in rows:
         row["data"] = _json_load(row.get("data"), {})
     return rows
+
+
+def list_rows_page(table_id: int, offset: int, limit: int) -> tuple[int, list[dict[str, Any]]]:
+    """Unfiltered pages stay in PostgreSQL instead of materializing all 50k JSON rows."""
+    rows = query(
+        "SELECT id, table_id, data, position, created_by, updated_by, created_at, updated_at "
+        "FROM labspace.dt_rows WHERE table_id = %s ORDER BY position, id LIMIT %s OFFSET %s",
+        (table_id, limit, offset),
+    )
+    for row in rows:
+        row["data"] = _json_load(row.get("data"), {})
+    return count_rows(table_id), rows
 
 
 def count_rows(table_id: int) -> int:

@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Dropdown, Empty, Flex, Input, Popconfirm, Popover, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload } from "antd";
+import { Alert, Badge, Button, Card, Drawer, Dropdown, Empty, Flex, Input, Pagination, Popconfirm, Popover, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload } from "antd";
 import { CloudUploadOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined, FieldStringOutlined, FilterOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SearchOutlined, TableOutlined, TeamOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { Prompts, Welcome } from "@ant-design/x";
 import type { TableRow } from "../../services/api";
@@ -17,7 +17,7 @@ export function renderContentViews(
   vr: ReturnType<typeof renderViewRenderers>,
 ) {
   const {
-    rowsQuery,
+    rowsQuery,canEdit,canAdmin,narrow,
     workspaceId,
     exportCsv,
     filterPanelOpen,
@@ -103,38 +103,19 @@ export function renderContentViews(
         paddingTop: 10,
       }}
     >
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        视图
-      </Typography.Text>
-      {views.map((v) => {
-        const meta = VIEW_TYPE_META[v.type] ?? {
-          label: v.type,
-          icon: <TableOutlined />,
-        };
-        return (
-          <Button
-            key={v.id}
-            size="small"
-            type={v.id === viewId ? "primary" : "default"}
-            icon={meta.icon}
-            onClick={() => {
-              setViewId(v.id);
-              setPage(1);
-            }}
-          >
-            {v.name}
-          </Button>
-        );
-      })}
-      <Button
-        size="small"
-        icon={<PlusOutlined />}
-        disabled={tableId === null}
-        onClick={() => setViewModal({ mode: "create", view: null })}
-      >
-        新建视图
-      </Button>
-      {activeView ? (
+      <div className="d509-data-view-scroll" role="tablist" aria-label="工作表视图">
+        {(views.length?views:[{id:null,name:'默认表格',type:'grid'}]).map((v,i,items)=><Button key={v.id??'default'} role="tab"
+          aria-label={v.name} aria-selected={v.id===viewId} tabIndex={v.id===viewId?0:-1}
+          icon={VIEW_TYPE_META[v.type]?.icon} type={v.id===viewId?'primary':'default'}
+          onClick={()=>{setViewId(v.id);setPage(1);}}
+          onKeyDown={e=>{
+            const k=e.key;if(!['ArrowRight','ArrowLeft','Home','End'].includes(k))return;
+            e.preventDefault();const index=k==='Home'?0:k==='End'?items.length-1:(i+(k==='ArrowRight'?1:-1)+items.length)%items.length;
+            setViewId(items[index].id);setPage(1);(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=tab]')[index])?.focus();
+          }}>{v.name}</Button>)}
+      </div>
+      {canEdit&&<Button size="small" icon={<PlusOutlined/>} disabled={tableId===null} onClick={()=>setViewModal({mode:'create',view:null})}>新建视图</Button>}
+      {activeView && canEdit ? (
         <>
           {viewType === "grid" ? (
             <Popover
@@ -181,21 +162,12 @@ export function renderContentViews(
               </Button>
             </Popover>
           ) : null}
-          <Popover
-            open={filterPanelOpen}
-            onOpenChange={setFilterPanelOpen}
-            placement="bottomLeft"
-            trigger="click"
-            title="筛选与排序"
-            content={renderFilterPanel()}
-          >
-            <Button size="small" icon={<FilterOutlined />}>
-              筛选 / 排序
-              {activeView.filters.length + activeView.sortings.length
-                ? ` (${activeView.filters.length + activeView.sortings.length})`
-                : ""}
-            </Button>
-          </Popover>
+          <Button size="small" icon={<FilterOutlined/>} onClick={()=>setFilterPanelOpen(true)}>
+            筛选 / 排序 {activeView.filters.length+activeView.sortings.length||''}
+          </Button>
+          <Drawer title="视图筛选与排序" open={filterPanelOpen} onClose={()=>setFilterPanelOpen(false)} size={narrow?'100%':480}>
+            {renderFilterPanel()}
+          </Drawer>
           <Tooltip title="重命名视图">
             <Button
               size="small"
@@ -224,7 +196,7 @@ export function renderContentViews(
         </>
       ) : null}
       <span style={{ flex: 1 }} />
-      <Tooltip title="最近删除的内容，可恢复">
+      {canAdmin&&<Tooltip title="最近删除的内容，可恢复">
         <Button
           size="small"
           type="text"
@@ -233,7 +205,7 @@ export function renderContentViews(
         >
           最近删除
         </Button>
-      </Tooltip>
+      </Tooltip>}
     </Flex>
   );
   // 筛选面板抽到 filterPanel.tsx；保留同名包装，调用点不用改
@@ -242,7 +214,7 @@ export function renderContentViews(
   // 表格总条数（当前筛选/视图下），用于说清"选中的范围"。
   const totalCount = rowsQuery.data?.count ?? 0;
 
-  const batchBar = selectedRowKeys.length ? (
+  const batchBar = canEdit&&selectedRowKeys.length ? (
     <Flex
       align="center"
       gap={8}
@@ -304,9 +276,10 @@ export function renderContentViews(
     <Card size="small" styles={{ body: { padding: "10px 14px" } }}>
       <Flex vertical gap={10}>
         <Flex justify="space-between" align="center" wrap gap={10}>
-          <Space wrap size={8}>
+          <div className="d509-data-source-grid">
+            <Flex vertical gap={4}><Typography.Text type="secondary">工作区</Typography.Text><Space.Compact style={{width:"100%"}}>
             <Select
-              style={{ minWidth: 150 }}
+              style={{minWidth:0,width:"100%"}}
               value={workspaceId ?? undefined}
               loading={overview.isLoading}
               placeholder="工作区"
@@ -326,7 +299,7 @@ export function renderContentViews(
                 size="small"
                 icon={<EditOutlined />}
                 aria-label="重命名工作区"
-                disabled={!selectedWorkspace}
+                disabled={!selectedWorkspace||!canAdmin}
                 onClick={() => openRenameObject("workspace")}
               />
             </Tooltip>
@@ -340,7 +313,7 @@ export function renderContentViews(
               okText="删除"
               okButtonProps={{ danger: true }}
               cancelText="取消"
-              disabled={!selectedWorkspace}
+              disabled={!selectedWorkspace||!canAdmin}
               onConfirm={() =>
                 selectedWorkspace &&
                 deleteWorkspaceMutation.mutateAsync(selectedWorkspace.id)
@@ -352,11 +325,12 @@ export function renderContentViews(
                 danger
                 icon={<DeleteOutlined />}
                 aria-label="删除工作区"
-                disabled={!selectedWorkspace}
+                disabled={!selectedWorkspace||!canAdmin}
               />
             </Popconfirm>
+            </Space.Compact></Flex><Flex vertical gap={4}><Typography.Text type="secondary">数据表</Typography.Text><Space.Compact style={{width:"100%"}}>
             <Select
-              style={{ minWidth: 150 }}
+              style={{minWidth:0,width:"100%"}}
               value={databaseId ?? undefined}
               placeholder="数据表"
               aria-label="选择数据表"
@@ -377,7 +351,7 @@ export function renderContentViews(
                 size="small"
                 icon={<PlusOutlined />}
                 aria-label="新建数据表"
-                disabled={!selectedWorkspace}
+                disabled={!selectedWorkspace||!canEdit}
                 onClick={() => openCreate("database")}
               />
             </Tooltip>
@@ -387,7 +361,7 @@ export function renderContentViews(
                 size="small"
                 icon={<EditOutlined />}
                 aria-label="重命名数据表"
-                disabled={!currentDatabase}
+                disabled={!currentDatabase||!canEdit}
                 onClick={() => openRenameObject("database")}
               />
             </Tooltip>
@@ -397,7 +371,7 @@ export function renderContentViews(
               okText="删除"
               okButtonProps={{ danger: true }}
               cancelText="取消"
-              disabled={!currentDatabase}
+              disabled={!currentDatabase||!canAdmin}
               onConfirm={() =>
                 currentDatabase &&
                 deleteDatabaseMutation.mutateAsync(currentDatabase.id)
@@ -409,11 +383,12 @@ export function renderContentViews(
                 danger
                 icon={<DeleteOutlined />}
                 aria-label="删除数据表"
-                disabled={!currentDatabase}
+                disabled={!currentDatabase||!canAdmin}
               />
             </Popconfirm>
+            </Space.Compact></Flex><Flex vertical gap={4}><Typography.Text type="secondary">工作表</Typography.Text>
             <Select
-              style={{ minWidth: 160 }}
+              style={{minWidth:0,width:"100%"}}
               value={tableId ?? undefined}
               placeholder="工作表"
               aria-label="选择工作表"
@@ -427,17 +402,19 @@ export function renderContentViews(
                 setOrderBy("");
               }}
             />
-          </Space>{" "}
+          </Flex></div>
+          <Typography.Text type="secondary">当前权限：{canAdmin?"管理员":canEdit?"可编辑":"只读"}</Typography.Text>
           <Space wrap size={8}>
             {tableId !== null ? (
               <Input.Search
                 allowClear
                 placeholder="搜索记录"
                 prefix={<SearchOutlined aria-label="搜索" />}
-                style={{ width: 220 }}
+                style={{ width: "min(220px, 100%)" }}
                 onSearch={(v) => {
                   setSearch(v.trim());
                   setPage(1);
+                  setSelectedRowKeys([]);
                 }}
               />
             ) : null}
@@ -462,7 +439,7 @@ export function renderContentViews(
               <Button
                 icon={<CloudUploadOutlined />}
                 loading={importing}
-                disabled={tableId === null}
+                disabled={tableId === null||!canEdit}
               >
                 导入表格
               </Button>
@@ -471,7 +448,7 @@ export function renderContentViews(
               <Button
                 icon={<UnorderedListOutlined />}
                 loading={importing}
-                disabled={tableId === null}
+                disabled={tableId === null||!canEdit}
                 onClick={() => void importFromWorkbench()}
               >
                 从工作台导入
@@ -543,7 +520,7 @@ export function renderContentViews(
               type="primary"
               icon={<PlusOutlined />}
               onClick={openRowCreate}
-              disabled={tableId === null}
+              disabled={tableId === null||!canEdit}
             >
               新增记录
             </Button>
@@ -556,6 +533,7 @@ export function renderContentViews(
   );
 
   const content = () => {
+    if(overview.isError||tablesQuery.isError||rowsQuery.isError)return <Alert type="error" showIcon title="数据加载失败" description="请确认当前账号权限与服务状态后重试。" action={<Button onClick={()=>{void overview.refetch();if(databaseId)void tablesQuery.refetch();if(tableId)void rowsQuery.refetch();}}>重试</Button>}/>;
     if (noWorkspaces) {
       return (
         <Card
@@ -613,7 +591,7 @@ export function renderContentViews(
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => openCreate("database")}
+              onClick={() => openCreate("database")} disabled={!canEdit}
             >
               新建数据表
             </Button>
@@ -628,7 +606,7 @@ export function renderContentViews(
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => openCreate("table")}
+              onClick={() => openCreate("table")} disabled={!canEdit}
             >
               新建工作表
             </Button>
@@ -656,7 +634,7 @@ export function renderContentViews(
                 selectedWorkspace?.name.includes("个人") ? "default" : "blue"
               }
             >
-              {selectedWorkspace?.name.includes("个人") ? "个人" : "共享"}
+              {selectedWorkspace?.is_owner ? "我的工作区" : "共享工作区"}
             </Tag>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {rowsQuery.data
@@ -670,7 +648,7 @@ export function renderContentViews(
             <Button
               size="small"
               icon={<PlusOutlined />}
-              onClick={() => setFieldOpen(true)}
+              onClick={() => setFieldOpen(true)} disabled={!canEdit}
             >
               新增字段
             </Button>
@@ -678,7 +656,7 @@ export function renderContentViews(
               size="small"
               type="primary"
               icon={<PlusOutlined />}
-              onClick={openRowCreate}
+              onClick={openRowCreate} disabled={!canEdit}
             >
               新增记录
             </Button>
@@ -692,11 +670,11 @@ export function renderContentViews(
             loading={loading || rowsQuery.isFetching}
             dataSource={rowsQuery.data?.results ?? []}
             columns={columns}
-            rowSelection={{
+            rowSelection={canEdit ? {
               selectedRowKeys,
               onChange: setSelectedRowKeys,
               preserveSelectedRowKeys: true,
-            }}
+            } : undefined}
             onRow={(row) => ({
               // 键盘可达：行本身可聚焦，带 data-row-id 供 ↑↓ 定位。
               "data-row-id": row.id,
@@ -719,7 +697,7 @@ export function renderContentViews(
                 } else if (e.key === "Enter") {
                   e.preventDefault();
                   openRowEdit(row);
-                } else if (e.key === " ") {
+                } else if (e.key === " " && canEdit) {
                   e.preventDefault();
                   // 空格勾选/取消这一行（不用去够复选框）
                   const key = row.id;
@@ -753,7 +731,7 @@ export function renderContentViews(
               }
               // 视图生效时排序写回视图（Table 的 view sortings），否则用临时 order_by
               const target = fields.find((f) => f.name === String(field));
-              if (activeView && target) {
+              if (activeView && target && canEdit) {
                 const order = s.order === "descend" ? "DESC" : "ASC";
                 const existing = activeView.sortings.find(
                   (x) => x.field === target.id,
@@ -797,6 +775,10 @@ export function renderContentViews(
         ) : (
           formView()
         )}
+        {viewType!=="grid"&&<Flex justify="space-between" align="center" gap={8} wrap style={{marginTop:12}}>
+           <Typography.Text type="secondary">当前页 {(rowsQuery.data?.results?.length??0)} 条 / 共 {rowsQuery.data?.count??0} 条</Typography.Text>
+           <Pagination current={page} pageSize={size} total={rowsQuery.data?.count??0} showSizeChanger pageSizeOptions={[20,50,100]} onChange={(p,s)=>{setPage(p);setSize(s);}} responsive/>
+        </Flex>}
       </Card>
     );
   };

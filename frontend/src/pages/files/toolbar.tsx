@@ -8,6 +8,7 @@ import {
   Input,
   Progress,
   Segmented,
+  Select,
   Space,
   Tag,
   Tooltip,
@@ -158,7 +159,9 @@ export function renderFilterCard(deps: FilesDeps) {
         <Flex vertical gap={12}>
           <Flex justify="space-between" align="center" wrap gap={12}>
             <Space size={8} wrap>
-              <Segmented
+              <Select
+                aria-label="选择文件空间"
+                style={{width:"min(240px, 100%)",minWidth:140}}
                 value={source}
                 onChange={(v) => {
                   setSource(String(v));
@@ -254,17 +257,17 @@ export function renderFilterCard(deps: FilesDeps) {
                     setViewPinned(true);
                   }}
                   options={[
-                    { value: 'list', icon: <UnorderedListOutlined />, title: '列表视图' },
-                    { value: 'grid', icon: <AppstoreOutlined />, title: '网格视图' },
-                    { value: 'details', icon: <ProfileOutlined />, title: '详情视图' },
-                    { value: 'timeline', icon: <ClockCircleOutlined />, title: '时间线视图' },
+                    { value: 'list', icon: <UnorderedListOutlined />, label: '列表', title: '列表视图' },
+                    { value: 'grid', icon: <AppstoreOutlined />, label: '网格',title: '网格视图' },
+                    { value: 'details', icon: <ProfileOutlined />, label: '详情',title: '详情视图' },
+                    { value: 'timeline', icon: <ClockCircleOutlined />, label: '时间线',title: '时间线视图' },
                   ]}
                 />
               </Tooltip>
               <Input.Search
                 allowClear
                 placeholder="在文件源中搜索名称或路径"
-                style={{ width: 280 }}
+                style={{ width: "min(280px, 100%)" }}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />

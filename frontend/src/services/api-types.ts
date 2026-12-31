@@ -463,6 +463,7 @@ export interface AccessPreviewResponse {
 export interface FileEntry {
   /** 由服务端按当前用户和该文件计算；缺失不表示可编辑。 */
   canEditText?: boolean;
+  access?: {preview:boolean;download:boolean;modify:boolean;delete:boolean;create:boolean;mkdir:boolean};
   id: string;
   source: string;
   path: string;

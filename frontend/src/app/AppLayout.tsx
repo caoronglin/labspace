@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BellOutlined,
@@ -35,6 +35,8 @@ const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
 
+const AppearanceDialog=lazy(()=>import('../components/AppearanceDialog'));
+
 export default function AppLayout() {
   // 默认折叠，仅保留图标栏；鼠标悬浮时以浮层展开显示文字，不挤压内容
   const [collapsed, setCollapsed] = useState(true);
@@ -42,6 +44,7 @@ export default function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [appearanceOpen,setAppearanceOpen]=useState(false);
   const siderShellRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -162,11 +165,11 @@ export default function AppLayout() {
             { key: 'agent-page', icon: <RobotOutlined />, label: '让 Agent 分析当前页' },
             { key: 'cmdk', icon: <ThunderboltOutlined />, label: '命令面板' },
             { key: 'start', icon: <HomeOutlined />, label: '起始页' },
-            { key: 'theme', icon: <CloudServerOutlined />, label: resolved === 'dark' ? '切换浅色主题' : '切换深色主题' },
             { type: 'divider' as const },
           ]
         : []),
       { key: 'profile', icon: <UserOutlined />, label: '个人资料' },
+      { key:'appearance',icon:<SettingOutlined/>,label:'外观与字体' },
       {
         key: 'theme',
         icon: <CloudServerOutlined />,
@@ -183,6 +186,7 @@ export default function AppLayout() {
     ],
     onClick: async ({ key }: { key: string }) => {
       if (key === 'profile') setProfileOpen(true);
+      if (key === 'appearance') setAppearanceOpen(true);
       if (key === 'tour') requestTour();
       if (key === 'agent-page') {
         openGlobalAgentCopilot();
@@ -388,8 +392,9 @@ export default function AppLayout() {
             </Tooltip>
           </Popover>
           {me?.authenticated ? (
-            <Dropdown menu={userMenu} placement="bottomRight">
-              <Space style={{ cursor: 'pointer' }}>
+            <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
+              <Button type="text" aria-label="账户菜单" style={{height:40,paddingInline:4}}>
+              <Space size={6}>
                 <Avatar size={30} icon={<UserOutlined />} style={{ background: 'var(--d509-brand)' }} />
                 {!isMobile && (
                   <Text strong style={{ fontSize: 13 }}>
@@ -397,6 +402,7 @@ export default function AppLayout() {
                   </Text>
                 )}
               </Space>
+              </Button>
             </Dropdown>
           ) : (
             <Button type="primary" href={loginUrl}>
@@ -435,6 +441,7 @@ export default function AppLayout() {
       {/* 初始口令未改：全站不可关闭的改密框（服务端同时用 428 挡住其它接口） */}
       <ForcePasswordChange mustChange={mustChangePassword} onChanged={refetchMe} />
 
+      {appearanceOpen&&<Suspense fallback={null}><AppearanceDialog key={me?.id||me?.email} open={appearanceOpen} onClose={()=>setAppearanceOpen(false)}/></Suspense>}
       <Modal
         open={profileOpen}
         onCancel={() => setProfileOpen(false)}

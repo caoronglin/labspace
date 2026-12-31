@@ -69,6 +69,7 @@ export function useFilesState() {
     return recommendedView(urlParams.get('source') || 'users');
   });
   // 用户手动切过视图后就不再自动跟随存储用途的推荐（URL 指定视图也算手动）。
+  const [viewPage,setViewPage]=useState(1);
   const [viewPinned, setViewPinned] = useState(() => ['list','grid','details','timeline'].includes(urlParams.get('view') ?? ''));
   // 在线编辑（纯文本）：行菜单点「在线编辑」打开。
   const [textEditTarget, setTextEditTarget] = useState<FileEntry | null>(null);
@@ -82,7 +83,9 @@ export function useFilesState() {
   // 否则批量操作会作用到用户已经看不到的条目上。
   useEffect(() => {
     setSelectedKeys([]);
+    setViewPage(1);
   }, [source, dir, q, personalScope]);
+  useEffect(()=>setViewPage(1),[viewMode,sortKey,order]);
 
   // 将当前文件源/目录/检索/视图写回 URL：刷新或分享链接后仍停在同一个位置，
   // 不会出现“上传到个人文件后一刷新又回到公共资料、看起来文件丢了”的悖论。
@@ -182,25 +185,21 @@ export function useFilesState() {
   // 人员目录：把共享者/拥有者显示成姓名而不是用户名
   const peopleMap = usePeopleMap();
   const sourceWritable = Boolean(activeSource?.writable);
+  const entryAccess=useMemo(()=>new Map((list.data?.entries??[]).map(e=>[e.path,e.access])),[list.data?.entries]);
   const writePaths = activeSource?.writePaths ?? [];
-  const canWrite = (path: string) =>
-    sourceWritable &&
-    writePaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  const legacyWritable=(path:string)=>sourceWritable&&writePaths.some(p=>!p||path===p||path.startsWith(p+"/"));
+  const canWrite=(path:string)=>entryAccess.get(path)?.create??legacyWritable(path);
+  const canModify=(path:string)=>entryAccess.get(path)?.modify??legacyWritable(path);
   // 「能传文件」与「能建目录」是两件事：共享目录里的学生只准上传材料，
   // 目录结构由导师维护，所以新建文件夹按钮要单独判。
   const mkdirPaths = activeSource?.mkdirPaths ?? [];
-  const canMkdir = (path: string) =>
-    sourceWritable &&
-    mkdirPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  const canMkdir = (path: string) => entryAccess.get(path)?.mkdir ?? (sourceWritable && mkdirPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`)));
   // 删除权按服务端 deletePaths 判定：个人共享（只读/可编辑）没有 delete 授权，
   // 组员共享树则带有 48h 时间窗的 delete 授权（后端还会再核对时间窗）。
   const deletePaths = activeSource?.deletePaths ?? [];
-  const canDelete = (path: string) =>
-    sourceWritable &&
-    deletePaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  const canDelete = (path: string) => entryAccess.get(path)?.delete ?? (sourceWritable && deletePaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`)));
   const downloadPaths = activeSource?.downloadPaths ?? [];
-  const canDownload = (path: string) =>
-    downloadPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  const canDownload = (path: string) => entryAccess.get(path)?.download ?? downloadPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
   const isPersonal = source === 'users';
 
   // 共享名单：候选共享人与「我共享出去」的现状都从服务端取，避免前端猜。
@@ -239,7 +238,7 @@ export function useFilesState() {
     return sharedWith.some((s) => s.path === root && s.writable);
   };
   // 自己空间里看写路径（服务端返回的 writePaths），共享视图里看可写共享。
-  const canMoveEntry = (p: string) => (isSharedView ? sharedWritableOf(p) : canWrite(p));
+  const canMoveEntry = (p: string) => entryAccess.get(p)?.modify ?? (isSharedView ? sharedWritableOf(p) : canModify(p));
 
   const baseDir = isPersonal ? (isSharedView ? dir : dir || homePath) : dir;
   // 写权限统一看服务端返回的 writePaths（源级清单）：自己的家目录、导师给的
@@ -329,18 +328,25 @@ export function useFilesState() {
       return cmp * sign;
     });
     const editable = new Set(entries.filter((e) => e.canEditText).map((e) => e.id));
-    return sorted.map((s) => ({ ...s, source: 'users', canEditText: editable.has(s.id) }));
-  }, [isSharedView, baseDir, sharedWith, sortKey, order, entries]);
+    return sorted.map((s) => ({ ...s, source: 'users', canEditText: editable.has(s.id),access:entryAccess.get(s.path) }));
+  }, [isSharedView, baseDir, sharedWith, sortKey, order, entries, entryAccess]);
 
   const rows = useMemo(() => {
     if (searching) {
       const found = viewEntries.filter(
         (e) => e.path && (e.name.toLowerCase().includes(keyword) || e.path.toLowerCase().includes(keyword)),
       );
-      return found.slice(0, 200);
+      return found;
     }
     return isSharedView && !baseDir ? sharedRootRows : children;
   }, [searching, children, viewEntries, keyword, isSharedView, baseDir, sharedRootRows]);
+
+  const orderedRows=useMemo(()=>viewMode!=='timeline'?rows:[...rows].sort((a,b)=>{
+    const by=['public','genomes'].includes(source)?'created':'modified';
+    return (Date.parse(b[by])||0)-(Date.parse(a[by])||0);
+  }),[rows,viewMode,source]);
+  const effectiveViewPage=Math.min(viewPage,Math.max(1,Math.ceil(rows.length/48)));
+  const viewRows=orderedRows.slice((effectiveViewPage-1)*48,effectiveViewPage*48);
 
   // 选择只保留当前列表里仍然存在的条目，避免刷新后对着已消失的 id 操作。
   const selectedEntries = useMemo(
@@ -536,11 +542,11 @@ export function useFilesState() {
     activeSource, sourceWritable, peopleMap,
     isPersonal, isSharedView,
     homePath, sharedWith, personalShares, shareRecipients, sharedRoots, sharedWritableOf,
-    canWrite, canDelete, canDownload, canMoveEntry,
+    canWrite, canModify, canDelete, canDownload, canMoveEntry,
     baseDir, writable, writableHere, mkdirHere,
     uploading, uploadErrors, setUploadErrors, uploadOne, uploadTree, handleDrop,
     searching,
-    rows, selectedEntries, selectedBytes, removableSelection, movableSelection, ingestibleSelection, toggleSelect,
+    rows,viewRows,viewPage:effectiveViewPage,setViewPage,selectedEntries, selectedBytes, removableSelection, movableSelection, ingestibleSelection, toggleSelect,
     stats, breadcrumb,
     refresh, submitNewFile, submitDialog, refreshAll,
     moveTargets, moveIds, setMoveIds, clipboard, setClipboard, moveTo, setMoveTo,

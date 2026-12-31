@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import os
 import time
@@ -35,18 +36,26 @@ MAX_IMPORT_ROWS = 5000
 # ------------------------------------------------------------------ 成员
 
 
+def _member_id(workspace_id: int, user_id: str) -> int:
+    # Stable 48-bit numeric API handle (fits JavaScript integer precision).
+    # Unlike an ordinal in a sorted list, removing another member cannot
+    # cause a stale browser to edit the wrong account.
+    return int.from_bytes(hashlib.sha256(f"{workspace_id}:{user_id}".encode()).digest()[:6],"big")
+
 def list_members(workspace_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
     require_role(workspace_id, user_id_of(user), "viewer")
     members = store.list_members(workspace_id)
     out = []
-    for index, member in enumerate(members):
+    workspace=store.get_workspace(workspace_id) or {}
+    for member in members:
         out.append(
             {
-                "id": index + 1,
+                "id": _member_id(workspace_id,str(member.get("user_id"))),
+                "is_owner":str(member.get("user_id"))==str(workspace.get("owner_id")),
                 "user_id": member.get("user_id"),
                 "name": str(member.get("display_name") or member.get("user_id")),
                 "email": str(member.get("email") or ""),
-                "permissions": str(member.get("role") or "viewer"),
+                "permissions": "admin" if str(member.get("user_id"))==str(workspace.get("owner_id")) else str(member.get("role") or "viewer"),
             }
         )
     return out
@@ -64,11 +73,14 @@ def invite_member(workspace_id: int, email: str, role: str, user: dict[str, Any]
     target = _find_account_by_email(email)
     if target is None:
         raise FieldError("找不到该邮箱对应的账号")
-    store.add_member(workspace_id, str(target["id"]), role)
+    target_id=str(target["id"])
+    if store.member_role(workspace_id,target_id) is not None:
+        raise FieldError("该账号已是成员，请在成员列表中管理权限")
+    store.add_member(workspace_id, target_id, role)
     _audit(user, "datatable.member.invite", f"workspace:{workspace_id}", {"email": email, "role": role})
     return {
-        "id": 0,
-        "user_id": str(target["id"]),
+        "id": _member_id(workspace_id,target_id),
+        "user_id": target_id,
         "name": str(target.get("display_name") or target.get("name") or target["id"]),
         "email": str(target.get("email") or email),
         "permissions": role,
@@ -80,9 +92,12 @@ def update_member(workspace_id: int, member_id: int, role: str, user: dict[str, 
     if role not in ("admin", "editor", "viewer"):
         raise FieldError("角色必须是 admin / editor / viewer")
     members = list_members(workspace_id, user)
-    match = next((m for m in members if int(m["id"]) == int(member_id)), None)
+    matches = [m for m in members if int(m["id"]) == int(member_id)]
+    match = matches[0] if len(matches)==1 else None
     if match is None:
         raise NotFoundError("成员不存在")
+    if match.get("is_owner") and role != "admin":
+        raise FieldError("工作区所有者必须保留管理员权限")
     store.add_member(workspace_id, str(match["user_id"]), role)
     _audit(user, "datatable.member.update", f"workspace:{workspace_id}", {"role": role})
     return {**match, "permissions": role}
@@ -91,7 +106,8 @@ def update_member(workspace_id: int, member_id: int, role: str, user: dict[str, 
 def remove_member(workspace_id: int, member_id: int, user: dict[str, Any]) -> None:
     require_role(workspace_id, user_id_of(user), "admin")
     members = list_members(workspace_id, user)
-    match = next((m for m in members if int(m["id"]) == int(member_id)), None)
+    matches = [m for m in members if int(m["id"]) == int(member_id)]
+    match = matches[0] if len(matches)==1 else None
     if match is None:
         raise NotFoundError("成员不存在")
     owner = store.get_workspace(workspace_id)
