@@ -42,7 +42,7 @@ function RelationEditor({catalog,project,entry,done}:{catalog:Catalog;project:Pr
  return <Flex vertical gap={8}>
   {mutation.error&&<Alert type="error" title="关联未保存" description={errText(mutation.error)}/>}
   <Select placeholder="关联方式" value={relation||undefined} onChange={v=>{setRelation(v);setTarget('')}} options={Object.keys(relations).map(v=>({value:v,label:relationLabel[v]||v}))}/>
-  <Select showSearch filterOption={false} onSearch={setKeyword} loading={candidates.isFetching} disabled={!relation} placeholder="搜索本课题对象" value={target||undefined} onChange={setTarget}
+  <Select showSearch={{filterOption:false,onSearch:setKeyword}} loading={candidates.isFetching} disabled={!relation} placeholder="搜索本课题对象" value={target||undefined} onChange={setTarget}
    options={(candidates.data?.items||[]).filter(o=>o.id!==entry.id&&allowed.includes(o.kind)).map(o=>({value:o.id,label:o.title+' · '+o.code}))}/>
   <Button type="primary" disabled={!target||!relation} loading={mutation.isPending} onClick={()=>mutation.mutate()}>建立版本关联</Button>
  </Flex>;
