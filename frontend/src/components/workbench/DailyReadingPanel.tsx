@@ -29,7 +29,7 @@ import {
   Typography,
   type InputRef,
 } from 'antd';
-import { LinkOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, type LabopsLiterature } from '../../services/api';
@@ -46,7 +46,7 @@ function LiteratureCard({ item }: { item: LabopsLiterature }) {
   ].filter((v) => Boolean(v && v.trim()));
 
   return (
-    <Card size="small" variant="outlined" className="d509-card" styles={{ body: { padding: 12 } }}>
+    <Card size="small" variant="outlined" className="d509-card wb-item-card" styles={{ body: { padding: 14 } }}>
       <Flex vertical gap={6}>
         {item.url ? (
           <Typography.Link
@@ -138,9 +138,9 @@ export default function DailyReadingPanel() {
   };
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 抓取条 */}
-      <Card size="small" variant="outlined" className="d509-card" styles={{ body: { padding: 12 } }}>
+      <Card size="small" variant="outlined" className="d509-card wb-filter-card" styles={{ body: { padding: 12 } }}>
         <Flex gap={12} align="flex-end" wrap>
           <Flex vertical gap={4} style={{ minWidth: 160 }}>
             <Typography.Text style={{ fontSize: 12 }}>日期</Typography.Text>
@@ -184,7 +184,7 @@ export default function DailyReadingPanel() {
       </Card>
 
       {/* ------------------------------------------------ 批次信息 */}
-      <Flex gap={8} align="center" wrap>
+      <Flex gap={8} align="center" wrap className="wb-subhead">
         <Typography.Text strong style={{ fontSize: 13 }}>
           {activeDate} 的文献
         </Typography.Text>
@@ -207,7 +207,7 @@ export default function DailyReadingPanel() {
 
       {/* ------------------------------------------------ 三种状态 */}
       {loading ? (
-        <Card size="small" variant="outlined" className="d509-card">
+        <Card size="small" variant="outlined" className="d509-card wb-panel-card">
           <Skeleton active paragraph={{ rows: 6 }} />
         </Card>
       ) : error ? (
@@ -229,7 +229,7 @@ export default function DailyReadingPanel() {
           }
         />
       ) : items.length === 0 ? (
-        <Card size="small" variant="outlined" className="d509-card">
+        <Card size="small" variant="outlined" className="d509-card wb-empty-card">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
@@ -264,11 +264,6 @@ export default function DailyReadingPanel() {
         </Row>
       )}
 
-      {!items.length && !loading && !error ? (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          <LinkOutlined /> 文献标题可点击跳转到原文，新标签页打开。
-        </Typography.Text>
-      ) : null}
     </Flex>
   );
 }

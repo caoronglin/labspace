@@ -36,7 +36,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useNavigate } from 'react-router-dom';
 import { TranslationOutlined } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
-import SecureFilePickerModal from '../components/SecureFilePickerModal';
+import FileStoragePickerModal from '../components/FileStoragePickerModal';
 import { PdfToolsIcon } from '../components/BrandIcons';
 import { tokens } from '../theme/tokens';
 import { fetchIncomingPdfFile, runNativePdfOp } from '../services/pdfGateway';
@@ -240,7 +240,6 @@ const OPS: Op[] = [
 
 export default function PdfTools() {
   const navigate = useNavigate();
-  const [securePickerOpen, setSecurePickerOpen] = useState(false);
   const { message } = App.useApp();
   const [searchParams] = useSearchParams();
   /**
@@ -261,6 +260,7 @@ export default function PdfTools() {
   const [op, setOp] = useState<OpKey>('merge');
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [result, setResult] = useState<{ name: string; url: string; zip: boolean } | null>(null);
+  const [storageOpen, setStorageOpen] = useState(false);
 
   // 从文件存储自动带入的那份文件：取回来放进待处理列表。
   const incomingFile = useQuery({
@@ -296,9 +296,9 @@ export default function PdfTools() {
   );
 
   const run = useMutation({
-    mutationFn: async (values: Record<string, unknown>) => {
+    mutationFn: (values: Record<string, unknown>) => {
       const picked = files.map((f) => f.originFileObj as File | undefined).filter((f): f is File => Boolean(f));
-      if (!picked.length) throw new Error('请先选择文件');
+      if (!picked.length) return Promise.reject(new Error('请先选择文件'));
       const fields: Record<string, string> = {};
       for (const f of current.fields ?? []) {
         const v = values[f.name];
@@ -329,12 +329,7 @@ export default function PdfTools() {
     if (result) {
       return (
         <Flex vertical gap={12}>
-          <Alert
-            type="success"
-            showIcon
-            title="处理完成"
-            description="文件已在本机生成，未上传到任何外部服务。"
-          />
+          <Alert type="success" showIcon title="处理完成" />
           <Flex gap={10} align="center" wrap>
             <Tag color="green" icon={<FilePdfOutlined />}>{result.name}</Tag>
             <Button type="primary" icon={<DownloadOutlined />} href={result.url} download={result.name}>
@@ -345,28 +340,16 @@ export default function PdfTools() {
         </Flex>
       );
     }
-    return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="选好操作与文件后点「执行」，结果会出现在这里"
-      >
-        <Space orientation="vertical" size={4} align="center">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            转换由 Stirling PDF 在本机执行：子进程并发数、单任务超时与上传体积都已设上限。
-          </Typography.Text>
-        </Space>
-      </Empty>
-    );
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理结果" />;
   };
 
   return (
     <PageShell
       title={<Space size={10} align="center"><PdfToolsIcon size={28} /><span>PDF 工具箱</span></Space>}
-      description="论文 PDF 的整理、编辑与安全处理 —— 全部在本机完成，文件不出内网。"
       extra={
         <Space wrap>
-          <Button icon={<SafetyCertificateOutlined />} onClick={() => setSecurePickerOpen(true)}>
-            从安全空间选 PDF
+          <Button icon={<FolderOpenOutlined />} onClick={() => setStorageOpen(true)}>
+            从文件空间选 PDF
           </Button>
           <Button icon={<TranslationOutlined />} onClick={() => navigate('/translate')}>
             去全文翻译
@@ -480,14 +463,16 @@ export default function PdfTools() {
           </Card>
         </Col>
       </Row>
-      <SecureFilePickerModal
-        open={securePickerOpen}
-        onClose={() => setSecurePickerOpen(false)}
+      <FileStoragePickerModal
+        open={storageOpen}
+        onClose={() => setStorageOpen(false)}
         accept=".pdf"
-        selectLabel="解密载入 PDF"
-        onSelect={({ file: pickedFile }) => {
+        title="从文件空间选择 PDF"
+        onSelect={(pickedFile) => {
+          // SAFETY: antd UploadFile.originFileObj 类型为 RcFile（File 子类），
+          // 这里只需要 File 的 name/size/type 交给上传通道，因此按 UploadFile 收窄。
           const item = {
-            uid: `cas-${Date.now()}`,
+            uid: `fs-${Date.now()}`,
             name: pickedFile.name,
             size: pickedFile.size,
             type: pickedFile.type || 'application/pdf',

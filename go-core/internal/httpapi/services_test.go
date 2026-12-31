@@ -16,7 +16,7 @@ func newServiceServer() *Server {
 	return &Server{
 		Catalog:   catalog.Default(),
 		Health:    health.New(time.Second),
-		Endpoints: endpoints.Map{"docling": "172.28.0.5"},
+		Endpoints: endpoints.Map{"research-api": "172.28.0.5"},
 	}
 }
 
@@ -65,15 +65,15 @@ func TestServiceHealthEndpointReportsUnknownService(t *testing.T) {
 
 func TestServiceHealthEndpointResolvesContainerPlaceholder(t *testing.T) {
 	s := newServiceServer()
-	it, ok := s.Catalog.Find("docling")
+	it, ok := s.Catalog.Find("literature-search")
 	if !ok {
-		t.Fatal("docling missing from catalog")
+		t.Fatal("literature-search missing from catalog")
 	}
 	target := health.Target{
 		URL:  s.Endpoints.Resolve(it.Health.URL),
 		Kind: health.Kind(it.Health.Kind),
 	}
-	if target.URL != "http://172.28.0.5:5001/health" {
+	if target.URL != "http://172.28.0.5:8000/health" {
 		t.Fatalf("placeholder not resolved: %s", target.URL)
 	}
 }

@@ -940,10 +940,9 @@ export default function Knowledge() {
         <Flex wrap gap={12} align="center" justify="space-between">
           <Space size={10} wrap>
             <FileTextOutlined style={{ fontSize: 18, color: token.colorPrimary }} />
-            <Typography.Text strong style={{ fontSize: 16 }}>
+            <Typography.Title level={1} style={{ margin: 0, fontSize: 18 }}>
               实验室知识库
-            </Typography.Text>
-            <Typography.Text type="secondary">FlashRAG 原生 RAG · 按知识库与文档 ACL 检索</Typography.Text>
+            </Typography.Title>
             {status?.available ? (
               <>
                 <Tag color="success">{status.indexReady ? '索引就绪' : '索引构建中'}</Tag>

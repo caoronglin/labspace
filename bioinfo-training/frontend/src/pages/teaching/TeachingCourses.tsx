@@ -321,8 +321,7 @@ export default function TeachingCoursesPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">课程管理</h2>
-          <p className="bio-page-subtitle">维护课程信息、选课规模与公开范围</p>
+          <h1 className="bio-page-title">课程管理</h1>
         </div>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>

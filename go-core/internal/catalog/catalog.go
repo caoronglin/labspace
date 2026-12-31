@@ -113,20 +113,7 @@ func Default() *Service {
 				Tags:     []string{"文献", "PubMed", "DOI"},
 				Guide:    []string{"门户内检索 PubMed / Europe PMC / Crossref，结果可复制 DOI 或交给 Agent 助手继续分析。"},
 				Enabled:  true, Status: "preserved", Engine: "research API",
-				Health: HealthSpec{URL: "http://${research-api}:8000/health", Kind: "http", Container: "lab-research-api"},
-			},
-			{
-				ID: "docling", Name: "文档解析", Category: "research",
-				Description: "Docling 复杂 PDF 结构化解析（双栏 / 表格 / 扫描件），结果可存入知识库",
-				URL:         "/docparse", Icon: "FileSearchOutlined",
-				OpenMode: "link",
-				Tags:     []string{"PDF", "OCR", "解析", "Markdown"},
-				Guide: []string{
-					"门户 /docparse 是统一入口：上传 PDF → 解析为 Markdown，可一键存入知识库。",
-					"由 AI 助手显式调用时同样走 Docling 引擎，无需另开页面。",
-				},
-				Enabled: true, Status: "preserved", Engine: "Docling",
-				Health: HealthSpec{URL: "http://${docling}:5001/health", Kind: "http", Container: "lab-docling"},
+				Health: HealthSpec{URL: "http://${research-api}:8000/health", Kind: "http", Container: "lab-research"},
 			},
 			{
 				ID: "searxng", Name: "SearXNG 检索", Category: "research",

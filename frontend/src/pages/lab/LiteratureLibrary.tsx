@@ -375,7 +375,7 @@ export default function LiteratureLibrary() {
           </Button>
           <Input.Search
             allowClear
-            prefix={<SearchOutlined />}
+            prefix={<SearchOutlined aria-label="搜索" />}
             placeholder="标题 / 作者 / 摘要 / DOI"
             style={{ width: 260 }}
             onSearch={setKeyword}

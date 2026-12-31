@@ -87,8 +87,7 @@ export default function TeachingOverviewPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">教学概览</h2>
-          <p className="bio-page-subtitle">课程、实验、作业与学生提交的实时统计</p>
+          <h1 className="bio-page-title">教学概览</h1>
         </div>
       </div>
 

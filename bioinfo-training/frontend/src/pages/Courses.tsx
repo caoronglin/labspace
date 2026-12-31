@@ -1,24 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Alert,
   App,
   Button,
-  Card,
-  Col,
   Empty,
   Input,
   Popover,
   Progress,
-  Row,
-  Segmented,
   Skeleton,
   Slider,
   Space,
-  Tag,
   Typography,
 } from 'antd';
-import { SearchOutlined } from '@ant-design/icons';
+import {
+  ArrowRightOutlined,
+  BookOutlined,
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  PlusOutlined,
+  ReadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type CourseSummary } from '../services/api';
 
@@ -84,6 +87,14 @@ function ProgressPopover({ course, onSaved }: ProgressPopoverProps) {
   );
 }
 
+function courseTone(category: string): string {
+  const value = category.toLowerCase();
+  if (value.includes('rna')) return 'teal';
+  if (value.includes('linux')) return 'slate';
+  if (value.includes('bioinfo')) return 'indigo';
+  return 'blue';
+}
+
 export default function CoursesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -92,9 +103,10 @@ export default function CoursesPage() {
   const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState<string>('');
+  const [onlyEnrolled, setOnlyEnrolled] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setKeyword(keywordInput.trim()), 300);
+    const timer = window.setTimeout(() => setKeyword(keywordInput.trim()), 260);
     return () => window.clearTimeout(timer);
   }, [keywordInput]);
 
@@ -118,80 +130,115 @@ export default function CoursesPage() {
     onError: (err: Error) => message.error(err.message),
   });
 
-  const categoryOptions = useMemo(() => {
-    const items = categoriesData?.items ?? [];
-    return [
-      { value: '', label: '全部' },
-      ...items.map((c) => ({ value: c.value, label: `${c.label}（${c.count}）` })),
-    ];
-  }, [categoriesData]);
+  const categoryItems = categoriesData?.items ?? [];
+  const allCount = useMemo(
+    () => categoryItems.reduce((sum, item) => sum + item.count, 0),
+    [categoryItems],
+  );
+  const categoryOptions = useMemo(
+    () => [
+      { value: '', label: '全部', count: allCount },
+      ...categoryItems.map((c) => ({ value: c.value, label: c.label, count: c.count })),
+    ],
+    [allCount, categoryItems],
+  );
+  const categoryLabels = useMemo(
+    () => Object.fromEntries(categoryItems.map((item) => [item.value, item.label])),
+    [categoryItems],
+  );
 
   const courses = data?.items ?? [];
-  const hasFilter = Boolean(keyword || category);
+  const hasFilter = Boolean(keyword || category || onlyEnrolled);
+  const enrolledCount = courses.filter((course) => course.enrolled).length;
+  const visibleCourses = onlyEnrolled ? courses.filter((course) => course.enrolled) : courses;
+  const lessonTotal = courses.reduce((sum, course) => sum + course.lessonCount, 0);
 
   const clearFilters = () => {
     setKeywordInput('');
     setKeyword('');
     setCategory('');
+    setOnlyEnrolled(false);
   };
 
   return (
-    <div className="bio-page">
-      <div className="bio-page-header">
-        <div>
+    <div className="bio-page bio-courses-page">
+      <header className="bio-courses-head">
+        <div className="bio-courses-heading">
           <h1 className="bio-page-title">课程中心</h1>
-          <p className="bio-page-subtitle">按分类浏览课程内容，加入课程后可记录学习进度。</p>
+          <p className="bio-courses-stats">
+            {courses.length} 门课程
+            <span aria-hidden>·</span>
+            {lessonTotal} 个课时
+            <span aria-hidden>·</span>
+            {enrolledCount} 门已加入
+          </p>
         </div>
-        <Space wrap style={{ maxWidth: '100%' }}>
-          <Input
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="搜索课程名称或编号"
-            style={{ width: 'min(240px, 100%)' }}
-            value={keywordInput}
-            onChange={(e) => setKeywordInput(e.target.value)}
-          />
-        </Space>
-      </div>
+        <Input
+          allowClear
+          size="large"
+          className="bio-courses-search"
+          prefix={<SearchOutlined />}
+          placeholder="搜索课程名称或编号"
+          aria-label="搜索课程名称或编号"
+          value={keywordInput}
+          onChange={(e) => setKeywordInput(e.target.value)}
+        />
+      </header>
 
-      <Segmented
-        options={categoryOptions}
-        value={category}
-        onChange={(v) => setCategory(String(v))}
-        style={{ overflowX: 'auto' }}
-      />
+      <nav className="bio-cat-pills" aria-label="课程分类">
+        {categoryOptions.map((option) => (
+          <button
+            key={option.value || 'all'}
+            type="button"
+            className={`bio-cat-pill${category === option.value ? ' is-active' : ''}`}
+            aria-pressed={category === option.value}
+            onClick={() => setCategory(option.value)}
+          >
+            {option.label}
+            <span className="bio-cat-count">{option.count}</span>
+          </button>
+        ))}
+        {enrolledCount > 0 ? (
+          <button
+            type="button"
+            className={`bio-cat-pill bio-cat-pill--state${onlyEnrolled ? ' is-active' : ''}`}
+            aria-pressed={onlyEnrolled}
+            onClick={() => setOnlyEnrolled((value) => !value)}
+          >
+            <CheckCircleFilled />
+            已加入
+            <span className="bio-cat-count">{enrolledCount}</span>
+          </button>
+        ) : null}
+      </nav>
 
       {isPending ? (
-        <Row gutter={[16, 16]}>
-          {[0, 1, 2].map((i) => (
-            <Col xs={24} md={12} xl={8} key={i}>
-              <Card>
-                <Skeleton active paragraph={{ rows: 3 }} />
-              </Card>
-            </Col>
+        <div className="bio-course-grid" aria-busy="true">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="bio-course-card bio-course-card-skeleton">
+              <Skeleton active title={{ width: '64%' }} paragraph={{ rows: 3 }} />
+            </div>
           ))}
-        </Row>
+        </div>
       ) : isError ? (
-        <Card>
+        <div className="bio-surface-panel">
           <Alert
             type="error"
             showIcon
             title={error instanceof Error ? error.message : '课程列表加载失败'}
-            description="课程数据暂时无法读取，请检查网络后重试，或稍后再试。"
+            description="课程数据暂时无法读取，请检查网络后重试。"
             action={
               <Button size="small" onClick={() => void refetch()}>
                 重新加载
               </Button>
             }
           />
-        </Card>
-      ) : courses.length === 0 ? (
-        <Card>
+        </div>
+      ) : visibleCourses.length === 0 ? (
+        <div className="bio-surface-panel">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              hasFilter ? '没有符合当前筛选条件的课程，换个关键词或清除筛选试试。' : '暂无课程，请联系管理员创建课程。'
-            }
+            description={hasFilter ? '没有符合条件的课程' : '暂无课程'}
           >
             {hasFilter ? (
               <Button type="primary" onClick={clearFilters}>
@@ -199,78 +246,120 @@ export default function CoursesPage() {
               </Button>
             ) : null}
           </Empty>
-        </Card>
+        </div>
       ) : (
-        <Row gutter={[16, 16]} className="bio-stagger">
-          {courses.map((course) => (
-            <Col xs={24} md={12} xl={8} key={course.id}>
-              <Card
-                className="bio-hover-lift"
-                size="small"
-                title={
-                  <Typography.Text strong style={{ fontSize: 15 }}>
-                    {course.title}
-                  </Typography.Text>
-                }
-                extra={<Tag color="blue">{course.code}</Tag>}
+        <div className="bio-course-grid bio-stagger">
+          {visibleCourses.map((course) => {
+            const pct = Math.round(course.progress);
+            const tone = courseTone(course.category);
+            const categoryLabel = categoryLabels[course.category] ?? course.category;
+            return (
+              <article
+                key={course.id}
+                className={`bio-course-card bio-course-card--${tone}${course.enrolled ? ' is-enrolled' : ''}`}
               >
-                <Space size={6} wrap style={{ marginBottom: 8 }}>
-                  <Tag>{course.category}</Tag>
-                  {course.enrolled ? (
-                    <Tag color="green">已加入</Tag>
-                  ) : (
-                    <Tag>未加入</Tag>
-                  )}
-                  {course.estimatedHours ? <Tag>{course.estimatedHours} 学时</Tag> : null}
-                </Space>
-
-                <Typography.Paragraph
-                  type="secondary"
-                  style={{ fontSize: 13, minHeight: 44, marginBottom: 8 }}
-                  ellipsis={{ rows: 2 }}
-                >
-                  {course.summary || '暂无课程简介。'}
-                </Typography.Paragraph>
-
-                <div className="bio-muted" style={{ fontSize: 12, marginBottom: 4 }}>
-                  学习进度 {Math.round(course.progress)}% · {course.moduleCount} 个模块
+                <div className="bio-course-cover" aria-hidden>
+                  <span className="bio-course-cover-orb" />
+                  <span className="bio-course-cover-grid" />
+                  <span className="bio-course-cover-code">
+                    <BookOutlined />
+                    {course.code}
+                  </span>
+                  <span className="bio-course-cover-foot">
+                    {categoryLabel}
+                    <span aria-hidden>·</span>
+                    {course.moduleCount} 模块
+                    <span aria-hidden>·</span>
+                    {course.lessonCount} 课时
+                  </span>
                 </div>
-                <Progress percent={course.progress} size="small" />
 
-                <Space style={{ marginTop: 12 }} wrap>
-                  <Button size="small" onClick={() => navigate(`/courses/${course.id}`)}>
-                    查看详情
-                  </Button>
-                  {course.enrolled ? (
-                    <>
-                      {course.lessonCount === 0 ? (
-                        <ProgressPopover
-                          course={course}
-                          onSaved={() => {
-                            void queryClient.invalidateQueries({ queryKey: ['courses'] });
-                            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                          }}
-                        />
-                      ) : null}
-                      <Button size="small" type="primary" onClick={() => navigate(`/courses/${course.id}`)}>
-                        进入课程
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
+                <div className="bio-course-body">
+                  <div className="bio-course-title-row">
+                    <Link to={`/courses/${course.id}`} className="bio-course-title">
+                      {course.title}
+                    </Link>
+                    {course.enrolled ? (
+                      <span className="bio-state-pill is-enrolled">
+                        <CheckCircleFilled />
+                        已加入
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <p className="bio-course-summary">{course.summary || '暂无课程简介'}</p>
+
+                  <div className="bio-course-meta">
+                    <span>
+                      <ReadOutlined />
+                      {categoryLabel}
+                    </span>
+                    {course.estimatedHours ? (
+                      <span>
+                        <ClockCircleOutlined />
+                        {course.estimatedHours} 学时
+                      </span>
+                    ) : null}
+                    {course.enrolled ? null : (
+                      <span className="bio-state-pill">未加入</span>
+                    )}
+                  </div>
+
+                  <div className="bio-course-progress">
+                    <div className="bio-course-progress-row">
+                      <span>学习进度</span>
+                      <strong>{pct}%</strong>
+                    </div>
+                    <Progress
+                      percent={pct}
+                      showInfo={false}
                       size="small"
-                      type="primary"
-                      loading={enrollMutation.isPending && enrollMutation.variables === course.id}
-                      onClick={() => enrollMutation.mutate(course.id)}
-                    >
-                      加入课程
-                    </Button>
-                  )}
-                </Space>
-              </Card>
-            </Col>
-          ))}
-        </Row>
+                      strokeColor={{ '0%': '#2563eb', '100%': '#0f9f8f' }}
+                    />
+                  </div>
+
+                  <div className="bio-course-actions">
+                    <Link to={`/courses/${course.id}`} className="bio-course-detail-link">
+                      查看详情
+                      <ArrowRightOutlined />
+                    </Link>
+                    <Space size={6}>
+                      {course.enrolled ? (
+                        <>
+                          {course.lessonCount === 0 ? (
+                            <ProgressPopover
+                              course={course}
+                              onSaved={() => {
+                                void queryClient.invalidateQueries({ queryKey: ['courses'] });
+                                void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                              }}
+                            />
+                          ) : null}
+                          <Button
+                            type="primary"
+                            icon={<ArrowRightOutlined />}
+                            onClick={() => navigate(`/courses/${course.id}`)}
+                          >
+                            继续学习
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          loading={enrollMutation.isPending && enrollMutation.variables === course.id}
+                          onClick={() => enrollMutation.mutate(course.id)}
+                        >
+                          加入课程
+                        </Button>
+                      )}
+                    </Space>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </div>
   );

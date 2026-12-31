@@ -5,10 +5,8 @@ import {
   Card,
   Empty,
   Progress,
-  Space,
   Table,
   Tag,
-  Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -218,7 +216,6 @@ export default function RecordsPage() {
       <div className="bio-page-header">
         <div>
           <h1 className="bio-page-title">学习记录</h1>
-          <p className="bio-page-subtitle">汇总学习进度、选课情况与作业提交记录，数据来自平台真实流水。</p>
         </div>
       </div>
 
@@ -306,12 +303,6 @@ export default function RecordsPage() {
         )}
       </Card>
 
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        <Space size={4}>
-          <span>记录口径：</span>
-          <span>学习进度来自 learning_progress，提交记录包含批阅得分与提交次数。</span>
-        </Space>
-      </Typography.Text>
     </div>
   );
 }

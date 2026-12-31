@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import {
-  Alert,
   App,
   Button,
   Card,
@@ -89,7 +88,6 @@ export default function ProfilePage() {
       <div className="bio-page-header">
         <div>
           <h1 className="bio-page-title">个人中心</h1>
-          <p className="bio-page-subtitle">维护个人信息与实验背景资料，用于选课、作业与实习安排。</p>
         </div>
       </div>
 
@@ -124,29 +122,6 @@ export default function ProfilePage() {
               </Descriptions.Item>
             </Descriptions>
           </Card>
-
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginTop: 16 }}
-            title="安全边界说明"
-            description={
-              <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                <p style={{ margin: '0 0 6px' }}>
-                  平台内所有学生的 shell 进程运行在<strong>同一个系统账号</strong>下，你的命令不会获得独立的 Linux 用户身份。
-                </p>
-                <p style={{ margin: '0 0 6px' }}>
-                  工作区目录（<span className="bio-mono">{user?.workspace?.path ?? '—'}</span>
-                  ）与其他学生目录之间的隔离属于<strong>组织性隔离</strong>，
-                  用于规范文件归档与避免误操作，<strong>不是安全边界</strong>：
-                  拥有终端访问权限的用户在系统层面仍可能访问同一账号下的其它路径。
-                </p>
-                <p style={{ margin: 0 }}>
-                  请勿在工作区中存放密码、密钥等敏感信息；实验用的账号口令由平台统一分发与回收。
-                </p>
-              </div>
-            }
-          />
         </Col>
 
         <Col xs={24} xl={15}>

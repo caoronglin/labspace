@@ -159,7 +159,7 @@ export default function SeedFormDrawer({
           const raw = prefill[f.name];
           if (raw === undefined || raw === '') continue;
           if (f.type === 'number') {
-            const n = Number(String(raw).replace(/[^\d.\-]/g, ''));
+            const n = Number(String(raw).replace(/[^\d.-]/g, ''));
             if (Number.isFinite(n)) defaults[f.name] = n;
           } else if (f.type === 'long_text' || f.type === 'text' || f.type === 'single_select') {
             defaults[f.name] = String(raw);
@@ -194,7 +194,12 @@ export default function SeedFormDrawer({
 
   const submit = async () => {
     if (!tableId) return;
-    const raw = await form.validateFields();
+    let raw;
+    try {
+      raw = await form.validateFields();
+    } catch {
+      return;
+    }
     const payload: Record<string, unknown> = {};
     for (const f of fields) {
       const value = raw[f.name];
@@ -272,11 +277,12 @@ export default function SeedFormDrawer({
                     f.name === unitName && qtyName
                       ? [
                           {
-                            validator: async (_rule: unknown, value: unknown) => {
+                            validator: (_rule: unknown, value: unknown) => {
                               const qty = form.getFieldValue(qtyName);
                               if (qty !== undefined && qty !== null && qty !== '' && !value) {
-                                throw new Error('填写数量时必须同时填写单位');
+                                return Promise.reject(new Error('填写数量时必须同时填写单位'));
                               }
+                              return Promise.resolve();
                             },
                           },
                         ]

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
@@ -18,6 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   DeleteOutlined as DeleteIcon,
   DownloadOutlined,
+  ApiOutlined,
   ExperimentOutlined,
   MenuOutlined,
   PlusOutlined as PlusIcon,
@@ -33,6 +35,7 @@ import { palette } from '../../theme/palette.ts';
 import AgentConversations from './AgentConversations.tsx';
 import AgentMessages from './AgentMessages.tsx';
 import HitlPanel from './HitlPanel.tsx';
+import MyApiModal from './MyApiModal.tsx';
 import type { AgentChatState } from './useAgentChat.ts';
 
 interface Props {
@@ -71,7 +74,10 @@ const SCIENTIFIC_PRESETS: Record<string, { label: string; description: string; p
 
 export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
+  const [myApiOpen, setMyApiOpen] = useState(false);
+  const myApiCount = qc.getQueryData<{ items: unknown[] }>(['agent-my-apis'])?.items.length ?? 0;
   const {
     activeId,
     selectSession,
@@ -146,7 +152,7 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${title.replace(/[\/:*?"<>|]/g, '_')}.md`;
+    a.download = `${title.replace(/[:*?"<>|/]/g, '_')}.md`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -328,7 +334,7 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
               variant="borderless"
               icon={<RobotOutlined style={{ fontSize: 40, color: tokens.colorPrimary }} />}
               title="今天想研究什么？"
-              description="我可以做多步深度调研、检索植物与生物医学数据库、查阅文献，并把结论沉淀到知识库与 D509 工作台。"
+              description="多步深度调研 · 数据库检索 · 文献与知识库沉淀"
             />
             <Prompts
               title="试试这些"
@@ -360,6 +366,7 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
   const workspaceHeight = narrow ? 'calc(100dvh - 200px)' : 'calc(100dvh - 216px)';
 
   return (
+    <>
     <Flex vertical gap={12} className="d509-agent-chat">
       {toolbar}
       <Flex
@@ -408,6 +415,16 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
           }
           extra={
             <Flex align="center" gap={8} wrap>
+              <Tooltip title="添加自己的 OpenAI 兼容模型 API">
+                <Button
+                  size="small"
+                  icon={<ApiOutlined />}
+                  aria-label="添加我的模型 API"
+                  onClick={() => setMyApiOpen(true)}
+                >
+                  我的 API{myApiCount ? ` (${myApiCount})` : ''}
+                </Button>
+              </Tooltip>
               <Select
                 size="small"
                 style={{ minWidth: 168 }}
@@ -511,10 +528,10 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
               onCancel={() => void stop()}
               autoSize={{ minRows: 2, maxRows: 5 }}
               submitType="enter"
-              placeholder={activeId ? '输入你的问题，例如：检索与青蒿素相关的生物医学文献' : '直接输入问题，发送时将自动新建会话…'}
+              placeholder="输入你的问题"
               footer={
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Enter 发送，Shift + Enter 换行。回答由平台模型生成，仅供科研参考。
+                  Enter 发送 · Shift + Enter 换行
                 </Typography.Text>
               }
             />
@@ -532,5 +549,15 @@ export default function AgentChatPanel({ chat, narrow, onOpenMemory }: Props) {
         {conversations}
       </Drawer>
     </Flex>
+
+      <MyApiModal
+        open={myApiOpen}
+        onClose={() => setMyApiOpen(false)}
+        onPick={(modelId) => {
+          setSelectedModel(modelId);
+          void qc.invalidateQueries({ queryKey: ['agent-models'], exact: false });
+        }}
+      />
+    </>
   );
 }

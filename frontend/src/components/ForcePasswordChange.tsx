@@ -46,7 +46,12 @@ export default function ForcePasswordChange({ mustChange, onChanged }: Props) {
   const strength = useMemo(() => passwordStrength(newPwd), [newPwd]);
 
   const submit = async () => {
-    const values = await form.validateFields();
+    let values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     if (values.newPassword !== values.confirm) {
       message.error('两次输入的新口令不一致');
       return;

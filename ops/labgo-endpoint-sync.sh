@@ -8,16 +8,6 @@ set -euo pipefail
 OUT_FILE="${LABGO_ENDPOINTS_FILE:-/srv/labdata/labgo/endpoints.json}"
 TMP_FILE="${OUT_FILE}.tmp.$$"
 
-declare -A CONTAINER_MAP=(
-  ["research"]="lab-research"
-  ["snapotter"]="lab-snapotter"
-  ["searxng"]="lab-searxng"
-  ["agentscope"]="lab-agentscope"
-  ["biotools"]="lab-biotools"
-  ["latex"]="lab-latex"
-  ["tika"]="lab-tika"
-)
-
 mkdir -p "$(dirname "$OUT_FILE")"
 
 python3 - "$OUT_FILE" "$TMP_FILE" << 'PY'
@@ -29,12 +19,12 @@ from datetime import datetime, timezone
 
 out_file, tmp_file = sys.argv[1], sys.argv[2]
 mapping = {
-    "research": "lab-research",
+    "research-api": "lab-research",
     "snapotter": "lab-snapotter",
-    "searxng": "lab-searxng",
+    "searxng": "lab-search",
     "agentscope": "lab-agentscope",
     "biotools": "lab-biotools",
-    "latex": "lab-latex",
+    "latex": "lab-latex-compile",
     "tika": "lab-tika",
 }
 

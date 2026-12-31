@@ -221,7 +221,6 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
     <PageShell
       embedded={embedded}
       title="每日论文"
-      description="按天抓取 OpenAlex / Semantic Scholar / Crossref / arXiv 的文献，条目按人隔离，只有你能看到自己抓过的主题。"
     >
       {/* 自主订阅：每天自动抓，不用天天手点；精读仍走论文卡片上的「AI 精读」 */}
       <DailySubsCard onRan={() => void qc.invalidateQueries({ queryKey: ['daily-papers'] })} />

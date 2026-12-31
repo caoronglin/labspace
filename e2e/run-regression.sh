@@ -26,7 +26,7 @@ ALL=(api-integration.mjs e2e.mjs snapotter-integration.mjs agent-integration.mjs
      code-preview-long-test.mjs bioinfo-preview-test.mjs primer-preview-test.mjs
      help-center-test.mjs sider-collapse-test.mjs pubscholar-test.mjs
      oidc-portal-test.mjs oidc-ip-flow.mjs drawio-ip.mjs
-     ports-test.mjs network-ports.mjs perf3.mjs)
+     ports-test.mjs network-ports.mjs plasmid-workbench-test.mjs perf3.mjs)
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=("${ALL[@]}")
 

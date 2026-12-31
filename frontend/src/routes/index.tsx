@@ -14,15 +14,14 @@ const SsoLogin = lazy(() => import('../pages/SsoLogin'));
 const SearchPage = lazy(() => import('../pages/SearchPage'));
 const Literature = lazy(() => import('../pages/Literature'));
 const PdfTools = lazy(() => import('../pages/PdfTools'));
-const DailyPapers = lazy(() => import('../pages/DailyPapers'));
 const Lab = lazy(() => import('../pages/Lab'));
 const Drawio = lazy(() => import('../pages/Drawio'));
 const PlotStudio = lazy(() => import('../pages/PlotStudio'));
 const BioTools = lazy(() => import('../pages/BioTools'));
+const PrimerEntry = lazy(() => import('../pages/PrimerEntry'));
 const GenomeBrowser = lazy(() => import('../pages/GenomeBrowser'));
 const BioNav = lazy(() => import('../pages/BioNav'));
 const Genomes = lazy(() => import('../pages/Genomes'));
-const Colors = lazy(() => import('../pages/Colors'));
 const Translate = lazy(() => import('../pages/Translate'));
 const Commands = lazy(() => import('../pages/Commands'));
 const Bioinfo = lazy(() => import('../pages/Bioinfo'));
@@ -40,7 +39,6 @@ const SharedMembers = lazy(() => import('../pages/SharedMembers'));
 const ResearchFolders = lazy(() => import('../pages/ResearchFolders'));
 const MeetingReports = lazy(() => import('../pages/MeetingReports'));
 const Knowledge = lazy(() => import('../pages/Knowledge'));
-const Network = lazy(() => import('../pages/Network'));
 const Start = lazy(() => import('../pages/Start'));
 const SnapOtter = lazy(() => import('../pages/SnapOtter'));
 const Login = lazy(() => import('../pages/Login'));
@@ -97,7 +95,7 @@ function ToolsRedirect() {
 function Result403({ what = 'lab-admin 管理员' }: { what?: string }) {
   return (
     <div style={{ padding: 24 }}>
-      <Typography.Title level={3} style={{ fontSize: 20 }}>
+      <Typography.Title level={1} style={{ fontSize: 20 }}>
         无访问权限
       </Typography.Title>
       <Typography.Text type="secondary">
@@ -127,14 +125,12 @@ export function AppRoutes() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/literature" element={<Literature />} />
             <Route path="/pdf" element={<PdfTools />} />
-            <Route path="/papers" element={<DailyPapers />} />
             <Route path="/lab" element={<Lab />} />
             {/* 科研工具拆成三个独立页面；旧地址 /tools?tool=… 曾出现在收藏、
                 Agent 回复和帮助文档里，必须重定向而不是 404。 */}
             <Route path="/tools" element={<ToolsRedirect />} />
             <Route path="/drawio" element={<Drawio />} />
             {/* 我的图形已并入流程图页的右侧面板；旧书签直接打开面板。 */}
-            <Route path="/colors" element={<Colors />} />
             <Route path="/plot" element={<PlotStudio />} />
             {/* 多维表格已并入 /lab（多维表格空间） */}
             <Route path="/translate" element={<Translate />} />
@@ -150,6 +146,7 @@ export function AppRoutes() {
             <Route path="/databases" element={<Databases />} />
             <Route path="/genomes" element={<Genomes />} />
             <Route path="/bio-tools" element={<BioTools />} />
+            <Route path="/primer" element={<PrimerEntry />} />
             <Route path="/genome-browser" element={<GenomeBrowser />} />
             <Route path="/bio-nav" element={<BioNav />} />
             <Route path="/help" element={<Help />} />
@@ -163,7 +160,6 @@ export function AppRoutes() {
             <Route path="/research" element={<ResearchFolders />} />
             <Route path="/meetings" element={<MeetingReports />} />
             <Route path="/knowledge" element={<Knowledge />} />
-            <Route path="/network" element={<Network />} />
             <Route path="/snapotter" element={<SnapOtter />} />
             <Route
               path="/admin/*"

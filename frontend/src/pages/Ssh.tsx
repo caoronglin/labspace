@@ -125,7 +125,12 @@ export default function Ssh() {
   };
 
   const saveConnection = async () => {
-    const values = await form.validateFields();
+    let values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return; // 校验失败时 Form 已在字段下给出提示
+    }
     const body: SshConnectionInput = {
       name: String(values.name || '').trim(),
       host: String(values.host || '').trim(),
@@ -170,7 +175,6 @@ export default function Ssh() {
   return (
     <PageShell
       title="SSH 工作台"
-      description="连接内网 SSH 服务器，使用真实终端与 SFTP 文件目录；连接、主机密钥和操作记录按你的门户账号隔离。"
       extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setFormOpen(true); }}>新建连接</Button>}
     >
       <Flex vertical={isMobile} gap={16} align="stretch">
@@ -243,13 +247,12 @@ export default function Ssh() {
               ]}
             />
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="从左侧选择连接并点击“连接”，首次连接会要求确认服务器指纹" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择左侧连接开始会话" />
           )}
         </Card>
       </Flex>
 
       <Modal title="新建 SSH 连接" open={formOpen} onCancel={() => setFormOpen(false)} onOk={() => void saveConnection()} confirmLoading={saving} okText="加密保存" cancelText="取消" width={620}>
-        <Alert type="info" showIcon title="凭据保护" description="口令或私钥加密后保存在门户数据库，仅你的账号可读取；目标必须位于运维配置的内网白名单。" style={{ marginBottom: 16 }} />
         <Form form={form} layout="vertical" initialValues={{ port: 22, authType: 'password' }}>
           <Form.Item name="name" label="连接名称" rules={[{ required: true, message: '请输入连接名称' }]}>
             <Input placeholder="例如：HPC 计算节点" maxLength={80} />

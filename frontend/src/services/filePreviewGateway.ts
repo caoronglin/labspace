@@ -31,10 +31,27 @@ export function detectPreviewKind(fileName: string, mimeType = ''): NativePrevie
   return 'unsupported';
 }
 
+async function responseError(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return fallback;
+    try {
+      const body = JSON.parse(text) as { detail?: unknown; error?: unknown; message?: unknown };
+      const raw = body.detail ?? body.error ?? body.message;
+      if (typeof raw === 'string' && raw.trim()) return raw.trim();
+    } catch {
+      /* 不是 JSON，使用文本 */
+    }
+    return text.slice(0, 160);
+  } catch {
+    return fallback;
+  }
+}
+
 export async function fetchAuthorizedBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { credentials: 'same-origin', signal });
   if (!res.ok) {
-    throw new Error(`文件加载失败（HTTP ${res.status}）`);
+    throw new Error(await responseError(res, `文件加载失败（HTTP ${res.status}）`));
   }
   return res.blob();
 }
@@ -42,13 +59,18 @@ export async function fetchAuthorizedBlob(url: string, signal?: AbortSignal): Pr
 export async function fetchAuthorizedArrayBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   const res = await fetch(url, { credentials: 'same-origin', signal });
   if (!res.ok) {
-    throw new Error(`PDF 加载失败（HTTP ${res.status}）`);
+    throw new Error(await responseError(res, `PDF 加载失败（HTTP ${res.status}）`));
   }
   return res.arrayBuffer();
 }
 
 export function fileDownloadUrl(id: string): string {
   return `/api/files/${encodeURIComponent(id)}/download`;
+}
+
+/** 在线预览字节流：只需要 preview/read 权限（共享目录学生可预览但不可下载）。 */
+export function fileViewUrl(id: string): string {
+  return `/api/files/${encodeURIComponent(id)}/view`;
 }
 
 export interface ParsedDelimitedTable {

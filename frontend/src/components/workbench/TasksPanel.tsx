@@ -128,11 +128,11 @@ const isOpen = (item: WorkbenchItem) =>
 
 /** 逾期：截止日期早于今天且还没收口 */
 const isOverdue = (item: WorkbenchItem) =>
-  isOpen(item) && !!item.due_date && dayjs(item.due_date).isBefore(dayjs(), 'day');
+  isOpen(item) && Boolean(item.due_date) && dayjs(item.due_date).isBefore(dayjs(), 'day');
 
 /** 今日到期 */
 const isDueToday = (item: WorkbenchItem) =>
-  isOpen(item) && !!item.due_date && dayjs(item.due_date).isSame(dayjs(), 'day');
+  isOpen(item) && Boolean(item.due_date) && dayjs(item.due_date).isSame(dayjs(), 'day');
 
 /** 日历圆点颜色：按状态 */
 const dotColor = (item: WorkbenchItem) => {
@@ -347,7 +347,7 @@ export default function TasksPanel() {
     const doneThisWeek = items.filter(
       (i) =>
         i.status === 'done' &&
-        !!i.updated_at &&
+        Boolean(i.updated_at) &&
         dayjs(i.updated_at).isAfter(dayjs().startOf('week')),
     ).length;
     return {
@@ -619,7 +619,7 @@ export default function TasksPanel() {
         size="small"
         title={`当日事项 · ${key}`}
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {dayItems.length} 项
@@ -693,7 +693,7 @@ export default function TasksPanel() {
     };
 
     return (
-      <Card size="small" title="甘特视图" variant="outlined" className="d509-card">
+      <Card size="small" title="甘特视图" variant="outlined" className="d509-card wb-panel-card">
         <Flex gap={8} align="center" justify="space-between" wrap style={{ marginBottom: 12 }}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {ganttRange.start.format('YYYY/MM/DD')} → {ganttRange.end.format('YYYY/MM/DD')}
@@ -742,13 +742,13 @@ export default function TasksPanel() {
                     </Typography.Text>
                   </Tooltip>
                   <div
+                    className="wb-gantt-track"
                     style={{
                       position: 'relative',
                       flex: 1,
                       minWidth: 120,
                       height: 18,
                       borderRadius: 9,
-                      background: 'var(--ant-color-fill-quaternary, rgba(20,26,34,0.06))',
                     }}
                   >
                     <div
@@ -799,20 +799,20 @@ export default function TasksPanel() {
     }
     if (filteredItems.length === 0) {
       return (
-        <Card size="small" variant="outlined" className="d509-card">
+        <Card size="small" variant="outlined" className="d509-card wb-empty-card">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              items.length === 0
-                ? '还没有任务，可在上方「AI 指挥中心」直接输入，或点击右上角「新建任务」'
-                : '当前筛选条件下没有任务'
-            }
+            description={items.length === 0 ? '还没有任务' : '当前筛选条件下没有任务'}
           >
             {items.length > 0 ? (
               <Button size="small" onClick={() => setStatusFilter('all')}>
                 查看全部任务
               </Button>
-            ) : null}
+            ) : (
+              <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openCreate()}>
+                新建任务
+              </Button>
+            )}
           </Empty>
         </Card>
       );
@@ -820,7 +820,7 @@ export default function TasksPanel() {
     if (view === 'calendar') {
       return (
         <Flex vertical gap={12}>
-          <Card size="small" variant="outlined" className="d509-card">
+          <Card size="small" variant="outlined" className="d509-card wb-panel-card">
             <Calendar
               value={selectedDate}
               onSelect={(date: Dayjs) => setSelectedDate(date)}
@@ -862,7 +862,7 @@ export default function TasksPanel() {
     }
     if (view === 'gantt') return renderGantt();
     return (
-      <Card size="small" variant="outlined" className="d509-card" styles={{ body: { padding: 0 } }}>
+      <Card size="small" variant="outlined" className="d509-card wb-table-card" styles={{ body: { padding: 0 } }}>
         <Table<WorkbenchItem>
           rowKey="id"
           size="small"
@@ -881,9 +881,9 @@ export default function TasksPanel() {
   })();
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 头部：状态筛选 + 视图切换（不与上方概览重复） */}
-      <Flex gap={12} align="center" justify="space-between" wrap>
+      <Flex gap={12} align="center" justify="space-between" wrap className="wb-toolbar">
         <Segmented
           size="small"
           value={statusFilter}

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Button, Collapse, Flex, Input, InputNumber, Segmented, Select, Space, Tag, Typography } from 'antd';
 import type { PlotChart, PlotParamSpec } from '../../services/api';
 import { numericColumnsOf, type ParsedTable } from './plotTable';
@@ -96,6 +97,7 @@ function ParamField({
           onChange={onChange}
           allowClear
           style={{ width: '100%' }}
+          aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
           options={(spec.options ?? []).map((o) => ({ value: o, label: o }))}
         />
       </Flex>
@@ -110,6 +112,7 @@ function ParamField({
           value={value as number | undefined}
           onChange={(v) => onChange(v ?? undefined)}
           style={{ width: '100%' }}
+          aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
         />
       </Flex>
     );
@@ -138,6 +141,7 @@ function ParamField({
           allowClear
           style={{ width: '100%' }}
           placeholder="选择列"
+          aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
           options={columns.map((c) => ({ value: c, label: c }))}
         />
       ) : (
@@ -189,37 +193,43 @@ export default function ParamPanel({
   const basicKeys = basicParamKeys(chart);
   const basicSpecs = (chart?.params ?? []).filter((spec) => basicKeys.includes(spec.key));
   const advancedSpecs = (chart?.params ?? []).filter((spec) => !basicKeys.includes(spec.key));
-
+  const hasBasic = basicSpecs.length > 0;
+  const basicItem = {
+    key: 'basic',
+    label: '基础参数',
+    children: (
+      <Flex gap={12} wrap>
+        {basicSpecs.map((spec) => (
+          <div key={spec.key} style={{ width: 220 }}>
+            <ParamField
+              spec={spec}
+              value={values[spec.key]}
+              columns={columnCandidates(spec, chartId, table, numericColumns)}
+              onChange={(v) => onValueChange(spec.key, v)}
+            />
+          </div>
+        ))}
+      </Flex>
+    ),
+  };
+  // 窄屏默认全部收起；宽屏在模板加载完成后默认展开「基础参数」。
+  // 不能用 defaultActiveKey：首渲染时 chart 尚未到达，会把「高级参数」锁成默认展开。
+  const narrowViewport =
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+  const [activeKeys, setActiveKeys] = useState<string[]>([]);
+  useEffect(() => {
+    setActiveKeys(narrowViewport ? [] : [hasBasic ? 'basic' : 'advanced']);
+  }, [chartId, hasBasic, narrowViewport]);
   return (
     <Collapse
       size="small"
-      defaultActiveKey={['basic']}
+      activeKey={activeKeys}
+      onChange={(keys) => setActiveKeys(Array.isArray(keys) ? keys : [keys])}
       items={[
-        {
-          key: 'basic',
-          label: '基础参数',
-          children: basicSpecs.length ? (
-            <Flex gap={12} wrap>
-              {basicSpecs.map((spec) => (
-                <div key={spec.key} style={{ width: 220 }}>
-                  <ParamField
-                    spec={spec}
-                    value={values[spec.key]}
-                    columns={columnCandidates(spec, chartId, table, numericColumns)}
-                    onChange={(v) => onValueChange(spec.key, v)}
-                  />
-                </div>
-              ))}
-            </Flex>
-          ) : (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              这个模板不需要列映射，参数都在「高级参数与样式」里。
-            </Typography.Text>
-          ),
-        },
+        ...(hasBasic ? [basicItem] : []),
         {
           key: 'advanced',
-          label: '高级参数与样式',
+          label: hasBasic ? '高级参数与样式' : '参数与样式',
           children: (
             <Flex vertical gap={12}>
               {advancedSpecs.length ? (
@@ -243,6 +253,7 @@ export default function ParamPanel({
                     value={palette}
                     onChange={onPaletteChange}
                     style={{ width: '100%' }}
+                    aria-label="色板"
                     options={palettes.map((p) => ({ value: p, label: p.toUpperCase() }))}
                   />
                 </div>
@@ -255,6 +266,7 @@ export default function ParamPanel({
                     value={size.width}
                     onChange={(v) => onSizeChange({ ...size, width: Number(v) || 7.2 })}
                     style={{ width: '100%' }}
+                    aria-label="宽度（英寸）"
                   />
                 </div>
                 <div style={{ width: 88 }}>
@@ -266,6 +278,7 @@ export default function ParamPanel({
                     value={size.height}
                     onChange={(v) => onSizeChange({ ...size, height: Number(v) || 4.8 })}
                     style={{ width: '100%' }}
+                    aria-label="高度（英寸）"
                   />
                 </div>
               </Flex>

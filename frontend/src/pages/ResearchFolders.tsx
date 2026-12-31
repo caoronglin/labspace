@@ -48,7 +48,7 @@ import { errText } from '../utils/err';
 
 import { formatSize } from '../utils/format';
 import { palette } from '../theme/palette';
-const { Paragraph, Text } = Typography;
+const { Text } = Typography;
 
 // 大小格式化统一走 utils/format（见该文件顶部说明）
 const formatBytes = formatSize;
@@ -236,7 +236,6 @@ export default function ResearchFolders() {
     return (
       <PageShell
         title="课题资料"
-        description="按「进组时间-姓名」建立的个人资料目录，只有你能看到自己的目录。"
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => void mine.refetch()}>
             刷新
@@ -274,10 +273,6 @@ export default function ResearchFolders() {
               >
                 <Flex vertical gap={12}>
                   <Statistic title="目录名" value={folder.name} styles={{ content: { fontSize: 16 } }} />
-                  <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                    目录按「进组时间-姓名」命名，导师与管理员也能看到这个目录；
-                    进入后即可上传实验数据、原始测序结果与分析脚本。
-                  </Paragraph>
                   <Space wrap>
                     <Button
                       type="primary"
@@ -305,7 +300,6 @@ export default function ResearchFolders() {
   return (
     <PageShell
       title="课题资料"
-      description="每个学生一个目录（进组时间-姓名），学生只能看到自己的目录，老师与管理员可见全部。"
       extra={
         <Space wrap>
           <Button
@@ -388,9 +382,6 @@ export default function ResearchFolders() {
         onOk={() => form.submit()}
         destroyOnHidden
       >
-        <Paragraph type="secondary">
-          目录名自动按「进组时间-姓名」生成，无需手工输入。
-        </Paragraph>
         <Form
           form={form}
           layout="vertical"

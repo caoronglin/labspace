@@ -158,8 +158,7 @@ export default function AdminEnvironmentsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">Mamba 环境</h2>
-          <p className="bio-page-subtitle">全平台共享的计算环境与终端资源档</p>
+          <h1 className="bio-page-title">Mamba 环境</h1>
         </div>
       </div>
 

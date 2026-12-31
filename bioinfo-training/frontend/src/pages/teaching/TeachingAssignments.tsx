@@ -14,7 +14,6 @@ import {
   Space,
   Table,
   Tag,
-  Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
@@ -166,8 +165,7 @@ export default function TeachingAssignmentsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">作业管理</h2>
-          <p className="bio-page-subtitle">布置作业、设置截止时间与提交要求</p>
+          <h1 className="bio-page-title">作业管理</h1>
         </div>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
@@ -254,10 +252,6 @@ export default function TeachingAssignmentsPage() {
           </Form.Item>
         </Form>
       </Modal>
-
-      <Typography.Text type="secondary" className="bio-muted">
-        作业发布后学生可在提交中心看到，提交的文件仅教师与管理员可下载。
-      </Typography.Text>
     </div>
   );
 }

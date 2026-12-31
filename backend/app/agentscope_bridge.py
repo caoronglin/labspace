@@ -40,11 +40,11 @@ def _model_config(credential_id: str, model: str) -> dict[str, Any]:
     }
 
 
-async def _create_credential(user_sub: str, model_cfg: dict[str, Any]) -> str:
+async def _create_credential(user_sub: str, model_cfg: dict[str, Any], name: str = "门户平台模型") -> str:
     payload = {
         "data": {
             "type": "openai_credential",
-            "name": "门户平台模型",
+            "name": name,
             "api_key": model_cfg.get("api_key", ""),
             "base_url": model_cfg.get("base_url", ""),
         }

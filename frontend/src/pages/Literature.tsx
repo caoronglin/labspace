@@ -74,8 +74,9 @@ function LiteratureSearch() {
   return (
     <Flex vertical gap={16}>
       <Card>
+        <h1 className="d509-page-title" style={{ marginBottom: 12 }}>文献检索</h1>
         <Flex gap={12} wrap>
-          <Select value={source} onChange={setSource} options={SOURCES} style={{ width: 160 }} />
+          <Select value={source} onChange={setSource} options={SOURCES} style={{ width: 160 }} aria-label="文献来源" />
           <Input.Search
             size="large"
             allowClear

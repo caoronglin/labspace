@@ -6,54 +6,208 @@ schema_version: 1
 code: BIO-RNASEQ-201
 title: 转录组高级分析实训
 category: rnaseq
-summary: 读段比对与差异表达分析，完成从原始数据到基因列表的完整链路。
+summary: 先修：RNA-seq 分析基础实训（BIO-RNASEQ-101）或具备 FASTQ 质控/索引基础。读段比对、差异表达与富集分析，完成从原始数据到可复现基因列表的完整链路。
 objectives:
-  - 能用 minimap2 完成剪接感知比对并统计比对率
-  - 掌握 DESeq2 差异表达分析的标准流程
-  - 能解释 log2FoldChange 与 padj 的统计含义
+  - 能解释剪接感知比对、CIGAR N 与链特异性，并按数据类型选择比对器与参数
+  - 能用 SAMtools 排序、索引并解读 flagstat/idxstats，定位比对率异常的常见原因
+  - 能说明 DESeq2 的负二项模型、size factor、离散度收缩、Wald 检验与 BH 校正
+  - 能完成 DESeq2 标准流程，正确解读 padj、log2FoldChange 并规避低计数/离群/批次陷阱
+  - 能区分 ORA 与 GSEA，并交付带版本信息、阈值与图表的可复现结果
 is_public: true
 estimated_hours: 10
 instructor: teacher01
 modules:
   - position: 1
-    title: 第三单元：读段比对
-    description: 比对算法、minimap2 预设与 SAM/BAM 格式
+    title: 第四单元：读段比对
+    description: 剪接比对、minimap2 预设、SAM/BAM 处理与比对诊断
     content: |
-      介绍 minimizer 索引、剪接比对、预设（preset）的作用，
-      以及 SAM 记录中 FLAG、CIGAR、NM 标签的含义。
+      本单元把 reads 放回转录组坐标：RNA-seq 的 read 会跨越内含子，
+      因此比对器必须识别剪接位点并在 CIGAR 中用 N 表示跳过区域。
+      随后用 SAMtools 完成排序、索引与统计，并学会判断“比对率为什么低”。
     lessons:
       - position: 1
-        title: minimap2 与剪接比对
+        title: 剪接比对原理与 minimap2 预设
         content: |
-          对比不同预设的行为差异，演示 -ax splice 的参数组合。
+          基因组比对器若不允许大段跳过，跨外显子边界的 read 只能被软剪切或
+          丢弃。剪接感知比对器会识别典型的 GT–AG（及非经典）剪接信号，
+          在 SAM 中用 CIGAR 的 N 表示“参考上跳过、read 上不存在”的内含子区段：
+            M/I/D/N/S/H 分别表示匹配或错配、插入、缺失、跳过、软剪切、硬剪切。
+          minimap2 的常用组合：
+            -a                输出 SAM
+            -x splice         长读长 / 噪声读段的剪接预设
+            -x splice:hq      高准确度读段的剪接预设
+            --secondary=no    不输出次级比对，降低下游歧义
+            -t 4              线程数
+          若文库有链特异性，按官方 README 选择对应的 -u 参数（如 -uf），
+          并用下游统计确认链方向；不确定时先用默认参数，再检查。
+          注意：短读长生产分析常用 HISAT2/STAR，长读长常用 minimap2 splice；
+          本实训用 minimap2 演示同一套“剪接感知 + CIGAR N”的概念。
+          检查点：能解释一条含 N 的 CIGAR（如 50M2000N50M）代表什么。
         lab: null
       - position: 2
         title: 实操：minimap2 比对与 SAMtools 统计
         content: |
-          完成索引、比对、排序、索引与 flagstat 统计全流程。
+          在工作区完成比对、排序、索引与统计：
+            minimap2 -ax splice -t 4 --secondary=no \
+              ref/maize_chr1.fa data/clean_R1.fq.gz data/clean_R2.fq.gz > aln.sam
+            samtools sort -@ 4 -o aln.sorted.bam aln.sam
+            samtools index aln.sorted.bam
+            samtools flagstat aln.sorted.bam > flagstat.txt
+            samtools idxstats aln.sorted.bam > idxstats.txt
+          常用计数：
+            samtools view -c aln.sorted.bam                    # 全部记录
+            samtools view -c -F 4 aln.sorted.bam               # 已比对
+            samtools view -c -F 260 aln.sorted.bam             # 主比对且已比对
+            samtools view -c -f 2 aln.sorted.bam               # proper pair
+          -F 表示排除 FLAG 位：4=未比对、256=次级、2048=补充。
+          检查点：flagstat 的 total、mapped、properly paired、secondary、
+          supplementary 能互相核对，且 mapped% 与 idxstats 的 chr1 列一致。
         lab: minimap2-alignment-demo
+      - position: 3
+        title: 比对诊断与常见问题
+        content: |
+          同物种常规 RNA-seq 的比对率通常应在 80% 以上，但这不是绝对阈值。
+          比对率偏低时按顺序排查：
+            1) 参考不一致：基因组版本、染色体命名（chr1 vs 1）、GTF 与 FASTA 不匹配；
+            2) 接头/低质量残留：回看 fastp 报告，必要时重新修剪；
+            3) rRNA 污染：idxstats 中出现异常高的 rRNA 序列或比例；
+            4) 过度修剪或 read 过短：大量 read 无法唯一比对；
+            5) 多比对/重复区：secondary 与 MAPQ=0 比例高，需在定量阶段处理；
+            6) 链特异性或 pair 顺序错误：proper pair 低、链方向统计异常。
+          继续用：
+            samtools stats aln.sorted.bam | head -30
+            samtools idxstats aln.sorted.bam | sort -k3,3nr | head
+          检查点：能为一组“比对率 62%、proper pair 低、idxstats 有大量未比对”的结果
+          写出 3 条排查假设及对应验证命令。
+          小结：比对率低时先查参考一致性、接头残留、rRNA、过度修剪与链方向；flagstat 与 idxstats 是诊断起点。
+        lab: null
   - position: 2
-    title: 第四单元：差异表达分析
-    description: 归一化、离散度建模与 Wald 检验
+    title: 第五单元：差异表达分析
+    description: 负二项模型、size factor、离散度收缩、Wald 检验与结果解读
     content: |
-      讲清文库大小归一化（size factor）、负二项 GLM、
-      离散度收缩与多重检验校正的关系。
+      本单元从“为什么不能对 counts 直接做 t 检验”开始，讲清 DESeq2 的
+      统计模型与输出列含义，再用一组处理 vs 对照的计数矩阵跑通标准流程，
+      最后集中处理低计数、离群样本、批次与阈值选择等真实问题。
     lessons:
       - position: 1
         title: DESeq2 统计模型概览
         content: |
-          介绍 counts 矩阵、colData 与设计公式，
-          说明为什么差异分析不能直接用 t 检验。
+          输入是一个 genes × samples 的原始整数计数矩阵，以及一列样本信息
+          （colData，如 condition、batch）。不要输入 FPKM/TPM 小数。
+          为什么不能直接 t 检验：
+            • counts 的方差随均值增大，且在生物学重复间“过度离散”；
+            • DESeq2 用负二项分布 Var(Y) = μ + α·μ²，其中 α 是离散度；
+            • 用 median-of-ratios 估计测序深度的 size factor；
+            • 用经验贝叶斯把每个基因的离散度向全体趋势收缩，小样本更稳；
+            • 拟合后用 Wald 检验（或似然比检验）比较条件效应；
+            • 多重检验用 Benjamini–Hochberg 控制 FDR，输出 padj。
+          结果列：baseMean、log2FoldChange、lfcSE、stat、pvalue、padj。
+          默认的 independent filtering 会在检验前剔除低表达基因以提高
+          多重校正后的检出功效，因此 sum(!is.na(padj)) 可能小于基因总数。
+          检查点：能用自己的话解释 size factor、离散度收缩与 padj 各自解决什么问题。
         lab: null
       - position: 2
         title: 实操：DESeq2 基本流程
         content: |
-          准备计数矩阵与样本表，跑通 DESeq2 标准流程并导出结果。
+          准备 counts.csv（行=基因，列=样本）与 colData.csv（sample、condition、batch）：
+            library(DESeq2)
+            counts <- as.matrix(read.csv("counts.csv", row.names = 1))
+            coldata <- read.csv("colData.csv", row.names = 1)
+            dds <- DESeqDataSetFromMatrix(countData = counts,
+                                          colData = coldata,
+                                          design = ~ batch + condition)
+            keep <- rowSums(counts(dds) >= 10) >= 3
+            dds <- dds[keep, ]
+            dds$condition <- relevel(dds$condition, ref = "control")
+            dds <- DESeq(dds)
+            res <- results(dds, contrast = c("condition", "treated", "control"), alpha = 0.05)
+            res <- lfcShrink(dds, coef = "condition_treated_vs_control", type = "apeglm")
+            summary(res)
+            resOrdered <- res[order(res$padj), ]
+            write.csv(as.data.frame(resOrdered), "deseq2_results.csv")
+            sig <- subset(resOrdered, padj < 0.05 & abs(log2FoldChange) > 1)
+            write.csv(as.data.frame(sig), "deseq2_significant.csv")
+            plotMA(res)
+          关键点：
+            • relevel 决定 log2FC 的方向（treated vs control）；
+            • 设计公式里 batch 在前，condition 在后只是习惯，效应按公式解释；
+            • alpha 只影响独立过滤，不改变检验本身；
+            • apeglm 收缩的是效应量，排序与可视化更稳定。
+          检查点：结果表中的 log2FoldChange 方向与比较组一致，
+          且 padj 与 pvalue 的排序关系合理（padj ≥ pvalue）。
         lab: deseq2-basics-demo
+      - position: 3
+        title: 结果解读与常见陷阱
+        content: |
+          解读顺序：先看样本层面（PCA/热图、离群、批次），再看基因层面。
+          常见陷阱：
+            • 把 pvalue 当 padj，或只按 p 值挑基因；
+            • 不给阈值就谈“显著”，或反过来只按 padj 忽略效应量；
+            • 低计数基因主导结果：先做行和/组内表达预过滤；
+            • 离群样本：检查 Cook's distance（results() 默认标记），不要直接删除；
+            • 批次与条件完全混杂（confounded），模型无法区分；
+            • 交互项与连续变量解读错误，忘记 reference level；
+            • 把 log2FC 当线性倍数：FC = 2^log2FC。
+          交付时应写清：比较组、设计公式、预过滤规则、padj 与 |log2FC| 阈值、
+          软件与参考基因组版本。
+          检查点：给定一张 result 表，能说出前 5 个基因的效应方向、
+          是否通过独立过滤，以及是否值得实验验证。
+          小结：先看样本层面（离群、批次），再看基因层面；交付时写清设计公式、预过滤规则、阈值与软件版本。
+        lab: null
+  - position: 3
+    title: 第六单元：富集分析与结果交付
+    description: ORA vs GSEA、背景集、冗余处理与可复现交付物
+    content: |
+      差异基因只是起点。本单元说明两种富集思路的假设差异、
+      常见错误（背景集不对、只报 p 值、通路冗余），并定义一套
+      他人可以复现的结果交付物。
+    lessons:
+      - position: 1
+        title: ORA 与 GSEA：两种富集思路
+        content: |
+          ORA（过表达分析，超几何/Fisher 检验）：
+            • 输入：显著基因列表 + 背景基因集 + 注释库；
+            • 背景必须是“检出的全部基因”，不是全基因组；
+            • 结果强烈依赖阈值：阈值一改，通路就变。
+          GSEA（基因集富集分析）：
+            • 输入：全部基因的排序值（如 sign(log2FC)·(−log10 p) 或 stat）；
+            • 沿排序列表计算运行富集分数 ES，用置换估计显著性；
+            • 不需要人为阈值，能捕捉“大量微弱但同向”的通路。
+          R 示例（以人类注释为例，物种库需对应）：
+            library(clusterProfiler); library(org.Hs.eg.db)
+            ego <- enrichGO(gene = sig_ids, universe = all_ids,
+                            OrgDb = org.Hs.eg.db, keyType = "ENTREZID", ont = "BP")
+            ranked <- setNames(-log10(res$pvalue) * sign(res$log2FoldChange), rownames(res))
+            ranked <- sort(ranked[!is.na(ranked)], decreasing = TRUE)
+            gse <- gseGO(geneList = ranked, OrgDb = org.Hs.eg.db,
+                         keyType = "ENTREZID", ont = "BP", minGSSize = 10)
+          检查点：能解释为什么同一批基因，ORA 与 GSEA 的结论可能不同，
+          以及各自应该怎么做多重校正与冗余合并。
+        lab: null
+      - position: 2
+        title: 实操：结果整理与可复现交付
+        content: |
+          一个可交付的 RNA-seq 结果至少包含：
+            results/
+              deseq2_results.csv        全量结果（含 padj）
+              deseq2_significant.csv    阈值与规则写在 README
+              volcano.pdf  ma.pdf      图注含阈值与比较组
+              enrichment_ora.csv  enrichment_gsea.csv
+              sessionInfo.txt           R 与包版本
+            README.md                   样本、设计公式、命令、阈值、结论
+          生成与校验：
+            writeLines(capture.output(sessionInfo()), "sessionInfo.txt")
+            md5sum results/* > results/MANIFEST.md5
+          README 必须回答：比较组是什么、用了哪些样本、参考基因组与注释版本、
+          预过滤规则、显著性阈值、每个表格的列含义、已知限制。
+          检查点：另一位同学只依据 README 与脚本目录，
+          能否从 counts 重新得到 deseq2_significant.csv 的行数与列名。
+          小结：可复现交付 = 结果表 + 图 + 脚本 + 版本 + 阈值说明 + README + 校验和。
+        lab: null
 assignments:
   - title: 作业三：比对结果与统计
     lab: minimap2-alignment-demo
-    description: 提交 flagstat 统计与排序索引后的 BAM 文件。
+    description: 对应第四单元第 2–3 课时。提交 flagstat 统计、排序索引后的 BAM，并用 3–5 句话解释比对率与 proper pair 比例是否正常。
     required_files:
       - flagstat.txt
       - aln.sorted.bam
@@ -61,7 +215,7 @@ assignments:
     due_at: 2026-12-14T23:59:00+00:00
   - title: 作业四：差异表达结果
     lab: deseq2-basics-demo
-    description: 提交 DESeq2 全量结果与显著差异基因列表。
+    description: 对应第五单元第 2–3 课时。提交 DESeq2 全量结果与显著差异基因列表，并注明设计公式、预过滤规则与筛选阈值。
     required_files:
       - deseq2_results.csv
       - deseq2_significant.csv

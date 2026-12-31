@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   App,
   Button,
   Card,
@@ -113,7 +112,6 @@ export default function Genomes() {
   return (
     <PageShell
       title="公共基因组"
-      description="浏览实验室参考基因组（JBrowse 2）；序列分析、酶切、ORF、比对在「生信工具」里做，文件权限沿用实验室 ACL。"
       extra={
         <Space wrap>
           <Tag color="green" variant="filled">
@@ -241,6 +239,7 @@ export default function Genomes() {
                   ),
                 };
               })}
+              scroll={{ x: 760 }}
               pagination={{ pageSize: 8, showSizeChanger: false, hideOnSinglePage: true }}
             />
           ) : (
@@ -262,12 +261,6 @@ export default function Genomes() {
           )}
         </Card>
 
-        <Alert
-          type="info"
-          showIcon
-          title="默认示例与自有 FASTA"
-          description="未选择文件时展示教学示例；从文件空间选中 FASTA 后，JBrowse 会用 IndexedFastaAdapter 动态装配该文件（按你的文件权限读取），无需预先配置参考基因组。"
-        />
       </Flex>
     </PageShell>
   );

@@ -1,6 +1,36 @@
 import { readCookie } from './api-http';
 import type { SshAuditEntry, SshConnection, SshConnectionInput, SshFileEntry, SshSession } from './ssh-types';
 
+/** 从任意后端错误形状里提取可读文案，绝不把对象 String() 成 [object Object]。 */
+function readableError(value: unknown, depth = 0): string {
+  if (depth > 3 || value == null) return '';
+  if (typeof value === 'string') return value.trim();
+  if (value instanceof Error) return value.message.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const text = readableError(item, depth + 1);
+      if (text) return text;
+    }
+    return '';
+  }
+  if (typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    for (const key of ['message', 'detail', 'error', 'reason', 'msg', 'title']) {
+      const text = readableError(rec[key], depth + 1);
+      if (text) return text;
+    }
+    if (typeof rec.code === 'string' && rec.code.trim()) return rec.code.trim();
+    try {
+      const json = JSON.stringify(value);
+      return json && json !== '{}' ? json : '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 export class SshApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -11,7 +41,12 @@ export class SshApiError extends Error {
     const detailRecord = typeof detail === 'object' && detail !== null
       ? detail as Record<string, unknown>
       : undefined;
-    super(String(detailRecord?.message ?? detail ?? payload.message ?? `SSH 网关错误 ${status}`));
+    const extracted =
+      readableError(detail) ||
+      readableError(payload.message) ||
+      readableError(payload.error) ||
+      readableError(payload);
+    super(extracted || `SSH 网关错误 ${status}`);
     this.name = 'SshApiError';
     this.status = status;
     const payloadCode = typeof payload.code === 'string' ? payload.code : undefined;
@@ -29,7 +64,12 @@ async function sshRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...(init.headers as Record<string, string> | undefined),
     ...(csrf && init.method && init.method !== 'GET' ? { 'X-CSRF-Token': csrf } : {}),
   };
-  const response = await fetch(path, { credentials: 'include', ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(path, { credentials: 'include', ...init, headers });
+  } catch (err) {
+    throw new SshApiError(0, { detail: err instanceof Error ? `网络异常：${err.message}` : '网络异常，请稍后重试' });
+  }
   if (!response.ok) {
     let payload: Record<string, unknown> = {};
     try { payload = await response.json() as Record<string, unknown>; } catch { /* ignore */ }
@@ -39,7 +79,7 @@ async function sshRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new SshApiError(response.status, payload);
   }
   if (response.status === 204) return undefined as T;
-  return await response.json() as T;
+  return response.json() as Promise<T>;
 }
 
 async function sshBlob(path: string): Promise<Blob> {

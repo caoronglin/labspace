@@ -31,6 +31,20 @@ wait_for_postgres() {
   return 1
 }
 
+# LabGo 启动时要拉取 SnapOtter OpenAPI 工具目录建立统一语料；容器刚重建时
+# 端口还未就绪会导致工具目录为空（PDF 合并等搜不到）。等端口健康后再交给
+# labgo / 上层重启，避免每次重建后都要手工重启 Go 核心。
+wait_for_snapotter() {
+  local tries="${1:-30}"
+  for _ in $(seq 1 "$tries"); do
+    if curl -fsS --max-time 3 http://127.0.0.1:8092/health >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 as_stack() {
   cd "$COMPOSE_DIR"
   # 必须 --in-pod=false：podman-compose 1.3.0 默认把服务放进同一个 pod，
@@ -42,6 +56,7 @@ as_stack() {
       # 等两个 Postgres 实例就绪，再重建依赖它们的应用容器
       wait_for_postgres lab-postgres labspace || true
       wait_for_postgres lab-snapotter-postgres postgres || true
+      wait_for_snapotter 30 || true
       for svc in lab-portal lab-agentscope lab-snapotter; do
         if [[ "$(podman inspect -f '{{.State.Status}}' "$svc" 2>/dev/null)" != "running" ]]; then
           podman start "$svc" >/dev/null 2>&1 || true

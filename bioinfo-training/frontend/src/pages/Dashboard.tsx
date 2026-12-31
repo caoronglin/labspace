@@ -26,6 +26,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api } from '../services/api';
 import { useAuth, roleLabel } from '../app/AuthContext';
+import { activityActionText, activityTargetText, courseCategoryText } from '../app/labels';
 import { designTokens as tokens } from '../theme/tokens';
 
 const resourceProfileLabels: Record<string, string> = {
@@ -179,29 +180,24 @@ export default function DashboardPage() {
       <div className="bio-stat-row">
         <Card>
           <Statistic title="已选课程" value={learning.enrolledCourses} suffix="门" />
-          <div className="bio-stat-baseline">基线：本人已加入的课程数量</div>
         </Card>
         <Card>
           <Statistic title="平均学习进度" value={learning.averageProgress} suffix="%" precision={1} />
           <Progress percent={learning.averageProgress} showInfo={false} size="small" />
-          <div className="bio-stat-baseline">基线：已记录学习进度的课程平均值，满分 100%</div>
         </Card>
         <Card>
           <Statistic title="待办作业" value={learning.pendingAssignments} suffix="项" />
-          <div className="bio-stat-baseline">基线：已发布且尚未提交的作业数量</div>
         </Card>
         {(isTeacher || isAdmin) && teaching ? (
           <Card>
             <Statistic title="待批阅提交" value={teaching.pendingReviews} suffix="份" />
-            <div className="bio-stat-baseline">
-              基线：状态为「已提交」的提交数量；学生 {teaching.studentCount} 人 · 课程{' '}
-              {teaching.courseCount} 门
+            <div className="bio-muted" style={{ fontSize: 12, marginTop: 4 }}>
+              学生 {teaching.studentCount} 人 · 课程 {teaching.courseCount} 门
             </div>
           </Card>
         ) : (
           <Card>
             <Statistic title="我的提交" value={submissionStats.total} suffix="份" />
-            <div className="bio-stat-baseline">基线：本人历史提交记录总数（含待批阅与已批阅）</div>
           </Card>
         )}
       </div>
@@ -292,7 +288,7 @@ export default function DashboardPage() {
                     >
                       <Typography.Text strong>{course.title}</Typography.Text>
                       <div className="bio-muted bio-mono" style={{ marginTop: 2 }}>
-                        {course.code} · {course.category}
+                        {course.code} · {courseCategoryText(course.category)}
                       </div>
                       <Progress
                         percent={course.progress}
@@ -391,19 +387,22 @@ export default function DashboardPage() {
               <Empty description="暂无活动记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <Timeline
-                items={data.recentActivity.map((item) => ({
-                  key: item.id,
-                  color: '#1677FF',
-                  children: (
-                    <div>
-                      <Typography.Text>{item.action}</Typography.Text>
-                      <div className="bio-muted" style={{ fontSize: 12 }}>
-                        {formatTime(item.createdAt)}
-                        {item.targetType ? ` · ${item.targetType}` : ''}
+                items={data.recentActivity.map((item) => {
+                  const targetText = activityTargetText(item.targetType);
+                  return {
+                    key: item.id,
+                    color: '#1677FF',
+                    children: (
+                      <div>
+                        <Typography.Text>{activityActionText(item.action)}</Typography.Text>
+                        <div className="bio-muted" style={{ fontSize: 12 }}>
+                          {formatTime(item.createdAt)}
+                          {targetText ? ` · ${targetText}` : ''}
+                        </div>
                       </div>
-                    </div>
-                  ),
-                }))}
+                    ),
+                  };
+                })}
               />
             )}
           </Card>
@@ -440,7 +439,6 @@ export default function DashboardPage() {
             ) : (
               <Space orientation="vertical" size={10} style={{ width: '100%' }}>
                 <Statistic title="累计提交" value={submissionStats.total} suffix="份" />
-                <div className="bio-stat-baseline">基线：本人历史提交记录总数</div>
                 <Space size={4} wrap>
                   <Tag color="blue">待批阅 {submissionStats.submitted}</Tag>
                   <Tag color="green">已批阅 {submissionStats.reviewed}</Tag>
@@ -466,7 +464,6 @@ export default function DashboardPage() {
               文件数：{workspace.fileCount}
               {workspace.slug ? ` · ${workspace.slug}` : ''}
             </div>
-            <div className="bio-stat-baseline">基线：工作区已用空间占配额的百分比</div>
             <Button block style={{ marginTop: 12 }} onClick={() => navigate('/workspace')}>
               管理工作区
             </Button>
@@ -495,7 +492,6 @@ export default function DashboardPage() {
                 <div className="bio-muted" style={{ fontSize: 12 }}>
                   当前活跃会话 {terminal.activeSessions} / {terminal.maxSessions}
                 </div>
-                <div className="bio-stat-baseline">基线：平台全局并发会话上限</div>
                 <Button type="primary" block onClick={() => navigate('/workspace')}>
                   启动终端
                 </Button>

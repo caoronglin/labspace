@@ -10,12 +10,14 @@ import {
   Flex,
   Input,
   Listy,
+  Modal,
   Row,
   Select,
   Space,
   Spin,
   Tag,
   Typography,
+  Upload,
 } from 'antd';
 import {
   CheckCircleOutlined,
@@ -24,6 +26,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   HistoryOutlined,
+  PictureOutlined,
   ReloadOutlined,
   TranslationOutlined,
 } from '@ant-design/icons';
@@ -35,6 +38,12 @@ import { palette } from '../theme/palette';
 
 const HISTORY_KEY = 'labspace-translate-history';
 const HISTORY_LIMIT = 10;
+
+const PROVIDER_OPTIONS = [
+  { value: 'auto', label: '自动（本地 Hy-MT2 → Index-Translate）' },
+  { value: 'index-translate', label: 'Index-Translate（Bilibili 开源翻译模型）' },
+  { value: 'hy-mt2', label: '本地 Hy-MT2（GPU）' },
+];
 
 const STYLE_OPTIONS = [
   { value: '技术论文', label: '技术论文' },
@@ -77,6 +86,12 @@ export default function Translation() {
   const [targetLang, setTargetLang] = useState('');
   const [style, setStyle] = useState('技术论文');
   const [terminology, setTerminology] = useState('');
+  const [provider, setProvider] = useState('auto');
+  const [instruction, setInstruction] = useState('');
+  const [imageOpen, setImageOpen] = useState(false);
+  const [imageData, setImageData] = useState('');
+  const [imageResult, setImageResult] = useState('');
+  const [imageBusy, setImageBusy] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(() => readHistory());
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -102,9 +117,13 @@ export default function Translation() {
   const tooLong = maxChars > 0 && source.length > maxChars;
 
   const translateMutation = useMutation({
-    mutationFn: async () => {
-      if (!targetLang) throw new Error('请选择目标语言');
-      return api.translateText(source.trim(), targetLang, style, terminology.trim());
+    mutationFn: () => {
+      if (!targetLang) return Promise.reject(new Error('请选择目标语言'));
+      return api.translateText(source.trim(), targetLang, style, terminology.trim(), {
+        provider: provider === 'auto' ? undefined : provider,
+        glossary: terminology.trim(),
+        instruction: instruction.trim(),
+      });
     },
     onSuccess: (res) => {
       const item: HistoryItem = {
@@ -127,7 +146,7 @@ export default function Translation() {
     !tooLong &&
     source.trim().length > 0 &&
     !!targetLang &&
-    (status?.effective_available ?? status?.available) !== false &&
+    (provider === 'index-translate' || (status?.effective_available ?? status?.available) !== false) &&
     !translateMutation.isPending;
 
   const copyText = async (text: string) => {
@@ -147,6 +166,33 @@ export default function Translation() {
     a.download = `translation-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.txt`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const translateImageFile = async (file: File) => {
+    if (file.size > 8 * 1024 * 1024) {
+      message.error('图片不能超过 8 MB');
+      return;
+    }
+    setImageBusy(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+      });
+      setImageData(dataUrl);
+      const res = await api.translateImage(dataUrl, targetLang || 'zh', {
+        instruction: instruction.trim() || undefined,
+        glossary: terminology.trim() || undefined,
+      });
+      setImageResult(res.translated);
+      message.success(`图片翻译完成（${res.model}）`);
+    } catch (e) {
+      message.error(`图片翻译失败：${errText(e)}`);
+    } finally {
+      setImageBusy(false);
+    }
   };
 
   const applyHistory = (item: HistoryItem) => {
@@ -177,6 +223,9 @@ export default function Translation() {
           </Space>
         </Typography.Title>
         <Space>
+          <Button icon={<PictureOutlined />} onClick={() => setImageOpen(true)}>
+            翻译图片
+          </Button>
           <Button icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)}>
             历史记录{history.length > 0 ? `（${history.length}）` : ''}
           </Button>
@@ -237,6 +286,9 @@ export default function Translation() {
           </Tag>
           <Tag>{status?.available ? status?.model : status?.fallback?.model}</Tag>
           {status?.available && status?.base_url && <Tag>接口 {status.base_url}</Tag>}
+          {status?.index_translate && (
+            <Tag color="geekblue">Index-Translate · {status.index_translate.model}</Tag>
+          )}
           {maxChars > 0 && <Tag>单次上限 {maxChars} 字</Tag>}
         </Space>
       )}
@@ -342,7 +394,18 @@ export default function Translation() {
 
       <Card title="翻译选项" size="small">
         <Row gutter={[16, 16]}>
-          <Col xs={24} md={8}>
+          <Col xs={24} md={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              翻译引擎
+            </Typography.Text>
+            <Select
+              style={{ width: '100%', marginTop: 6 }}
+              value={provider}
+              onChange={setProvider}
+              options={PROVIDER_OPTIONS}
+            />
+          </Col>
+          <Col xs={24} md={6}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               目标语言
             </Typography.Text>
@@ -355,7 +418,7 @@ export default function Translation() {
               loading={statusQuery.isLoading}
             />
           </Col>
-          <Col xs={24} md={8}>
+          <Col xs={24} md={6}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               文体
             </Typography.Text>
@@ -366,15 +429,28 @@ export default function Translation() {
               options={STYLE_OPTIONS}
             />
           </Col>
-          <Col xs={24} md={8}>
+        </Row>
+        <Row gutter={[16, 16]} style={{ marginTop: 12 }}>
+          <Col xs={24} md={12}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              术语表（可选，逗号分隔）
+              术语表（支持「术语:译名, 术语→译名」或 JSON）
             </Typography.Text>
             <Input
               style={{ width: '100%', marginTop: 6 }}
               value={terminology}
               onChange={(e) => setTerminology(e.target.value)}
-              placeholder="例如：CRISPR, gRNA, 脱靶"
+              placeholder="例如：ZmFIE1:ZmFIE1, 胚乳:endosperm"
+            />
+          </Col>
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              翻译指令（可选，instTrans 约束）
+            </Typography.Text>
+            <Input
+              style={{ width: '100%', marginTop: 6 }}
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder="例如：保留 LaTeX 公式与基因名，仅翻译正文"
             />
           </Col>
         </Row>
@@ -429,6 +505,47 @@ export default function Translation() {
           />
         )}
       </Drawer>
+
+      <Modal
+        open={imageOpen}
+        onCancel={() => setImageOpen(false)}
+        footer={null}
+        title="图片翻译（Index-Translate 多模态）"
+        width={680}
+        destroyOnHidden
+      >
+        <Flex vertical gap={12} style={{ marginTop: 10 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            上传截图、论文图表或公式照片，识别并翻译其中文字；当前目标语言：{langLabel(targetLang || 'zh')}。
+          </Typography.Text>
+          <Upload
+            accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              void translateImageFile(file as File);
+              return false;
+            }}
+          >
+            <Button type="primary" icon={<PictureOutlined />} loading={imageBusy}>
+              选择图片并翻译
+            </Button>
+          </Upload>
+          {imageData && (
+            <img
+              src={imageData}
+              alt="待翻译图片"
+              style={{ maxWidth: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--d509-border-soft)' }}
+            />
+          )}
+          {imageResult && (
+            <Card size="small" title="译文">
+              <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
+                {imageResult}
+              </Typography.Paragraph>
+            </Card>
+          )}
+        </Flex>
+      </Modal>
     </Flex>
   );
 }

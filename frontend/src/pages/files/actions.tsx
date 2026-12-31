@@ -117,7 +117,7 @@ export function shareActions(state: FilesState) {
 export function deleteActions(state: FilesState) {
   const {
     message, modal, previewId, setPreviewId, refreshAll,
-    trash, trashItems, entries, isSharedView, retentionHint,
+    trash, trashItems, entries, retentionHint,
   } = state;
 
   const removeEntry = async (entry: FileEntry) => {
@@ -156,7 +156,7 @@ export function deleteActions(state: FilesState) {
       content: (
         <Flex vertical gap={6}>
           <Typography.Text type="danger">
-            这会**直接从磁盘删除**，不进回收站、无法恢复。
+            这会直接从磁盘删除，不进回收站、无法恢复。
           </Typography.Text>
           <Typography.Text type="secondary">
             {formatSize(entry.size || 0)} · {entry.path}
@@ -243,11 +243,6 @@ export function deleteActions(state: FilesState) {
           <Typography.Text>
             {formatSize(entry.size || 0)} · {entry.path}
           </Typography.Text>
-          {isSharedView ? (
-            <Typography.Text type="warning">
-              这是共享文件：删除后共享人那边的副本会同时消失。
-            </Typography.Text>
-          ) : null}
           <Typography.Text type="secondary">{retentionHint}</Typography.Text>
         </Flex>
       ),
@@ -265,7 +260,7 @@ export function selectionActions(state: FilesState) {
   const {
     message, qc, viewEntries, ingestibleSelection, selectedEntries, removableSelection,
     modal, retentionHint, setBatchBusy, setSelectedKeys, refreshAll, list, baseDir,
-    canMoveEntry, isSharedView, moveTargets, homePath,
+    canMoveEntry, canDownload, isSharedView, moveTargets, homePath,
     moveIds, setMoveIds, setMoveTo, clipboard, setClipboard, moveTo, source,
   } = state;
 
@@ -316,7 +311,11 @@ export function selectionActions(state: FilesState) {
 
   const batchDownload = () => {
     if (!selectedEntries.length) return;
-    const ids = selectedEntries.map((e) => e.id).join(',');
+    const ids = selectedEntries.filter((e) => canDownload(e.path)).map((e) => e.id).join(',');
+    if (!ids) {
+      message.warning('所选条目均不可下载');
+      return;
+    }
     const link = document.createElement('a');
     link.href = `/api/files/archive?ids=${encodeURIComponent(ids)}`;
     link.download = '';
@@ -473,7 +472,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
   const {
     isPersonal, isSharedView, homePath, shareOf, openShare, revokeShare,
     ingestToKnowledge, createTodoFromEntry, source, navigate,
-    canWrite, canMoveEntry, openMove, copyToClipboard,
+    canWrite, canDelete, canDownload, canMoveEntry, openMove, copyToClipboard,
     openOffice, openPreview, setTextEditTarget,
     setDialog, setDialogName, confirmRemove, confirmDestroy, openEntry,
   } = deps;
@@ -604,15 +603,15 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
         },
       });
     }
-    // 删除：自己空间按写权限；共享视图里**任何人都能删**（物理只有一份，
-    // 删了共享人那边同步消失），所以共享条目也给删除入口并写清后果。
-    if (canWrite(entry.path) || isSharedView) {
+    // 删除权由服务端 deletePaths 决定：个人共享（只读/可编辑）没有 delete
+    // 授权，因此不显示删除；组员共享树的 48h 删除窗口仍可见（后端再复核时间）。
+    if (canDelete(entry.path)) {
       items.push({ type: 'divider' });
       items.push({
         key: 'delete',
         danger: true,
         icon: <DeleteOutlined />,
-        label: isSharedView ? '删除（共享人同步删除）' : '删除',
+        label: '删除',
         onClick: () => confirmRemove(entry),
       });
       items.push({
@@ -653,14 +652,16 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
               放映
             </Button>
           ) : null}
-          <Button
-            size="small"
-            type="link"
-            icon={<DownloadOutlined />}
-            href={`/api/files/${encodeURIComponent(r.id)}/download`}
-          >
-            下载
-          </Button>
+          {canDownload(r.path) ? (
+            <Button
+              size="small"
+              type="link"
+              icon={<DownloadOutlined />}
+              href={`/api/files/${encodeURIComponent(r.id)}/download`}
+            >
+              下载
+            </Button>
+          ) : null}
         </>
       )}
       <Dropdown trigger={['click']} menu={{ items: rowMenu(r) }}>

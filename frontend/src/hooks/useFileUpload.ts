@@ -40,33 +40,40 @@ export interface UploadProgress {
 interface Options {
   /** 取当前上传落点（依赖页面状态，所以用函数而不是值）。 */
   target: () => UploadTarget;
+  /** 当前目录是否允许新建文件夹（组员共享目录只准传文件）。 */
+  canMkdir?: () => boolean;
   /** 上传完成后刷新列表。 */
   onUploaded: () => void | Promise<void>;
   /** 同名文件是否覆盖：由页面弹确认框决定。 */
   confirmOverwrite?: (name: string) => Promise<boolean>;
 }
 
-export function useFileUpload({ target, onUploaded, confirmOverwrite }: Options) {
+export function useFileUpload({ target, canMkdir, onUploaded, confirmOverwrite }: Options) {
   const { message } = App.useApp();
   const [uploading, setUploading] = useState<UploadProgress | null>(null);
   const [uploadErrors, setUploadErrors] = useState<UploadError[]>([]);
 
-  /** 单文件上传（含同名覆盖确认）。失败向上抛，由调用方决定怎么提示。 */
+  /**
+   * 单文件上传（含同名覆盖确认）。
+   * 返回 true 表示已真正落盘（包括确认覆盖后成功），false 表示用户取消了覆盖。
+   * 默认上传成功后刷新当前目录，避免“接口 200 但列表还是旧的”这种悖论。
+   */
   const uploadOne = useCallback(
-    async (file: File, targetDir?: string) => {
+    async (file: File, targetDir?: string, options?: { refresh?: boolean }) => {
       const { source, dir } = target();
       const dest = targetDir ?? dir;
       try {
         await api.fileUpload(source, dest, file);
-        return;
       } catch (e) {
         if (!(e as Error).message.includes('already exists')) throw e;
         const ok = confirmOverwrite ? await confirmOverwrite(file.name) : false;
-        if (!ok) return;
+        if (!ok) return false;
+        await api.fileUpload(source, dest, file, true);
       }
-      await api.fileUpload(source, dest, file, true);
+      if (options?.refresh !== false) await onUploaded();
+      return true;
     },
-    [target, confirmOverwrite],
+    [target, confirmOverwrite, onUploaded],
   );
 
   /**
@@ -79,19 +86,26 @@ export function useFileUpload({ target, onUploaded, confirmOverwrite }: Options)
       const errors: UploadError[] = [];
       setUploadErrors([]);
       let done = 0;
+      const reportProgress = (completed: number, current: string) => {
+        setUploading({ done: completed, total: files.length, current });
+      };
       for (let i = 0; i < files.length; i += 1) {
         const file = files[i];
         const label = relativeDirs?.[i]
           ? `${relativeDirs[i]}/${file.name}`
           : file.name;
-        setUploading({ done, total: files.length, current: label });
+        reportProgress(done, label);
         try {
-          await uploadOne(file, relativeDirs?.[i]);
-          done += 1;
+          const uploaded = await uploadOne(file, relativeDirs?.[i], { refresh: false });
+          if (uploaded) {
+            done += 1;
+          } else {
+            errors.push({ name: label, reason: '已取消覆盖同名文件' });
+          }
         } catch (e) {
           errors.push({ name: label, reason: fileErrorText((e as Error).message) });
         }
-        setUploading({ done, total: files.length, current: label });
+        reportProgress(done, label);
       }
       setUploading(null);
       if (errors.length) {
@@ -113,6 +127,10 @@ export function useFileUpload({ target, onUploaded, confirmOverwrite }: Options)
    */
   const uploadTree = useCallback(
     async (files: File[]) => {
+      if (canMkdir && !canMkdir()) {
+        message.warning('当前目录只允许上传文件，不能新建子文件夹');
+        return;
+      }
       const { source, dir } = target();
       const dirs = new Set<string>();
       const relDirs: string[] = [];
@@ -141,7 +159,7 @@ export function useFileUpload({ target, onUploaded, confirmOverwrite }: Options)
       }
       await uploadMany(files, relDirs);
     },
-    [target, uploadMany, message],
+    [target, canMkdir, uploadMany, message],
   );
 
   /**
@@ -205,9 +223,13 @@ export function useFileUpload({ target, onUploaded, confirmOverwrite }: Options)
       const hasDirs = collected.some((f) =>
         (f.webkitRelativePath || '').includes('/'),
       );
+      if (hasDirs && canMkdir && !canMkdir()) {
+        message.warning('当前目录只允许上传文件，不能新建子文件夹');
+        return;
+      }
       await (hasDirs ? uploadTree(collected) : uploadMany(collected));
     },
-    [uploadMany, uploadTree, message],
+    [canMkdir, uploadMany, uploadTree, message],
   );
 
   return {

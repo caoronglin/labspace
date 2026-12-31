@@ -77,8 +77,8 @@ export default function Databases() {
   }, [data, apiFilter]);
 
   const runQuery = useMutation({
-    mutationFn: async () => {
-      if (!active) throw new Error('未选择数据库');
+    mutationFn: () => {
+      if (!active) return Promise.reject(new Error('未选择数据库'));
       return api.databaseQuery(active.id, query.trim(), 6);
     },
   });
@@ -100,7 +100,7 @@ export default function Databases() {
     <Flex vertical gap={16}>
       <Card
         size="small"
-        title="植物生信数据库速查"
+        title={<h1 className="d509-page-title">植物生信数据库速查</h1>}
         extra={
           <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             共 {data?.total ?? 0} 个资源 · {apiIndex?.withApi ?? 0} 个已接入真实 API

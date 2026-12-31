@@ -28,6 +28,16 @@ func Load(path string) (Map, error) {
 		}
 		return m, err
 	}
+	// Current sync script writes a wrapper document with metadata:
+	// {"endpoints": {...}, "generated_at": ..., "warnings": [...]}
+	// Older deployments wrote a flat map directly. Accept both so rolling
+	// upgrades never silently drop every container address.
+	var wrapped struct {
+		Endpoints map[string]string `json:"endpoints"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err == nil && wrapped.Endpoints != nil {
+		return wrapped.Endpoints, nil
+	}
 	if err := json.Unmarshal(data, &m); err != nil {
 		return Map{}, err
 	}

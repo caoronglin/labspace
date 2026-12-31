@@ -43,9 +43,9 @@ export function renderListCard(deps: FilesDeps) {
     list, activeSource,
     selectedEntries, ingestibleSelection, selectedBytes,
     clipboard, batchBusy, pasteHere, batchDownload, copyToClipboard,
-    ingestSelection, removableSelection, openMove, batchRemove, setSelectedKeys,
+    ingestSelection, removableSelection, movableSelection, openMove, batchRemove, setSelectedKeys,
     viewMode, rows, selectedKeys, sortKey, order, setSortKey, setOrder,
-    searching, isSharedView, isPersonal, homePath, shareOf, peopleMap, sharedWritableOf,
+    searching, isSharedView, isPersonal, homePath, shareOf, peopleMap, sharedWritableOf, canDownload,
     openEntry, openPreview, openOffice, openShare, rowMenu, rowActions, openRow, toggleSelect,
     emptyView, emptyDescription, source,
   } = deps;
@@ -132,7 +132,7 @@ export function renderListCard(deps: FilesDeps) {
                       {!isSharedView ? (
                         <Button
                           icon={<SwapOutlined />}
-                          disabled={!removableSelection.length}
+                          disabled={!movableSelection.length}
                           onClick={() => openMove(selectedEntries)}
                         >
                           移动
@@ -198,7 +198,7 @@ export function renderListCard(deps: FilesDeps) {
                   return (
                     <Flex vertical gap={2} style={{ minWidth: 0 }}>
                       <Space size={8} style={{ minWidth: 0 }}>
-                        <FileThumb id={r.id} name={name} size={26} />
+                        <FileThumb id={r.id} name={name} dir={r.dir} size={26} />
                         {r.dir ? (
                           <Typography.Link onClick={() => openEntry(r)} ellipsis style={{ fontWeight: 500 }}>
                             {name}
@@ -221,7 +221,8 @@ export function renderListCard(deps: FilesDeps) {
                         {isSharedView ? (
                           <>
                             {' · '}
-                            <TeamOutlined /> {resolveDisplayName(r.owner, peopleMap, r.path.split('/')[0])}
+                            <TeamOutlined />{' '}
+                            {resolveDisplayName(r.owner ?? r.path.split('/')[0], peopleMap, r.path.split('/')[0])}
                           </>
                         ) : null}
                       </Typography.Text>
@@ -318,15 +319,17 @@ export function renderListCard(deps: FilesDeps) {
                             onClick={() => openPreview(r.id)}
                           />
                         </Tooltip>
-                        <Tooltip title="下载">
-                          <Button
-                            size="small"
-                            type="text"
-                            icon={<DownloadOutlined />}
-                            aria-label="下载"
-                            href={`/api/files/${encodeURIComponent(r.id)}/download`}
-                          />
-                        </Tooltip>
+                        {canDownload(r.path) ? (
+                          <Tooltip title="下载">
+                            <Button
+                              size="small"
+                              type="text"
+                              icon={<DownloadOutlined />}
+                              aria-label="下载"
+                              href={`/api/files/${encodeURIComponent(r.id)}/download`}
+                            />
+                          </Tooltip>
+                        ) : null}
                         {hasPresentation(r.name) ? (
                           <Tooltip title="放映幻灯片">
                             <Button
@@ -445,12 +448,14 @@ export function renderListCard(deps: FilesDeps) {
                                     />
                                   </Tooltip>
                                 ) : null}
-                                <Button
-                                  size="small"
-                                  type="link"
-                                  icon={<DownloadOutlined />}
-                                  href={`/api/files/${encodeURIComponent(r.id)}/download`}
-                                />
+                                {canDownload(r.path) ? (
+                                  <Button
+                                    size="small"
+                                    type="link"
+                                    icon={<DownloadOutlined />}
+                                    href={`/api/files/${encodeURIComponent(r.id)}/download`}
+                                  />
+                                ) : null}
                               </>
                             )}
                           </Space>
@@ -516,7 +521,12 @@ export function renderListCard(deps: FilesDeps) {
                             </div>
                             {isSharedView ? (
                               <Tag variant="filled" color="blue">
-                                {(r as FileRow).owner ?? r.path.split('/')[0]} 共享
+                                {resolveDisplayName(
+                                  (r as FileRow).owner ?? r.path.split('/')[0],
+                                  peopleMap,
+                                  r.path.split('/')[0],
+                                )}{' '}
+                                共享
                               </Tag>
                             ) : null}
                             {isSharedView && sharedWritableOf(r.path) ? (

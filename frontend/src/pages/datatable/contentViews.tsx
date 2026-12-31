@@ -310,6 +310,7 @@ export function renderContentViews(
               value={workspaceId ?? undefined}
               loading={overview.isLoading}
               placeholder="工作区"
+              aria-label="选择工作区"
               options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
               onChange={(id) => {
                 setWorkspaceId(id);
@@ -358,6 +359,7 @@ export function renderContentViews(
               style={{ minWidth: 150 }}
               value={databaseId ?? undefined}
               placeholder="数据表"
+              aria-label="选择数据表"
               disabled={!selectedWorkspace?.databases.length}
               options={(selectedWorkspace?.databases ?? []).map((d) => ({
                 value: d.id,
@@ -414,6 +416,7 @@ export function renderContentViews(
               style={{ minWidth: 160 }}
               value={tableId ?? undefined}
               placeholder="工作表"
+              aria-label="选择工作表"
               loading={tablesQuery.isLoading}
               disabled={!tables.length}
               options={tables.map((t) => ({ value: t.id, label: t.name }))}
@@ -430,7 +433,7 @@ export function renderContentViews(
               <Input.Search
                 allowClear
                 placeholder="搜索记录"
-                prefix={<SearchOutlined />}
+                prefix={<SearchOutlined aria-label="搜索" />}
                 style={{ width: 220 }}
                 onSearch={(v) => {
                   setSearch(v.trim());

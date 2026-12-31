@@ -93,8 +93,7 @@ export default function TeachingStudentsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">学生管理</h2>
-          <p className="bio-page-subtitle">查看学生选课、进度与提交情况（只读，不含凭据）</p>
+          <h1 className="bio-page-title">学生管理</h1>
         </div>
         <Space>
           <Input
@@ -118,12 +117,6 @@ export default function TeachingStudentsPage() {
           pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false}
           locale={{ emptyText: <Empty description="未找到匹配的学生" /> }}
         />
-      </Card>
-
-      <Card size="small">
-        <div className="bio-muted" style={{ fontSize: 12 }}>
-          提示：关键词搜索按姓名、用户名、邮箱、学号与专业进行模糊匹配；学生账号的启用/停用与角色调整由管理员在「系统管理 → 用户管理」中操作。
-        </div>
       </Card>
     </div>
   );

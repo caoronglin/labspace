@@ -200,8 +200,7 @@ export default function AdminUsersPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">用户管理</h2>
-          <p className="bio-page-subtitle">管理平台账号的启用状态与角色授权</p>
+          <h1 className="bio-page-title">用户管理</h1>
         </div>
       </div>
 

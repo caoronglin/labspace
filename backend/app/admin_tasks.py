@@ -39,11 +39,11 @@ MANAGED_UNITS: dict[str, dict[str, str]] = {
     "lab-backup-core.service": {"label": "核心增量备份（执行体）", "kind": "oneshot"},
     "lab-health.timer": {"label": "平台巡检（每日）", "kind": "timer"},
     "lab-health.service": {"label": "平台巡检（执行体）", "kind": "oneshot"},
-    "lab-oidc-sync.service": {"label": "OIDC 自适应切换", "kind": "service"},
+    "lab-ops.service": {"label": "宿主机运维服务（后台任务 / 备份删除）", "kind": "service"},
     "lab-rag.service": {"label": "知识库 RAG 服务", "kind": "service"},
     "lab-sandbox.service": {"label": "一次性代码沙箱", "kind": "service"},
     "labops-worker.service": {"label": "实验平台作业队列", "kind": "service"},
-    "apptainer-primer.service": {"label": "Primer 引物平台（Apptainer）", "kind": "service"},
+    "primer-workbench.service": {"label": "Primer3 引物设计平台（Primer3 Workbench）", "kind": "service"},
 }
 
 #: 可被"立即执行"的单元（只有 oneshot/timer 有意义；常驻服务不允许一键重启，
@@ -57,7 +57,10 @@ TRIGGERABLE = {
 
 
 async def _ops(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[bool, Any]:
-    """调用宿主机运维服务（lab-oidc-sync.service，root 运行、令牌鉴权）。
+    """调用宿主机运维服务（lab-ops.service，root 运行、令牌鉴权）。
+
+    实现见 ops/ops-agent.py：仅暴露 /ops/tasks* 与 /ops/backup/forget，
+    监听 Podman 网桥网关 10.89.0.1:8111，要求 X-Ops-Token。
 
     **为什么不能在这里直接 systemctl**：门户后端跑在容器里，容器内没有
     宿主机的 systemd（D-Bus / PID 1 都不是它），`systemctl show` 会返回空，

@@ -6,6 +6,7 @@ import {
   Col,
   Flex,
   InputNumber,
+  Modal,
   Row,
   Segmented,
   Select,
@@ -813,10 +814,13 @@ export function VectorMapEditorCard({
   gjson,
   onRunAIDesign,
   onApplyFeature,
+  embedded = false,
 }: {
   gjson: GJSONRecord;
   onRunAIDesign: (params: { sequence: string; start: number; end: number; task: string }) => Promise<AIDesignResponse>;
   onApplyFeature: (feat: GJSONFeature) => void;
+  /** 嵌入外层工作台时不再套一层 Card，避免卡片套卡片的视觉噪音。 */
+  embedded?: boolean;
 }) {
   const { token } = theme.useToken();
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -825,6 +829,7 @@ export function VectorMapEditorCard({
   );
   const [selStart, setSelStart] = useState<number>(1);
   const [selEnd, setSelEnd] = useState<number>(Math.min(gjson.length || 1, Math.max(40, Math.min(200, gjson.length || 1))));
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiTask, setAiTask] = useState<string>('design_sgrna');
   const [aiBusy, setAiBusy] = useState<boolean>(false);
   const [aiResp, setAiResp] = useState<AIDesignResponse | null>(null);
@@ -864,59 +869,65 @@ export function VectorMapEditorCard({
   const cy = 210;
   const rMain = 128;
 
-  return (
-    <Card
-      size="small"
-      title={
-        <Flex gap={8} align="center" wrap>
-          <span>GJSON 质粒图谱编辑器 · {gjson.name}</span>
-          <Tag color="purple" variant="filled">{gjson.topology === 'linear' ? '线性' : '环形'}</Tag>
-          <Tag color="cyan" variant="filled">{len} bp · GC {gjson.gc_pct}%</Tag>
-          <Tag variant="filled">{(gjson.features ?? []).length} Features</Tag>
-        </Flex>
-      }
-      extra={
-        <Flex gap={8} wrap>
-          <Segmented
-            size="small"
-            value={viewMode}
-            onChange={(v) => setViewMode(v as 'circular' | 'linear')}
-            options={[
-              { label: '环形视图', value: 'circular' },
-              { label: '线性视图', value: 'linear' },
-            ]}
-          />
-          <Button
-            size="small"
-            icon={<DownloadOutlined />}
-            onClick={() => downloadSvgElement(svgRef.current, `${gjson.name || 'plasmid'}.svg`)}
-          >
-            导出 SVG
+  const titleNode = (
+    <Flex gap={8} align="center" wrap>
+      <span>{gjson.name}</span>
+      <Tag color="purple" variant="filled">{gjson.topology === 'linear' ? '线性' : '环形'}</Tag>
+      <Tag color="cyan" variant="filled">{len} bp · GC {gjson.gc_pct}%</Tag>
+      <Tag variant="filled">{(gjson.features ?? []).length} Features</Tag>
+    </Flex>
+  );
+  const extraNode = (
+    <Flex gap={8} wrap>
+          <Button size="small" type="primary" icon={<RobotOutlined />} onClick={() => setAiModalOpen(true)}>
+            AI 设计
           </Button>
-          <Button
-            size="small"
-            icon={<DownloadOutlined />}
-            onClick={() =>
-              triggerTextDownload(
-                `${gjson.name || 'plasmid'}.gjson.json`,
-                JSON.stringify(gjson, null, 2),
-                'application/json;charset=utf-8',
-              )
-            }
-          >
-            导出 GJSON
-          </Button>
+
+      <Segmented
+        size="small"
+        value={viewMode}
+        onChange={(v) => setViewMode(v as 'circular' | 'linear')}
+        options={[
+          { label: '环形视图', value: 'circular' },
+          { label: '线性视图', value: 'linear' },
+        ]}
+      />
+      <Button
+        size="small"
+        icon={<DownloadOutlined />}
+        onClick={() => downloadSvgElement(svgRef.current, `${gjson.name || 'plasmid'}.svg`)}
+      >
+        导出 SVG
+      </Button>
+      <Button
+        size="small"
+        icon={<DownloadOutlined />}
+        onClick={() =>
+          triggerTextDownload(
+            `${gjson.name || 'plasmid'}.gjson.json`,
+            JSON.stringify(gjson, null, 2),
+            'application/json;charset=utf-8',
+          )
+        }
+      >
+        导出 GJSON
+      </Button>
+    </Flex>
+  );
+
+  if (embedded) {
+    return (
+      <Flex vertical gap={10}>
+        <Flex justify="flex-end" align="center" wrap gap={8}>
+          {extraNode}
         </Flex>
-      }
-      styles={{ body: { padding: 12 } }}
-    >
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={13}>
+        <Row gutter={[16, 16]}>
+        <Col xs={24}>
           {viewMode === 'circular' ? (
             <svg
               ref={svgRef}
               viewBox="0 0 480 420"
-              style={{ width: '100%', maxWidth: 480, height: 'auto', background: token.colorBgContainer, borderRadius: 8, display: 'block', margin: '0 auto' }}
+              style={{ width: '100%', maxWidth: 560, height: 'auto', background: token.colorBgContainer, borderRadius: 8, display: 'block', margin: '0 auto' }}
               role="img"
               aria-label="环形 GJSON 质粒图谱"
             >
@@ -1072,9 +1083,15 @@ export function VectorMapEditorCard({
           )}
         </Col>
 
-        {/* AI Read-Write Map Closed Loop Panel */}
-        <Col xs={24} xl={11}>
-          <Flex vertical gap={10}>
+        <Modal
+        open={aiModalOpen}
+        onCancel={() => setAiModalOpen(false)}
+        footer={null}
+        title="AI 读写图谱闭环（选区 Tool Calling）"
+        width={720}
+        destroyOnHidden
+      >
+        <Flex vertical gap={10}>
             <Card
               size="small"
               title={
@@ -1095,8 +1112,9 @@ export function VectorMapEditorCard({
                     value={selStart}
                     onChange={(v) => setSelStart(Number(v ?? 1))}
                     style={{ width: 84 }}
+                    aria-label="选区起点"
                   />
-                  <span>..</span>
+                  <span aria-hidden>..</span>
                   <InputNumber
                     size="small"
                     min={1}
@@ -1104,6 +1122,7 @@ export function VectorMapEditorCard({
                     value={selEnd}
                     onChange={(v) => setSelEnd(Number(v ?? len))}
                     style={{ width: 84 }}
+                    aria-label="选区终点"
                   />
                   <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                     ({Math.max(0, selEnd - selStart + 1)} bp)
@@ -1114,6 +1133,7 @@ export function VectorMapEditorCard({
                     size="small"
                     value={aiTask}
                     onChange={setAiTask}
+                    aria-label="AI 选区任务"
                     style={{ flex: 1, minWidth: 160 }}
                     options={[
                       { label: '设计 SpCas9 sgRNA (NGG)', value: 'design_sgrna' },
@@ -1139,7 +1159,7 @@ export function VectorMapEditorCard({
                       })
                     }
                   >
-                    问全站副驾
+                    问 AI 助手
                   </Button>
                 </Flex>
 
@@ -1196,7 +1216,315 @@ export function VectorMapEditorCard({
               </Flex>
             </Card>
           </Flex>
+      </Modal>
+      </Row>
+      </Flex>
+    );
+  }
+
+  return (
+    <Card
+      size="small"
+      title={titleNode}
+      extra={extraNode}
+      styles={{ body: { padding: 12 } }}
+    >
+      <Row gutter={[16, 16]}>
+        <Col xs={24}>
+          {viewMode === 'circular' ? (
+            <svg
+              ref={svgRef}
+              viewBox="0 0 480 420"
+              style={{ width: '100%', maxWidth: 560, height: 'auto', background: token.colorBgContainer, borderRadius: 8, display: 'block', margin: '0 auto' }}
+              role="img"
+              aria-label="环形 GJSON 质粒图谱"
+            >
+              {/* Selection arc highlight */}
+              {selEnd > selStart ? (
+                <path
+                  d={describeArc(
+                    cx,
+                    cy,
+                    rMain,
+                    -Math.PI / 2 + ((selStart - 1) / len) * Math.PI * 2,
+                    -Math.PI / 2 + (Math.min(len, selEnd) / len) * Math.PI * 2,
+                  )}
+                  fill="none"
+                  stroke="#7c3aed"
+                  strokeOpacity={0.22}
+                  strokeWidth={28}
+                />
+              ) : null}
+              {/* Plasmid backbone */}
+              <circle cx={cx} cy={cy} r={rMain} fill="none" stroke={token.colorBorder} strokeWidth={3} />
+              {/* Single cutter restriction ticks */}
+              {singleCutters.map((enz) => {
+                const pos = enz.positions[0] ?? 1;
+                const ang = -Math.PI / 2 + ((pos - 1) / len) * Math.PI * 2;
+                const [x1, y1] = polarToXY(cx, cy, rMain + 8, ang);
+                const [x2, y2] = polarToXY(cx, cy, rMain + 20, ang);
+                const [tx, ty] = polarToXY(cx, cy, rMain + 36, ang);
+                return (
+                  <g key={enz.name}>
+                    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={token.colorTextSecondary} strokeWidth={1.2} />
+                    <text
+                      x={tx}
+                      y={ty}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fill={token.colorTextSecondary}
+                      fontSize={9}
+                    >
+                      {enz.name} ({pos})
+                    </text>
+                  </g>
+                );
+              })}
+              {/* Feature arcs */}
+              {(gjson.features ?? []).map((f, idx) => {
+                const a1 = -Math.PI / 2 + (Math.max(0, f.start - 1) / len) * Math.PI * 2;
+                const a2 = -Math.PI / 2 + (Math.min(len, Math.max(f.start + 1, f.end)) / len) * Math.PI * 2;
+                const rTrack = rMain + (idx % 2 === 0 ? -12 : 12);
+                const col = featureColor(f.type, f.color);
+                const mid = (a1 + a2) / 2;
+                const [lx, ly] = polarToXY(cx, cy, rTrack - (idx % 2 === 0 ? 18 : -18), mid);
+                return (
+                  <g
+                    key={f.id || `${f.name}-${idx}`}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setSelStart(f.start);
+                      setSelEnd(f.end);
+                    }}
+                  >
+                    <path d={describeArc(cx, cy, rTrack, a1, a2)} fill="none" stroke={col} strokeWidth={9} strokeLinecap="round">
+                      <title>
+                        {f.name} ({f.type}) {f.start}..{f.end} ({f.strand > 0 ? '+' : '-'})
+                      </title>
+                    </path>
+                    <text x={lx} y={ly} textAnchor="middle" fill={token.colorText} fontSize={9.5} fontWeight={600}>
+                      {f.name.slice(0, 14)}
+                    </text>
+                  </g>
+                );
+              })}
+              <text x={cx} y={cy - 8} textAnchor="middle" fill={token.colorText} fontSize={14} fontWeight={700}>
+                {gjson.name}
+              </text>
+              <text x={cx} y={cy + 12} textAnchor="middle" fill={token.colorTextSecondary} fontSize={11}>
+                {len} bp · GC {gjson.gc_pct}%
+              </text>
+              <text x={cx} y={cy + 28} textAnchor="middle" fill="#7c3aed" fontSize={10}>
+                选区 [{selStart}..{selEnd}]
+              </text>
+            </svg>
+          ) : (
+            <svg
+              ref={svgRef}
+              viewBox="0 0 600 220"
+              style={{ width: '100%', height: 'auto', background: token.colorBgContainer, borderRadius: 8 }}
+              role="img"
+              aria-label="线性 GJSON 质粒图谱"
+            >
+              {/* Selection region */}
+              <rect
+                x={30 + ((selStart - 1) / len) * 540}
+                y={58}
+                width={Math.max(4, ((selEnd - selStart + 1) / len) * 540)}
+                height={84}
+                fill="#7c3aed"
+                fillOpacity={0.14}
+                rx={4}
+              />
+              {/* Backbone */}
+              <line x1={30} y1={100} x2={570} y2={100} stroke={token.colorBorder} strokeWidth={3} />
+              {/* Single cutters */}
+              {singleCutters.map((enz) => {
+                const pos = enz.positions[0] ?? 1;
+                const x = 30 + ((pos - 1) / len) * 540;
+                return (
+                  <g key={enz.name}>
+                    <line x1={x} y1={66} x2={x} y2={100} stroke={token.colorTextSecondary} strokeWidth={1} strokeDasharray="2 2" />
+                    <text x={x} y={56} textAnchor="middle" fill={token.colorTextSecondary} fontSize={9}>
+                      {enz.name}
+                    </text>
+                  </g>
+                );
+              })}
+              {/* Feature tracks */}
+              {(gjson.features ?? []).map((f, idx) => {
+                const x1 = 30 + ((f.start - 1) / len) * 540;
+                const w = Math.max(8, ((f.end - f.start + 1) / len) * 540);
+                const y = idx % 2 === 0 ? 84 : 108;
+                const col = featureColor(f.type, f.color);
+                return (
+                  <g
+                    key={f.id || idx}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setSelStart(f.start);
+                      setSelEnd(f.end);
+                    }}
+                  >
+                    <rect x={x1} y={y} width={w} height={14} rx={4} fill={col}>
+                      <title>{f.name} ({f.type}) {f.start}..{f.end}</title>
+                    </rect>
+                    <text x={x1 + w / 2} y={y + 26} textAnchor="middle" fill={token.colorText} fontSize={9.5}>
+                      {f.name.slice(0, 12)}
+                    </text>
+                  </g>
+                );
+              })}
+              {/* Ruler */}
+              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                const x = 30 + t * 540;
+                return (
+                  <g key={t}>
+                    <line x1={x} y1={174} x2={x} y2={182} stroke={token.colorTextSecondary} />
+                    <text x={x} y={198} textAnchor="middle" fill={token.colorTextSecondary} fontSize={10}>
+                      {Math.round(len * t)} bp
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
         </Col>
+
+        <Modal
+        open={aiModalOpen}
+        onCancel={() => setAiModalOpen(false)}
+        footer={null}
+        title="AI 读写图谱闭环（选区 Tool Calling）"
+        width={720}
+        destroyOnHidden
+      >
+        <Flex vertical gap={10}>
+            <Card
+              size="small"
+              title={
+                <Flex gap={6} align="center">
+                  <RobotOutlined style={{ color: '#7c3aed' }} />
+                  <span>AI 读写图谱闭环（选区 Tool Calling）</span>
+                </Flex>
+              }
+              styles={{ body: { padding: 10 } }}
+            >
+              <Flex vertical gap={8}>
+                <Flex gap={8} align="center" wrap>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>选区坐标：</Typography.Text>
+                  <InputNumber
+                    size="small"
+                    min={1}
+                    max={len}
+                    value={selStart}
+                    onChange={(v) => setSelStart(Number(v ?? 1))}
+                    style={{ width: 84 }}
+                    aria-label="选区起点"
+                  />
+                  <span aria-hidden>..</span>
+                  <InputNumber
+                    size="small"
+                    min={1}
+                    max={len}
+                    value={selEnd}
+                    onChange={(v) => setSelEnd(Number(v ?? len))}
+                    style={{ width: 84 }}
+                    aria-label="选区终点"
+                  />
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                    ({Math.max(0, selEnd - selStart + 1)} bp)
+                  </Typography.Text>
+                </Flex>
+                <Flex gap={8} wrap>
+                  <Select
+                    size="small"
+                    value={aiTask}
+                    onChange={setAiTask}
+                    aria-label="AI 选区任务"
+                    style={{ flex: 1, minWidth: 160 }}
+                    options={[
+                      { label: '设计 SpCas9 sgRNA (NGG)', value: 'design_sgrna' },
+                      { label: '预测开放阅读框 (ORF)', value: 'predict_orf' },
+                      { label: '设计扩增引物对 (PCR)', value: 'design_primers' },
+                    ]}
+                  />
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<ThunderboltOutlined />}
+                    loading={aiBusy}
+                    onClick={() => void handleRunAI()}
+                  >
+                    运行 AI 设计
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<RobotOutlined />}
+                    onClick={() =>
+                      openGlobalAgentCopilot({
+                        prompt: `我正在编辑质粒「${gjson.name}」（${len} bp, ${gjson.topology}），当前选中区间 [${selStart}..${selEnd}]，序列片段为 ${gjson.sequence.slice(selStart - 1, Math.min(selEnd, selStart + 119))}。请结合现有 ${(gjson.features ?? []).length} 个 Feature 帮我评估克隆与编辑策略。`,
+                      })
+                    }
+                  >
+                    问 AI 助手
+                  </Button>
+                </Flex>
+
+                {aiErr ? <Alert type="error" showIcon title={aiErr} /> : null}
+                {aiResp ? (
+                  <Flex vertical gap={6}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {aiResp.summary}
+                    </Typography.Text>
+                    {(aiResp.candidates ?? []).slice(0, 5).map((cand) => {
+                      const applied = Boolean(appliedIds[cand.feature_to_apply.id]);
+                      return (
+                        <Card
+                          key={cand.feature_to_apply.id}
+                          size="small"
+                          styles={{ body: { padding: '6px 10px' } }}
+                        >
+                          <Flex align="center" justify="space-between" gap={8} wrap>
+                            <Flex vertical gap={2} style={{ minWidth: 0, flex: 1 }}>
+                              <Flex gap={6} align="center" wrap>
+                                <Typography.Text strong style={{ fontSize: 12 }}>
+                                  #{cand.rank} {cand.label}
+                                </Typography.Text>
+                                <Tag color="purple" variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                                  Score {cand.score}
+                                </Tag>
+                              </Flex>
+                              <Typography.Text code style={{ fontSize: 11 }} ellipsis>
+                                {cand.sequence}
+                              </Typography.Text>
+                              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                                {cand.detail}
+                              </Typography.Text>
+                            </Flex>
+                            <Button
+                              size="small"
+                              type={applied ? 'default' : 'primary'}
+                              disabled={applied}
+                              icon={<PlusCircleOutlined />}
+                              onClick={() => handleApply(cand.feature_to_apply)}
+                            >
+                              {applied ? '已写入图谱' : '应用到图谱'}
+                            </Button>
+                          </Flex>
+                        </Card>
+                      );
+                    })}
+                  </Flex>
+                ) : (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    点击图谱上任意 Feature 可自动填充坐标，或直接输入 [start, end] 调用 Go 引擎生成 sgRNA / ORF / 引物并一键写入质粒图谱。
+                  </Typography.Text>
+                )}
+              </Flex>
+            </Card>
+          </Flex>
+      </Modal>
       </Row>
     </Card>
   );

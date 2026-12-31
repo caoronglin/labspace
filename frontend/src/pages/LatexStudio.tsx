@@ -29,6 +29,7 @@ import {
   EyeOutlined,
   FileAddOutlined,
   FileWordOutlined,
+  FolderOpenOutlined,
   FullscreenOutlined,
   HistoryOutlined,
   PlayCircleOutlined,
@@ -41,9 +42,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { formatSize } from '../utils/format';
-import { SafetyCertificateOutlined } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
-import SecureFilePickerModal from '../components/SecureFilePickerModal';
+import FileStoragePickerModal from '../components/FileStoragePickerModal';
 import PdfViewer from '../components/PdfViewer';
 import {
   api,
@@ -176,7 +176,6 @@ const REVIEW_STATUS_META: Record<LatexReviewStatus, { label: string; color: stri
 };
 
 export default function LatexStudio() {
-  const [securePickerOpen, setSecurePickerOpen] = useState(false);
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
 
@@ -201,6 +200,7 @@ export default function LatexStudio() {
   const [previewKey, setPreviewKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [storageOpen, setStorageOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newTemplate, setNewTemplate] = useState('article-cn');
   const [newVenue, setNewVenue] = useState('');
@@ -648,6 +648,7 @@ export default function LatexStudio() {
             style={{ minWidth: 280 }}
             value={selectedInList ? (selectedId ?? undefined) : undefined}
             placeholder={documents.length ? '选择文稿' : '还没有文稿'}
+            aria-label="选择文稿"
             loading={listQuery.isLoading}
             options={documents.map((d) => ({ value: d.id, label: d.title }))}
             onChange={(id) => switchDoc(String(id))}
@@ -735,11 +736,10 @@ export default function LatexStudio() {
   return (
     <PageShell
       title="LaTeX 写作"
-      description="在线 LaTeX 写作与编译预览，支持 DOCX 导入与公共模板库"
       extra={
         <Flex gap={8} wrap>
-          <Button icon={<SafetyCertificateOutlined />} onClick={() => setSecurePickerOpen(true)}>
-            从安全空间载入
+          <Button icon={<FolderOpenOutlined />} onClick={() => setStorageOpen(true)}>
+            从文件空间载入
           </Button>
           <Button icon={<ReloadOutlined />} onClick={() => void qc.invalidateQueries({ queryKey: ['latex-docs'] })}>
             刷新
@@ -1417,18 +1417,22 @@ export default function LatexStudio() {
           )}
         </Flex>
       </Modal>
-      <SecureFilePickerModal
-        open={securePickerOpen}
-        onClose={() => setSecurePickerOpen(false)}
-        accept=".tex,.bib,.docx,.txt"
-        selectLabel="解密载入编辑器"
-        onSelect={({ file: pickedFile, text }) => {
-          if (pickedFile.name.toLowerCase().endsWith('.docx')) {
+      <FileStoragePickerModal
+        open={storageOpen}
+        onClose={() => setStorageOpen(false)}
+        accept=".tex,.bib,.docx,.txt,.md"
+        title="从文件空间载入文档"
+        onSelect={(pickedFile) => {
+          const lower = pickedFile.name.toLowerCase();
+          if (lower.endsWith('.docx')) {
             void importDocx(pickedFile);
-          } else if (text !== null) {
-            setDraft((prev) => (prev ? { ...prev, source: text } : prev));
+          } else if (/\.(tex|bib|txt|md)$/.test(lower)) {
+            void pickedFile.text().then((text) => {
+              setDraft((prev) => (prev ? { ...prev, content: text } : prev));
+              message.success(`已载入 ${pickedFile.name}`);
+            });
           } else {
-            message.info('已选择二进制文件，可通过 DOCX 导入或下载后作为插图上传');
+            message.info('该文件类型暂不支持直接载入编辑器');
           }
         }}
       />

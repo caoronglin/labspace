@@ -78,8 +78,8 @@ export default function CommandPalette({
       ? [
           {
             id: 'panel:ask-ai-query',
-            label: `直接问 AI 副驾：「${trimmed.slice(0, 40)}」`,
-            hint: '在当前页面打开全站 AI 副驾并预填该问题（⌘J）',
+            label: `直接问 AI 助手：「${trimmed.slice(0, 40)}」`,
+            hint: '在当前页面打开全站 AI 助手并预填该问题（⌘J）',
             icon: <RobotOutlined />,
             run: () => openGlobalAgentCopilot({ prompt: trimmed }),
             adminOnly: false,
@@ -90,7 +90,7 @@ export default function CommandPalette({
       ...askAiDynamic,
       {
         id: 'panel:agent-copilot',
-        label: '打开全站 AI 科研副驾',
+        label: '打开全站 AI 助手',
         hint: '结合当前页面与选中文本即时提问（⌘J / Ctrl+J）',
         icon: <RobotOutlined />,
         run: () => openGlobalAgentCopilot(),
@@ -211,6 +211,11 @@ export default function CommandPalette({
         onClose();
         navigate(`/search?q=${encodeURIComponent(q.trim())}`);
       }
+    } else if (e.key === 'Escape') {
+      // AntD Modal 的 Esc 在部分嵌套场景下不会传到 rc-dialog，这里显式关闭；
+      // 关闭后由 rc-dialog 的 afterClose 把焦点还给打开前的触发元素。
+      e.preventDefault();
+      onClose();
     }
   };
 

@@ -9,6 +9,7 @@ const Login = lazy(() => import('../pages/Login'));
 const Dashboard = lazy(() => import('../pages/Dashboard'));
 const Courses = lazy(() => import('../pages/Courses'));
 const CourseDetail = lazy(() => import('../pages/CourseDetail'));
+const CourseByCode = lazy(() => import('../pages/CourseByCode'));
 const Labs = lazy(() => import('../pages/Labs'));
 const LabDetail = lazy(() => import('../pages/LabDetail'));
 const Datasets = lazy(() => import('../pages/Datasets'));
@@ -86,6 +87,7 @@ export default function AppRoutes() {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/courses" element={<Courses />} />
+                <Route path="/courses/code/:code" element={<CourseByCode />} />
                 <Route path="/courses/:courseId" element={<CourseDetail />} />
                 <Route path="/labs" element={<Labs />} />
                 <Route path="/labs/:labId" element={<LabDetail />} />

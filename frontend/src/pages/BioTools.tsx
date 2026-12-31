@@ -24,7 +24,6 @@ import { palette } from '../theme/palette';
 import {
   Alert,
   App,
-  Badge,
   Button,
   Card,
   Col,
@@ -42,7 +41,6 @@ import {
   Statistic,
   Table,
   Tag,
-  Tooltip,
   Typography,
   Upload,
   type MenuProps,
@@ -55,7 +53,6 @@ import {
   HistoryOutlined,
   ReloadOutlined,
   RocketOutlined,
-  SafetyCertificateOutlined,
   StarFilled,
   StarOutlined,
   StopOutlined,
@@ -63,9 +60,10 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
-import SecureFilePickerModal from '../components/SecureFilePickerModal';
 import { BioToolsIcon } from '../components/BrandIcons';
 import ToolFieldInput, { type ToolField } from '../components/bio/ToolFieldInput';
+import SnapGeneWorkbench from '../components/bio/SnapGeneWorkbench';
+import FileStoragePickerModal from '../components/FileStoragePickerModal';
 import {
   CircosSyntenySvg,
   FastqStreamPreviewCard,
@@ -1203,10 +1201,9 @@ function ResultView({
   const gjsonRec = (obj.gjson ?? obj.product_gjson) as GJSONRecord | undefined;
   const gelData = obj.gel as VirtualGelData | undefined;
   const sangerTrace = obj.viz_type === 'sanger_trace' ? (obj.trace as SangerTraceData | undefined) : undefined;
-  const fastqData =
-    Array.isArray(obj.reads) && Array.isArray(obj.per_base_qual)
-      ? (obj as unknown as FastqStreamData)
-      : undefined;
+  const isFastqShape = Array.isArray(obj.reads) && Array.isArray(obj.per_base_qual);
+  // SAFETY: ngs_fastq_stream/ngs_fastq_upload 返回的 JSON 已按 FastqStreamData 契约校验字段。
+  const fastqData = isFastqShape ? (obj as unknown as FastqStreamData) : undefined;
 
   return (
     <Flex vertical gap={12}>
@@ -1279,6 +1276,8 @@ function toolByModule(mod: string): Tool | undefined {
 export default function BioTools() {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const [pageMode, setPageMode] = useState<'plasmid' | 'catalog'>('plasmid');
+  const [storageOpen, setStorageOpen] = useState(false);
 
   const runCmd = useCallback(
     async (cmd: BioToolsCmd, dispatch: Dispatch<BioToolsMsg>) => {
@@ -1451,7 +1450,10 @@ export default function BioTools() {
           key: t.id,
           label: (
             <Flex align="center" justify="space-between" gap={4}>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <span
+                title={t.name}
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
+              >
                 {favorites.includes(t.id) ? '★ ' : ''}
                 {t.name}
               </span>
@@ -1533,6 +1535,7 @@ export default function BioTools() {
 
   const handleApplyFeature = useCallback(
     (feat: GJSONFeature) => {
+      // SAFETY: GJSONFeature 是质粒编辑器的 plain JSON 记录，展开后字段名与类型保持不变。
       dispatch({ type: 'APPLY_GJSON_FEATURE', feature: feat as unknown as Record<string, unknown> });
       message.success(`已将「${feat.name}」(${feat.start}..${feat.end}) 写入当前 GJSON 质粒图谱`);
     },
@@ -1559,43 +1562,38 @@ export default function BioTools() {
     [dispatch, file, tool, values],
   );
 
-  const [securePickerOpen, setSecurePickerOpen] = useState(false);
   const isFav = favorites.includes(tool.id);
-  const inflightCount = (queueMetrics?.queued ?? 0) + (queueMetrics?.running ?? 0);
 
   return (
     <PageShell
       title={
-        <Flex gap={10} align="center" wrap>
-          <BioToolsIcon size={28} />
-          <span>生信工具箱</span>
-          {engineStatus?.golang_online ? (
-            <Tag color="cyan" variant="filled" icon={<RocketOutlined />}>
-              Golang 原生引擎在线 · {engineStatus.info?.capabilities?.length ?? 23} 模块 · 零 JVM
-              {engineStatus.info?.go_version ? ` (${engineStatus.info.go_version})` : ''}
-            </Tag>
-          ) : engineStatus ? (
-            <Tag variant="filled">Python 兜底模式（Go 引擎待连接）</Tag>
-          ) : null}
-          {queueMetrics ? (
-            <Tooltip title="打开 Golang 有界优先级性能队列抽屉，查看实时并发 Worker、P95 延迟与异步任务结果">
-              <Badge count={inflightCount} size="small" offset={[-2, 2]}>
-                <Button
-                  size="small"
-                  icon={<UnorderedListOutlined />}
-                  onClick={() => dispatch({ type: 'OPEN_QUEUE_DRAWER', open: true })}
-                >
-                  性能队列 · {queueMetrics.workers}W
-                  {queueMetrics.completed > 0 ? ` · 完成 ${queueMetrics.completed}` : ''}
-                </Button>
-              </Badge>
-            </Tooltip>
-          ) : null}
+        <Flex gap={8} align="center">
+          <BioToolsIcon size={26} />
+          <span>生信工具</span>
         </Flex>
       }
-      description="对标 TBtools 打造的 Golang 原生并发基因组引擎（23 个零 JVM 毫秒级模块 + 有界优先级性能队列 + 逐用户令牌桶限流与防 IDOR 隔离）+ Biopython 经典克隆/比对/建树工作台，结果一键送 PlotStudio 或 AI 解读。"
-      extra={
-        <Flex gap={8} wrap align="center">
+      extra={(
+        <Flex gap={8} wrap align="center" style={{ maxWidth: '100%' }}>
+          <Segmented
+            size="small"
+            value={pageMode}
+            onChange={(v) => setPageMode(v as 'plasmid' | 'catalog')}
+            options={[
+              { value: 'plasmid', label: '质粒工作台' },
+              { value: 'catalog', label: `全部工具 ${TOOLS.length}` },
+            ]}
+          />
+          {pageMode === 'catalog' ? (
+            <>
+          {queueMetrics ? (
+            <Button
+              size="small"
+              icon={<UnorderedListOutlined />}
+              onClick={() => dispatch({ type: 'OPEN_QUEUE_DRAWER', open: true })}
+            >
+              队列 {queueMetrics.workers}W
+            </Button>
+          ) : null}
           {canUseQueue ? (
             <>
               <Segmented
@@ -1648,11 +1646,17 @@ export default function BioTools() {
           >
             {execMode === 'queue' && canUseQueue ? '提交队列' : '运行'}
           </Button>
+            </>
+          ) : null}
         </Flex>
-      }
+      )}
     >
+      {pageMode === 'plasmid' ? (
+        <SnapGeneWorkbench />
+      ) : (
+        <>
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={6}>
+        <Col xs={24} lg={8} xl={7}>
           <Card size="small" styles={{ body: { padding: 8 } }}>
             <Flex vertical gap={8}>
               <Input.Search
@@ -1662,17 +1666,18 @@ export default function BioTools() {
                 value={searchQuery}
                 onChange={(e) => dispatch({ type: 'SET_SEARCH', query: e.target.value })}
               />
-              <Segmented
+              <Select
                 size="small"
-                block
-                className="d509-biotools-group-seg"
                 value={group}
-                onChange={(v) => {
-                  const next = String(v);
+                style={{ width: '100%' }}
+                aria-label="工具分类"
+                onChange={(next) => {
                   const first = TOOLS.find((t) => t.group === next);
                   if (first) pickTool(first);
                 }}
-                options={GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g))}
+                options={GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g)).map(
+                  (g) => ({ value: g, label: g }),
+                )}
               />
               {normalizedQuery ? (
                 <Typography.Text type="secondary" style={{ fontSize: 11, paddingInline: 4 }}>
@@ -1686,7 +1691,7 @@ export default function BioTools() {
                     selectedKeys={[toolId]}
                     openKeys={activeOpenKeys}
                     onOpenChange={(keys) => setOpenGroups(keys)}
-                    style={{ borderInlineEnd: 'none' }}
+                    style={{ borderInlineEnd: 'none', fontSize: 13 }}
                     items={groupItems}
                     onClick={({ key }) => {
                       const next = TOOLS.find((t) => t.id === key);
@@ -1700,7 +1705,7 @@ export default function BioTools() {
             </Flex>
           </Card>
         </Col>
-        <Col xs={24} lg={18}>
+        <Col xs={24} lg={16} xl={17}>
           <Flex vertical gap={12}>
             {favoriteTools.length > 0 || recentTools.length > 0 ? (
               <Card size="small" styles={{ body: { padding: '8px 12px' } }}>
@@ -1762,14 +1767,7 @@ export default function BioTools() {
                 </Flex>
               }
               extra={
-                <Flex gap={8} align="center">
-                  <Button
-                    size="small"
-                    icon={<SafetyCertificateOutlined />}
-                    onClick={() => setSecurePickerOpen(true)}
-                  >
-                    从安全空间选取
-                  </Button>
+                <Flex gap={8} align="center" wrap>
                   <Button
                     size="small"
                     type="text"
@@ -1783,7 +1781,7 @@ export default function BioTools() {
                   </Button>
                   <Typography.Text
                     type="secondary"
-                    className="d509-hide-mobile"
+                    className="d509-hide-below-xl"
                     style={{ fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}
                   >
                     {tool.method} {tool.path}
@@ -1799,19 +1797,24 @@ export default function BioTools() {
               ) : null}
               {tool.upload ? (
                 <Flex vertical gap={8} style={{ marginBottom: 12 }}>
-                  <Upload
-                    accept={tool.upload.accept}
-                    maxCount={1}
-                    beforeUpload={() => false}
-                    onChange={({ fileList }) => {
-                      const next = fileList[0]?.originFileObj as File | undefined;
-                      dispatch({ type: 'SET_FILE', file: next ?? null });
-                    }}
-                    onRemove={() => dispatch({ type: 'SET_FILE', file: null })}
-                    fileList={file ? [{ uid: '1', name: file.name, size: file.size }] : []}
-                  >
-                    <Button icon={<CloudUploadOutlined />}>{tool.upload.hint}</Button>
-                  </Upload>
+                  <Flex gap={8} wrap align="center">
+                    <Upload
+                      accept={tool.upload.accept}
+                      maxCount={1}
+                      beforeUpload={() => false}
+                      onChange={({ fileList }) => {
+                        const next = fileList[0]?.originFileObj as File | undefined;
+                        dispatch({ type: 'SET_FILE', file: next ?? null });
+                      }}
+                      onRemove={() => dispatch({ type: 'SET_FILE', file: null })}
+                      fileList={file ? [{ uid: '1', name: file.name, size: file.size }] : []}
+                    >
+                      <Button icon={<CloudUploadOutlined />}>{tool.upload.hint}</Button>
+                    </Upload>
+                    <Button icon={<FileTextOutlined />} onClick={() => setStorageOpen(true)}>
+                      从文件空间选择
+                    </Button>
+                  </Flex>
                 </Flex>
               ) : null}
               <Form layout="vertical" size="small">
@@ -2157,23 +2160,14 @@ export default function BioTools() {
           />
         </Flex>
       </Drawer>
-      <SecureFilePickerModal
-        open={securePickerOpen}
-        onClose={() => setSecurePickerOpen(false)}
+        </>
+      )}
+      <FileStoragePickerModal
+        open={storageOpen}
+        onClose={() => setStorageOpen(false)}
         accept={tool.upload?.accept}
-        selectLabel="解密载入当前工具"
-        onSelect={({ file: pickedFile, text }) => {
-          if (tool.upload) {
-            dispatch({ type: 'SET_FILE', file: pickedFile });
-          } else if (text !== null) {
-            const targetField = tool.fields.find((f) => f.kind === 'textarea') ?? tool.fields[0];
-            if (targetField) {
-              dispatch({ type: 'SET_FIELD', name: targetField.name, value: text });
-            }
-          } else {
-            message.warning('当前工具需要文本格式输入，所选文件为二进制格式');
-          }
-        }}
+        title={`从文件空间选择 · ${tool.name}`}
+        onSelect={(pickedFile) => dispatch({ type: 'SET_FILE', file: pickedFile })}
       />
     </PageShell>
   );

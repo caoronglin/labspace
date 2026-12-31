@@ -410,6 +410,10 @@ export interface FileSource {
   writePaths?: string[];
   /** 可**新建文件夹**的目录（与 writePaths 分开：学生只准上传、不准改目录结构）。 */
   mkdirPaths?: string[];
+  /** 可删除的目录（个人共享永不授予；组员共享树按 48h 时间窗由后端再复核）。 */
+  deletePaths?: string[];
+  /** 可下载的目录（组员共享树的学生只读预览与上传，不授予下载）。 */
+  downloadPaths?: string[];
 }
 
 export interface FileGrant {

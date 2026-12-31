@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Flex, Space, Table, Tag, Typography } from 'antd';
 import { extOf, fileVisual, isCodeFile, isImageFile } from '../../components/files/fileMeta';
-import type { FileEntry, FilePreview, FileSortKey, FileSource } from '../../services/api';
+import type { FileEntry, FilePreview, FileSortKey } from '../../services/api';
 
 /**
  * Files 页的展示级小组件与纯函数（从 pages/Files.tsx 原样搬出，行为不变）。
@@ -9,10 +9,20 @@ import type { FileEntry, FilePreview, FileSortKey, FileSource } from '../../serv
  */
 /** 缩略图：只有图片走 <img>，其余保持图标。
  *  preview 接口本身已按会话鉴权，且带 maxPreviewBytes 限制，不会把大图拖进列表。 */
-export function FileThumb({ id, name, size = 26 }: { id: string; name: string; size?: number }) {
+export function FileThumb({
+  id,
+  name,
+  dir = false,
+  size = 26,
+}: {
+  id: string;
+  name: string;
+  dir?: boolean;
+  size?: number;
+}) {
   const [failed, setFailed] = useState(false);
-  const visual = fileVisual(name, false);
-  if (!isImageFile(name) || failed) {
+  const visual = fileVisual(name, dir);
+  if (dir || !isImageFile(name) || failed) {
     return (
       <span style={{ color: visual.color, fontSize: size * 0.62, lineHeight: 1, display: 'inline-flex' }}>
         {visual.icon}
@@ -325,14 +335,6 @@ export function PreviewBody({ data }: { data: FilePreview }) {
   );
 }
 
-export function sourceHint(src: FileSource) {
-  if (src.id === 'public') return '全实验室共享的公共资料，登录后可预览与下载。';
-  if (src.id === 'plasmids') return '常用克隆、表达与植物双元载体图谱，含 GenBank 注释，可预览与下载。';
-  if (src.id === 'genomes') return '实验室公共参考基因组与注释，可在「公共基因组」页直接用 JBrowse2 浏览，也可在此检索与下载。';
-  if (src.id === 'users') return '个人文件默认仅本人可见；把文件或文件夹共享给指定同学后，对方在「共享给我」中只读访问。';
-  return '实验室内部文件共享空间。';
-}
-
 export type FileRow = FileEntry & { owner?: string };
 
 export const SORT_KEYS: FileSortKey[] = ['name', 'size', 'modified', 'created'];
@@ -371,6 +373,7 @@ export function preferNativePreview(name: string | undefined): boolean {
 /** 把 Go 核心的英文拒绝原因翻译成界面用语，避免只剩一个裸状态码。 */
 export function fileErrorText(raw: string): string {
   const table: [RegExp, string][] = [
+    [/overwrite not permitted/i, '当前目录不允许覆盖已有文件，请修改文件名后再上传'],
     [/permission denied/i, '当前账号没有该目录的写入权限'],
     [/storage rejected the write/i, '存储层拒绝了写入（目录权限或只读挂载），请联系管理员处理'],
     [/file writes require a user identity/i, '需要以个人账号登录后才能管理文件'],

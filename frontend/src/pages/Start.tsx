@@ -70,7 +70,7 @@ const QUICK = [
   { key: 'ssh', name: 'SSH 工作台', url: '/ssh', icon: <CodeOutlined /> },
   { key: 'bioinfo', name: '生信实训', url: '/bioinfo', icon: <ExperimentOutlined /> },
   { key: 'genomes', name: '公共基因组', url: '/genomes', icon: <ExperimentOutlined /> },
-  { key: 'files', name: '文件共享', url: '/files', icon: <FolderOpenOutlined /> },
+  { key: 'files', name: '文件空间', url: '/files', icon: <FolderOpenOutlined /> },
   { key: 'knowledge', name: '知识与记忆', url: '/agent?mode=kb', icon: <FileTextOutlined /> },
   { key: 'snapotter', name: '文件工坊', url: '/snapotter', icon: <ThunderboltOutlined /> },
   { key: 'plot', name: '绘图工作台', url: '/plot', icon: <BarChartOutlined /> },
@@ -187,6 +187,7 @@ export default function Start() {
               <Button
                 type="text"
                 icon={<BgColorsOutlined />}
+                aria-label="切换首页背景"
                 style={{ color: fg }}
               />
             </Dropdown>
@@ -195,6 +196,7 @@ export default function Start() {
             <Button
               type="text"
               icon={<CodeOutlined rotate={resolved === 'dark' ? 180 : 0} />}
+              aria-label={resolved === 'dark' ? '切换浅色主题' : '切换深色主题'}
               style={{ color: fg }}
               onClick={() => setMode(resolved === 'dark' ? 'light' : 'dark')}
             />
@@ -287,11 +289,11 @@ export default function Start() {
             lineWidth={2}
             style={{ borderRadius: 14 }}
           >
-            <div className="d509-glass" style={{ borderRadius: 14, padding: 6 }}>
+            <div className="d509-glass d509-beam-host" style={{ borderRadius: 14, padding: 6 }}>
               <Input.Search
                 size="large"
                 allowClear
-                enterButton={<SearchOutlined />}
+                enterButton={<SearchOutlined aria-label="搜索" />}
                 placeholder="搜索网页 / 学术文献 / 教学视频，或本地的服务、文件、命令与植物库"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}

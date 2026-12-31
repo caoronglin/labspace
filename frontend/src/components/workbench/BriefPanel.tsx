@@ -21,7 +21,6 @@ import {
   Grid,
   Row,
   Skeleton,
-  Statistic,
   Tag,
   Timeline,
   Tooltip,
@@ -32,6 +31,7 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api, type WorkbenchBrief } from '../../services/api';
 import { errText } from '../../utils/err';
+import { WorkbenchStatStrip } from './WorkbenchShared';
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -166,7 +166,7 @@ export default function BriefPanel() {
   };
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 错误态 */}
       {briefsError ? (
         <Alert
@@ -199,7 +199,7 @@ export default function BriefPanel() {
       ) : null}
 
       {/* ------------------------------------------------ 趋势概览 */}
-      <Row gutter={[16, 16]} align="stretch">
+      <Row gutter={[14, 14]} align="stretch">
         <Col xs={24} xl={16}>
           <Card
             size="small"
@@ -209,34 +209,20 @@ export default function BriefPanel() {
               </Flex>
             }
             variant="outlined"
-            className="d509-card"
+            className="d509-card wb-panel-card"
             style={{ height: '100%' }}
           >
             {summaryQuery.isLoading && !summaryQuery.data ? (
               <Skeleton active paragraph={{ rows: 2 }} />
             ) : (
-              <Flex gap={24} align="center" wrap>
-                <Statistic
-                  title="进行中任务"
-                  value={stats?.activeTasks ?? 0}
-                  styles={{ content: { fontSize: 22 } }}
-                />
-                <Statistic
-                  title="本周已完成"
-                  value={stats?.completedThisWeek ?? 0}
-                  styles={{ content: { fontSize: 22 } }}
-                />
-                <Statistic
-                  title="进行中项目"
-                  value={stats?.activeProjects ?? 0}
-                  styles={{ content: { fontSize: 22 } }}
-                />
-                <Statistic
-                  title="收件箱"
-                  value={stats?.inbox ?? 0}
-                  styles={{ content: { fontSize: 22 } }}
-                />
-              </Flex>
+              <WorkbenchStatStrip
+                items={[
+                  { label: '进行中任务', value: stats?.activeTasks ?? 0, tone: 'primary' },
+                  { label: '本周已完成', value: stats?.completedThisWeek ?? 0, tone: 'success' },
+                  { label: '进行中项目', value: stats?.activeProjects ?? 0 },
+                  { label: '收件箱', value: stats?.inbox ?? 0 },
+                ]}
+              />
             )}
           </Card>
         </Col>
@@ -245,7 +231,7 @@ export default function BriefPanel() {
             size="small"
             title="近期节奏"
             variant="outlined"
-            className="d509-card"
+            className="d509-card wb-panel-card"
             style={{ height: '100%' }}
           >
             {loading ? (
@@ -281,17 +267,8 @@ export default function BriefPanel() {
           </Typography.Text>
         }
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
       >
-        <Alert
-          type="info"
-          showIcon
-          variant="filled"
-          style={{ marginBottom: 12 }}
-          title="只读视图"
-          description="简报由后端每日生成并落库；前端接口层目前只有读取方法 workbenchBriefs()，未提供创建方法，因此这里不提供「生成简报」表单。"
-        />
-
         {loading ? (
           <Skeleton active paragraph={{ rows: 5 }} />
         ) : briefs.length === 0 ? (

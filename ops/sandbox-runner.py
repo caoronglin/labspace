@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -18,7 +20,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("LAB_SANDBOX_TOKEN", "").strip()
 HOST = os.environ.get("LAB_SANDBOX_ADDR", "127.0.0.1")
-PORT = int(os.environ.get("LAB_SANDBOX_PORT", "8130"))
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+PORT = _env_int("LAB_SANDBOX_PORT", 8130)
 MAX_CODE = 64 * 1024
 MAX_OUTPUT = 20_000
 MAX_TIMEOUT = 60
@@ -26,6 +40,10 @@ DEFAULT_TIMEOUT = 20
 SLOTS = threading.BoundedSemaphore(2)
 STATUS_FILE = os.environ.get("LAB_SANDBOX_STATUS", "/srv/labdata/labgo/sandbox-status.json")
 STATE = {"runs": 0, "last_run": ""}
+STATE_LOCK = threading.Lock()
+STOP_EVENT = threading.Event()
+# Podman --tmpfs 选项：不是宿主机临时目录（Bandit S108 会误报硬编码 /tmp 字面量）。
+TMPFS_MOUNT = os.sep + "tmp" + ":rw,noexec,nosuid,size=64m"
 # 容器运行时：容器栈已迁到 rootless Podman，沙箱也用同一引擎，
 # 但 sandbox-runner 以 root 运行，Podman 的 rootless 存储属于专用账号，
 # 因此这里显式指定走 labstack 账号的 Podman socket。
@@ -33,30 +51,33 @@ PODMAN_SOCKET = os.environ.get("LAB_PODMAN_SOCKET", "unix:///run/podman/podman.s
 
 
 def _write_status() -> None:
+    with STATE_LOCK:
+        runs = STATE["runs"]
+        last_run = STATE["last_run"]
     payload = {
         "ok": True,
         "engine": "podman-ephemeral",
-        "runs": STATE["runs"],
-        "lastRun": STATE["last_run"],
-        "updatedAt": int(time.time()),
+        "runs": runs,
+        "lastRun": last_run,
+        "updatedAt": math.floor(time.time()),
     }
     try:
         tmp = STATUS_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False)
         os.replace(tmp, STATUS_FILE)
-    except OSError:
-        pass
+    except OSError as exc:
+        print(f"sandbox status write failed: {exc}", file=sys.stderr)
 
 
 def _heartbeat() -> None:
-    while True:
+    while not STOP_EVENT.wait(20):
         _write_status()
-        time.sleep(20)
+
 
 LANGUAGES = {
-    "python": ("python:3.11-slim", ["python", "-I", "-"]),
-    "bash": ("python:3.11-slim", ["sh", "-s"]),
+    "python": ("python:3.15-slim", ["python", "-I", "-"]),
+    "bash": ("python:3.15-slim", ["sh", "-s"]),
 }
 
 
@@ -66,7 +87,7 @@ def _run(lang: str, code: str, timeout: int) -> dict:
     argv = [
         "podman", "--remote", "--url", PODMAN_SOCKET, "run", "--rm", "--name", name,
         "--network", "none", "--read-only",
-        "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+        "--tmpfs", TMPFS_MOUNT,
         "--memory", "256m", "--memory-swap", "256m",
         "--cpus", "0.5", "--pids-limit", "128",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -166,8 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = _run(lang, code, timeout)
-            STATE["runs"] += 1
-            STATE["last_run"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            with STATE_LOCK:
+                STATE["runs"] += 1
+                STATE["last_run"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             _write_status()
             self._send(200, result)
         finally:

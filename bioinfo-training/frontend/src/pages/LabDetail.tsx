@@ -1,28 +1,24 @@
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Button,
-  Card,
-  Col,
   Descriptions,
-  Empty,
-  Row,
   Skeleton,
   Space,
-  Steps,
   Tag,
   Typography,
 } from 'antd';
-import { ArrowLeftOutlined, CodeOutlined, DatabaseOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  ClockCircleOutlined,
+  CodeOutlined,
+  DatabaseOutlined,
+  ExperimentOutlined,
+  FileTextOutlined,
+} from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import { api } from '../services/api';
-import { contentStatusText } from '../app/labels';
-
-const resourceProfileLabels: Record<string, string> = {
-  standard: '标准档',
-  advanced: '进阶档',
-};
+import { contentStatusText, labCategoryText, resourceProfileText } from '../app/labels';
 
 export default function LabDetailPage() {
   const { labId } = useParams<{ labId: string }>();
@@ -37,9 +33,14 @@ export default function LabDetailPage() {
   if (isLoading) {
     return (
       <div className="bio-page">
-        <Card>
-          <Skeleton active paragraph={{ rows: 8 }} />
-        </Card>
+        <div className="bio-course-hero bio-course-skeleton-hero">
+          <Skeleton active paragraph={{ rows: 3 }} />
+        </div>
+        <div className="bio-course-layout bio-course-layout--loading">
+          <div className="bio-glass-card bio-course-skeleton-panel">
+            <Skeleton active paragraph={{ rows: 8 }} />
+          </div>
+        </div>
       </div>
     );
   }
@@ -47,15 +48,17 @@ export default function LabDetailPage() {
   if (error || !lab) {
     return (
       <div className="bio-page">
-        <Alert
-          type="error"
-          showIcon
-          title="实验信息加载失败"
-          description={String(error?.message ?? '实验不存在')}
-        />
-        <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/labs')}>
-          返回实验列表
-        </Button>
+        <div className="bio-surface-panel">
+          <Alert
+            type="error"
+            showIcon
+            title="实验信息加载失败"
+            description={String(error?.message ?? '实验不存在')}
+          />
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/labs')}>
+            返回实验列表
+          </Button>
+        </div>
       </div>
     );
   }
@@ -65,209 +68,355 @@ export default function LabDetailPage() {
   const objectives = lab.objectives ?? [];
   const validation = lab.validationCriteria ?? [];
   const submission = lab.submissionRequirements ?? {};
+  const categoryLabel = labCategoryText(lab.category);
+  const profileLabel = resourceProfileText(lab.resourceProfile);
+  const statusLabel = contentStatusText(lab.status);
+  const envLabel = `${lab.environment.id}@${lab.environment.version}`;
+  const submissionDescription =
+    typeof submission.description === 'string' ? submission.description : '';
+  const requiredFiles = Array.isArray(submission.required_files)
+    ? submission.required_files.map(String)
+    : [];
+  const acceptedFormats = Array.isArray(submission.accepted_formats)
+    ? submission.accepted_formats.map(String)
+    : [];
+  const maxFileSize =
+    typeof submission.max_file_size_mb === 'number'
+      ? submission.max_file_size_mb
+      : null;
+  const submissionNotes = typeof submission.notes === 'string' ? submission.notes : '';
+  const hasSubmission =
+    Boolean(submissionDescription) ||
+    requiredFiles.length > 0 ||
+    acceptedFormats.length > 0 ||
+    maxFileSize !== null ||
+    Boolean(submissionNotes);
 
   return (
-    <div className="bio-page">
-      <div className="bio-page-header">
-        <div>
-          <Button
-            type="text"
-            size="small"
-            icon={<ArrowLeftOutlined />}
-            style={{ paddingInline: 0, marginBottom: 4 }}
-            onClick={() => navigate('/labs')}
-          >
-            返回实验列表
-          </Button>
-          <h1 className="bio-page-title">{lab.title}</h1>
-          <p className="bio-page-subtitle">
-            {lab.category} · {lab.environment.id}@{lab.environment.version} ·{' '}
-            {resourceProfileLabels[lab.resourceProfile] ?? lab.resourceProfile}
-            {lab.durationMinutes ? ` · 预计 ${lab.durationMinutes} 分钟` : ''}
-          </p>
-        </div>
-        <Button
-          type="primary"
-          size="large"
-          icon={<CodeOutlined />}
-          onClick={() => navigate(`/workspace?labId=${encodeURIComponent(lab.id)}`)}
-        >
-          打开工作区终端
-        </Button>
-      </div>
+    <div className="bio-page bio-lab-page">
+      <section className="bio-course-hero bio-lab-hero">
+        <div className="bio-course-hero-copy">
+          <div className="bio-course-hero-top">
+            <Link to="/labs" className="bio-back-link">
+              <ArrowLeftOutlined />
+              实践实验
+            </Link>
+            <div className="bio-hero-badges">
+              <span className="bio-code-badge">{envLabel}</span>
+              <span className="bio-soft-badge">{categoryLabel}</span>
+              <span className="bio-soft-badge">{profileLabel}</span>
+              <span
+                className={`bio-soft-badge bio-status-badge${
+                  lab.status === 'published' ? ' is-live' : ''
+                }`}
+              >
+                {statusLabel}
+              </span>
+            </div>
+          </div>
 
-      <Row gutter={16}>
-        <Col xs={24} xl={16}>
-          <Card size="small" title="实验介绍">
-            <Typography.Paragraph style={{ marginTop: 0, whiteSpace: 'pre-wrap' }}>
-              {lab.introduction || lab.summary || '暂无实验介绍。'}
-            </Typography.Paragraph>
-            {lab.summary && lab.introduction ? (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                {lab.summary}
-              </Typography.Paragraph>
+          <h1 className="bio-course-hero-title">{lab.title}</h1>
+          {lab.summary ? <p className="bio-course-hero-summary">{lab.summary}</p> : null}
+
+          <div className="bio-course-hero-facts">
+            <span>
+              <ExperimentOutlined />
+              {envLabel}
+            </span>
+            <span>
+              <FileTextOutlined />
+              {steps.length} 个步骤
+            </span>
+            <span>
+              <DatabaseOutlined />
+              {datasets.length} 个数据集
+            </span>
+            {lab.durationMinutes ? (
+              <span>
+                <ClockCircleOutlined />
+                预计 {lab.durationMinutes} 分钟
+              </span>
             ) : null}
-          </Card>
+          </div>
 
-          <Card size="small" title="学习目标" style={{ marginTop: 16 }}>
-            {objectives.length === 0 ? (
-              <Empty description="暂无学习目标" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                {objectives.map((item, idx) => (
-                  <li key={idx} style={{ marginBottom: 4 }}>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+          <div className="bio-course-hero-actions">
+            <Button
+              type="primary"
+              size="large"
+              icon={<CodeOutlined />}
+              onClick={() => navigate(`/workspace?labId=${encodeURIComponent(lab.id)}`)}
+            >
+              打开工作区终端
+            </Button>
+            <a href="#bio-lab-submit" className="bio-hero-secondary-link">
+              查看提交要求
+            </a>
+          </div>
+        </div>
 
-          <Card size="small" title="背景知识" style={{ marginTop: 16 }}>
-            {lab.background ? (
-              <Typography.Paragraph style={{ marginBottom: 0, whiteSpace: 'pre-wrap' }}>
-                {lab.background}
-              </Typography.Paragraph>
-            ) : (
-              <Empty description="暂无背景知识说明" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            )}
-          </Card>
+        <div className="bio-course-hero-progress bio-lab-hero-side bio-glass-card">
+          <div className="bio-hero-progress-head">
+            <span>实验流程</span>
+            <span>共 {steps.length} 步</span>
+          </div>
+          <div className="bio-lab-hero-stats">
+            <div>
+              <strong>{steps.length}</strong>
+              <span>执行步骤</span>
+            </div>
+            <div>
+              <strong>{datasets.length}</strong>
+              <span>所需数据集</span>
+            </div>
+            <div>
+              <strong>{lab.durationMinutes ?? '—'}</strong>
+              <span>预计分钟</span>
+            </div>
+          </div>
+        </div>
+      </section>
 
-          <Card size="small" title="所需数据集" style={{ marginTop: 16 }}>
-            {datasets.length === 0 ? (
-              <Empty description="本实验不需要额外数据集" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <Space orientation="vertical" size={10} style={{ width: '100%' }}>
-                <Space size={6} wrap>
+      <div className="bio-lab-layout">
+        <main className="bio-lab-main">
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Overview</span>
+              <h2>实验介绍</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {lab.introduction ? (
+                <p className="bio-rich-text">{lab.introduction}</p>
+              ) : (
+                <p className="bio-rich-text bio-muted">
+                  {lab.summary || '暂无实验介绍'}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Objectives</span>
+              <h2>学习目标</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {objectives.length === 0 ? (
+                <p className="bio-empty-inline">暂无学习目标</p>
+              ) : (
+                <ul className="bio-lab-objectives">
+                  {objectives.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Background</span>
+              <h2>背景知识</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {lab.background ? (
+                <p className="bio-rich-text">{lab.background}</p>
+              ) : (
+                <p className="bio-empty-inline">暂无背景知识</p>
+              )}
+            </div>
+          </section>
+
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Datasets</span>
+              <h2>所需数据集</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {datasets.length === 0 ? (
+                <p className="bio-empty-inline">本实验不需要额外数据集</p>
+              ) : (
+                <div className="bio-lab-datasets-row">
                   {datasets.map((slug) => (
-                    <Tag key={slug} color="cyan" className="bio-mono" icon={<DatabaseOutlined />}>
+                    <Tag
+                      key={slug}
+                      color="cyan"
+                      className="bio-mono bio-lab-dataset-tag"
+                      icon={<DatabaseOutlined />}
+                    >
                       {slug}
                     </Tag>
                   ))}
-                </Space>
-                <Link to="/datasets">前往数据集中心查看文件详情 →</Link>
-              </Space>
-            )}
-          </Card>
-
-          <Card size="small" title="所需软件" style={{ marginTop: 16 }}>
-            <Descriptions column={{ xs: 1, sm: 2 }} size="small">
-              <Descriptions.Item label="环境标识">
-                <span className="bio-mono">{lab.environment.id}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="版本">
-                <span className="bio-mono">{lab.environment.version}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="资源档">
-                <Tag color={lab.resourceProfile === 'advanced' ? 'orange' : 'default'}>
-                  {resourceProfileLabels[lab.resourceProfile] ?? lab.resourceProfile}
-                </Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="预计时长">
-                {lab.durationMinutes ? `${lab.durationMinutes} 分钟` : '—'}
-              </Descriptions.Item>
-            </Descriptions>
-          </Card>
-
-          <Card size="small" title="执行步骤" style={{ marginTop: 16 }}>
-            {steps.length === 0 ? (
-              <Empty description="暂无执行步骤" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <Steps
-                orientation="vertical"
-                size="small"
-                items={steps.map((step) => ({
-                  title: step.title,
-                  content: (
-                    <div>
-                      {step.command && <div className="bio-code-block">{step.command}</div>}
-                      {step.description && (
-                        <Typography.Paragraph
-                          type="secondary"
-                          style={{ marginTop: 8, marginBottom: 0, whiteSpace: 'pre-wrap' }}
-                        >
-                          {step.description}
-                        </Typography.Paragraph>
-                      )}
-                    </div>
-                  ),
-                }))}
-              />
-            )}
-          </Card>
-
-          <Card size="small" title="预期输出" style={{ marginTop: 16 }}>
-            {lab.expectedOutput ? (
-              <div className="bio-code-block">{lab.expectedOutput}</div>
-            ) : (
-              <Empty description="暂无预期输出说明" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            )}
-          </Card>
-
-          <Card size="small" title="验证标准" style={{ marginTop: 16 }}>
-            {validation.length === 0 ? (
-              <Empty description="暂无验证标准" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <Space orientation="vertical" size={4} style={{ width: '100%' }}>
-                {validation.map((item, index) => (
-                  <Space key={`${index}-${item}`} size={8}>
-                    <span className="bio-mono">{index + 1}</span>
-                    <span>{item}</span>
-                  </Space>
-                ))}
-              </Space>
-            )}
-          </Card>
-
-          <Card size="small" title="提交要求" style={{ marginTop: 16 }}>
-            {Object.keys(submission).length === 0 ? (
-              <Empty description="暂无提交要求" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <div className="bio-code-block">
-                {JSON.stringify(submission, null, 2)}
-              </div>
-            )}
-          </Card>
-        </Col>
-
-        <Col xs={24} xl={8}>
-          <Card size="small" title="实验信息">
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="标识">
-                <span className="bio-mono">{lab.slug}</span>
-              </Descriptions.Item>
-              <Descriptions.Item label="分类">{lab.category}</Descriptions.Item>
-              <Descriptions.Item label="状态">{contentStatusText(lab.status)}</Descriptions.Item>
-              <Descriptions.Item label="步骤数">{steps.length}</Descriptions.Item>
-              <Descriptions.Item label="数据集数">{datasets.length}</Descriptions.Item>
-              {lab.courseId && (
-                <Descriptions.Item label="所属课程">
-                  <Link to={`/courses/${lab.courseId}`}>查看课程</Link>
-                </Descriptions.Item>
+                  <Link to="/datasets" className="bio-inline-link">
+                    查看数据集中心
+                  </Link>
+                </div>
               )}
-            </Descriptions>
-          </Card>
+            </div>
+          </section>
 
-          <Card size="small" title="下一步" style={{ marginTop: 16 }}>
-            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
-              <Typography.Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 0 }}>
-                在工作区终端中按步骤执行命令，产出结果文件后回到提交中心上传作业。
-              </Typography.Paragraph>
-              <Button
-                type="primary"
-                block
-                icon={<CodeOutlined />}
-                onClick={() => navigate(`/workspace?labId=${encodeURIComponent(lab.id)}`)}
-              >
-                打开工作区终端
-              </Button>
-              <Button block onClick={() => navigate('/submissions')}>
-                前往提交中心
-              </Button>
-            </Space>
-          </Card>
-        </Col>
-      </Row>
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Workflow</span>
+              <h2>执行步骤</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {steps.length === 0 ? (
+                <p className="bio-empty-inline">暂无执行步骤</p>
+              ) : (
+                <ol className="bio-lab-steps">
+                  {steps.map((step, index) => (
+                    <li key={step.id ?? `${index}-${step.title}`} className="bio-lab-step">
+                      <span className="bio-lab-step-index">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="bio-lab-step-main">
+                        <h3>{step.title}</h3>
+                        {step.command ? (
+                          <pre className="bio-code-block bio-lab-step-command">
+                            {step.command}
+                          </pre>
+                        ) : null}
+                        {step.description ? (
+                          <p className="bio-lab-step-desc">{step.description}</p>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </section>
+
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Output</span>
+              <h2>预期输出</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {lab.expectedOutput ? (
+                <pre className="bio-code-block bio-lab-output">{lab.expectedOutput}</pre>
+              ) : (
+                <p className="bio-empty-inline">暂无预期输出</p>
+              )}
+            </div>
+          </section>
+
+          <section className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Validation</span>
+              <h2>验证标准</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {validation.length === 0 ? (
+                <p className="bio-empty-inline">暂无验证标准</p>
+              ) : (
+                <ol className="bio-lab-validation">
+                  {validation.map((item, index) => (
+                    <li key={`${index}-${item}`}>
+                      <span className="bio-lab-step-index">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </section>
+
+          <section id="bio-lab-submit" className="bio-glass-card bio-detail-section">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Submission</span>
+              <h2>提交要求</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              {!hasSubmission ? (
+                <p className="bio-empty-inline">暂无提交要求</p>
+              ) : (
+                <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                  {submissionDescription ? (
+                    <p className="bio-rich-text">{submissionDescription}</p>
+                  ) : null}
+                  {requiredFiles.length > 0 ? (
+                    <Space size={6} wrap>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        必需文件
+                      </Typography.Text>
+                      {requiredFiles.map((file) => (
+                        <Tag key={file} className="bio-mono">
+                          {file}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ) : null}
+                  {acceptedFormats.length > 0 ? (
+                    <Space size={6} wrap>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        接受格式
+                      </Typography.Text>
+                      {acceptedFormats.map((fmt) => (
+                        <Tag key={fmt} color="blue">
+                          {fmt}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ) : null}
+                  {maxFileSize !== null ? (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      单文件上限 {maxFileSize} MB
+                    </Typography.Text>
+                  ) : null}
+                  {submissionNotes ? (
+                    <Alert type="info" showIcon title="提交备注" description={submissionNotes} />
+                  ) : null}
+                  <div>
+                    <Button
+                      type="primary"
+                      icon={<FileTextOutlined />}
+                      onClick={() => navigate(`/submissions?labId=${encodeURIComponent(lab.id)}`)}
+                    >
+                      前往提交中心
+                    </Button>
+                  </div>
+                </Space>
+              )}
+            </div>
+          </section>
+        </main>
+
+        <aside className="bio-lab-side">
+          <section className="bio-glass-card bio-detail-section bio-lab-info-card">
+            <header className="bio-detail-section-head">
+              <span className="bio-module-kicker">Details</span>
+              <h2>实验信息</h2>
+            </header>
+            <div className="bio-detail-section-body">
+              <Descriptions column={1} size="small">
+                <Descriptions.Item label="标识">
+                  <span className="bio-mono">{lab.slug}</span>
+                </Descriptions.Item>
+                <Descriptions.Item label="分类">{categoryLabel}</Descriptions.Item>
+                <Descriptions.Item label="状态">{statusLabel}</Descriptions.Item>
+                <Descriptions.Item label="环境">
+                  <span className="bio-mono">{envLabel}</span>
+                </Descriptions.Item>
+                <Descriptions.Item label="资源档">{profileLabel}</Descriptions.Item>
+                <Descriptions.Item label="预计时长">
+                  {lab.durationMinutes ? `${lab.durationMinutes} 分钟` : '—'}
+                </Descriptions.Item>
+                <Descriptions.Item label="步骤 / 数据集">
+                  {steps.length} / {datasets.length}
+                </Descriptions.Item>
+                {lab.courseId ? (
+                  <Descriptions.Item label="所属课程">
+                    <Link to={`/courses/${lab.courseId}`}>查看课程</Link>
+                  </Descriptions.Item>
+                ) : null}
+              </Descriptions>
+            </div>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

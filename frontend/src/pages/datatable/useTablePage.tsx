@@ -480,7 +480,6 @@ export function useTablePage() {
     // 视图字段选项里的 hidden / order 控制列的显示与顺序
     const visibleFields = fields
       .filter((f) => !fieldOptions[String(f.id)]?.hidden)
-      .slice()
       .sort((a, b) => {
         const oa = fieldOptions[String(a.id)]?.order;
         const ob = fieldOptions[String(b.id)]?.order;
@@ -651,7 +650,12 @@ export function useTablePage() {
   };
 
   const submitRow = async () => {
-    const raw = await rowForm.validateFields();
+    let raw;
+    try {
+      raw = await rowForm.validateFields();
+    } catch {
+      return; // 字段级错误由 Form 展示
+    }
     const values: Record<string, unknown> = {};
     editableFields.forEach((f) => {
       const value = raw[f.name];

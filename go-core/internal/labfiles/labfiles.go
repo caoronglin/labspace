@@ -81,6 +81,16 @@ type Entry struct {
 	// Created 是条目创建时间（ext4 crtime）；文件系统未提供 birth time
 	// 时由 Scan 回退为修改时间。
 	Created string `json:"created"`
+	// actualModified 保存磁盘真实 mtime（不对外暴露）：展示层为规避拷贝数据
+	// 出现 created > modified 会规范化排序，但删除时间窗必须按真实 mtime 判定。
+	actualModified string
+}
+
+func (e Entry) deleteTime() string {
+	if e.actualModified != "" {
+		return e.actualModified
+	}
+	return e.Modified
 }
 
 // Scope is one ACL grant: a source, a path prefix inside it and the
@@ -338,11 +348,14 @@ func (r *Registry) Scan() error {
 				if ierr != nil {
 					return nil
 				}
-				entries[entryID(src.ID, "")] = Entry{
+				actual := info.ModTime().UTC().Format(time.RFC3339)
+				rootEntry := Entry{
 					ID: entryID(src.ID, ""), Source: src.ID, Path: "", Name: src.ID,
-					Dir: true, Size: 0, Modified: info.ModTime().UTC().Format(time.RFC3339),
+					Dir: true, Size: 0, Modified: actual, actualModified: actual,
 					Created: createdOf(births, p, info),
 				}
+				normalizeTimes(&rootEntry)
+				entries[rootEntry.ID] = rootEntry
 				return nil
 			}
 			if strings.HasPrefix(d.Name(), ".") {
@@ -359,12 +372,14 @@ func (r *Registry) Scan() error {
 			if d.IsDir() {
 				size = 0
 			}
+			actual := info.ModTime().UTC().Format(time.RFC3339)
 			e := Entry{
 				ID: entryID(src.ID, rel), Source: src.ID, Path: filepath.ToSlash(rel),
 				Name: d.Name(), Dir: d.IsDir(), Size: size,
-				Modified: info.ModTime().UTC().Format(time.RFC3339),
+				Modified: actual, actualModified: actual,
 				Created:  createdOf(births, p, info),
 			}
+			normalizeTimes(&e)
 			entries[e.ID] = e
 			return nil
 		})
@@ -389,6 +404,16 @@ func createdOf(births map[string]int64, abs string, info fs.FileInfo) string {
 		}
 	}
 	return info.ModTime().UTC().Format(time.RFC3339)
+}
+
+// normalizeTimes 修正拷贝/恢复数据上的时间倒挂：
+// 文件系统保留旧 mtime 但生成新 crtime 时会出现 created > modified，
+// 界面看起来像「创建时间晚于修改时间」。统一按时间先后规范化：
+// 较早的时间记为创建时间，较晚的记为修改时间。
+func normalizeTimes(e *Entry) {
+	if e.Created != "" && e.Modified != "" && e.Created > e.Modified {
+		e.Created, e.Modified = e.Modified, e.Created
+	}
 }
 
 // birthTimes 读取目录树内每个路径的创建时间（Unix 秒）。
@@ -831,6 +856,9 @@ var (
 	// ErrForbidden 分开：两者都报 403 时，运维会把文件系统权限问题误读成
 	// "账号没权限"，而界面只能显示一个裸状态码。
 	ErrStorage = errors.New("storage write rejected")
+	// ErrOverwriteForbidden 表示目标文件已存在，而当前授权只允许新增、不允许覆盖。
+	// 与普通 ErrForbidden 分开，界面才能告诉用户"改个文件名再传"而不是笼统的没权限。
+	ErrOverwriteForbidden = errors.New("overwrite not permitted")
 )
 
 // storageError wraps a filesystem failure with the operation that hit it.
@@ -1083,10 +1111,10 @@ func (r *Registry) SetPersonalShare(actor Identity, rel string, recipients []str
 	// The grant itself is the single source of truth for "可编辑": the flag is
 	// read back from the stored scope, so the ACL can never disagree with the
 	// state the interface shows.
-	// 共享出去的路径：**任何人删除都会同步删掉 owner 那一份**（同一个物理文件）。
-	// 因此接收方必须有 delete 权限，否则"共享的文件谁都不能删"；
-	// 可编辑再额外给改名/移动/上传。
-	grant := Scope{Source: "users", Path: full, View: true, Download: true, Delete: true}
+	// 共享出去的路径：默认只读（预览/下载）；可编辑再额外给改名/移动/上传。
+	// 删除权始终属于 owner，接收方不能删除共享文件（与界面说明保持一致，
+	// 也避免“只读共享却能删掉 owner 原文件”的权限悖论）。
+	grant := Scope{Source: "users", Path: full, View: true, Download: true}
 	if writable {
 		grant.Modify = true
 		grant.Create = true
@@ -1974,6 +2002,93 @@ func (r *Registry) WritePaths(identity Identity, source string) []string {
 	return out
 }
 
+// DownloadPaths returns the source-relative directories where the identity may
+// download entries. 组员共享树的学生只能查看/上传，不在清单里；个人共享的只读
+// 与可编辑授权都包含 download，因此会出现在清单里。
+func (r *Registry) DownloadPaths(identity Identity, source string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rules := r.rulesFor(identity)
+	candidates := map[string]bool{}
+	if source == "users" {
+		home := identity.LocalPart()
+		if home == "" {
+			return []string{}
+		}
+		candidates[home] = true
+		for _, ru := range rules {
+			if ru.Scope.Source != source || ru.Scope.Deny || ru.Scope.Path == "" {
+				continue
+			}
+			if ru.Scope.Path == home || !ru.Scope.grants("download") {
+				continue
+			}
+			candidates[ru.Scope.Path] = true
+		}
+	} else {
+		candidates[""] = true
+		for _, ru := range rules {
+			if ru.Scope.Source == source {
+				candidates[ru.Scope.Path] = true
+			}
+		}
+	}
+	admin := identity.Admin && source != "users"
+	out := []string{}
+	for p := range candidates {
+		if source == "users" && !r.personalAccessLocked(identity, p, "download") {
+			continue
+		}
+		if ok, _ := decide(rules, source, p, "download", admin); ok {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DeletePaths returns the source-relative directories where the identity may
+// delete entries. 个人共享（SetPersonalShare）从不授予 delete，所以收件人不会
+// 出现在这里；组员共享树里的学生有 delete_within 窗口授权，因此会包含其目录。
+func (r *Registry) DeletePaths(identity Identity, source string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rules := r.rulesFor(identity)
+	candidates := map[string]bool{}
+	if source == "users" {
+		home := identity.LocalPart()
+		if home == "" {
+			return []string{}
+		}
+		candidates[home] = true
+		for _, ru := range rules {
+			if ru.Scope.Source != source || ru.Scope.Deny || ru.Scope.Path == "" {
+				continue
+			}
+			if ru.Scope.Path == home || !ru.Scope.grants("delete") {
+				continue
+			}
+			candidates[ru.Scope.Path] = true
+		}
+	} else {
+		candidates[""] = true
+		for _, ru := range rules {
+			if ru.Scope.Source == source {
+				candidates[ru.Scope.Path] = true
+			}
+		}
+	}
+	admin := identity.Admin && source != "users"
+	out := []string{}
+	for p := range candidates {
+		if ok, _ := decide(rules, source, p, "delete", admin); ok {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // MkdirPaths returns the source-relative directories where the identity may
 // **create folders** (not just upload files).
 //
@@ -2248,6 +2363,49 @@ func (r *Registry) CreateDir(identity Identity, source, rel string) (Entry, erro
 	return Entry{}, ErrNotFound
 }
 
+// commitUpload 把暂存文件提交到目标路径。
+//
+// 全站默认做内容去重（SHA-256）：共享源（public/plasmids/genomes/research/meeting）
+// 的新文件与 .dedup 内容寻址库建立硬链接，相同内容只占一份物理块；个人文件
+// （source == "users"）明确排除，避免跨用户通过 inode 共享产生侧信道。
+// 覆盖已有文件时走原子 rename，不改变既有 inode 语义。
+func (r *Registry) dedupRoot() string {
+	if v := strings.TrimSpace(os.Getenv("LABGO_DEDUP_ROOT")); v != "" {
+		return v
+	}
+	// /srv/lab 通常由 root 拥有（labgo 以普通账号运行，不能在其下建目录），
+	// 因此优先使用服务自身可写的 /srv/labdata/labgo；同一文件系统才能硬链接。
+	if err := os.MkdirAll(filepath.Join(r.root, ".dedup"), 0o770); err == nil {
+		return filepath.Join(r.root, ".dedup")
+	}
+	return "/srv/labdata/labgo/dedup"
+}
+
+func (r *Registry) commitUpload(source, tmpName, full string, sum []byte) error {
+	if source == "users" {
+		return os.Rename(tmpName, full)
+	}
+	if _, err := os.Lstat(full); err == nil {
+		return os.Rename(tmpName, full)
+	}
+	digest := hex.EncodeToString(sum)
+	blobDir := filepath.Join(r.dedupRoot(), digest[:2])
+	blob := filepath.Join(blobDir, digest)
+	if err := os.MkdirAll(blobDir, 0o770); err != nil {
+		return os.Rename(tmpName, full)
+	}
+	if _, err := os.Stat(blob); err != nil {
+		if err := os.Link(tmpName, blob); err != nil {
+			return os.Rename(tmpName, full)
+		}
+	}
+	if err := os.Link(blob, full); err != nil {
+		return os.Rename(tmpName, full)
+	}
+	_ = os.Remove(tmpName)
+	return nil
+}
+
 // WriteFile stores one upload under dir/name, replacing it only when overwrite
 // is true and the scope grants modify on the existing entry.
 func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io.Reader, overwrite bool) (Entry, error) {
@@ -2272,7 +2430,7 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 			return Entry{}, ErrExists
 		}
 		if !r.CanPath(identity, source, rel, "modify") {
-			return Entry{}, ErrForbidden
+			return Entry{}, ErrOverwriteForbidden
 		}
 		if !overwrite {
 			return Entry{}, ErrExists
@@ -2293,7 +2451,8 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	n, copyErr := io.Copy(tmp, io.LimitReader(src, MaxUploadBytes+1))
+	hasher := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(src, MaxUploadBytes+1))
 	closeErr := tmp.Close()
 	if copyErr != nil || closeErr != nil {
 		return Entry{}, copyErr
@@ -2304,7 +2463,7 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 	if err := os.Chmod(tmpName, 0o640); err != nil {
 		return Entry{}, storageError("chmod staged upload", err)
 	}
-	if err := os.Rename(tmpName, full); err != nil {
+	if err := r.commitUpload(source, tmpName, full, hasher.Sum(nil)); err != nil {
 		return Entry{}, storageError("commit staged upload", err)
 	}
 	if err := r.Scan(); err != nil {

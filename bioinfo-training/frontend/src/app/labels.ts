@@ -72,3 +72,90 @@ export const submissionStatusText = (value?: string | null) => pick(SUBMISSION_S
 export const progressStatusText = (value?: string | null) => pick(PROGRESS_STATUS_LABELS, value);
 export const sessionStatusText = (value?: string | null) => pick(SESSION_STATUS_LABELS, value);
 export const enrollmentStatusText = (value?: string | null) => pick(ENROLLMENT_STATUS_LABELS, value);
+
+export const COURSE_CATEGORY_LABELS: Record<string, string> = {
+  linux: 'Linux 基础',
+  fastq: 'FASTQ 质控',
+  rnaseq: 'RNA-seq',
+  bsaseq: 'BSA-seq',
+  snp: 'SNP Calling',
+  genome: '基因组比较',
+  pacbio: 'PacBio HiFi',
+  ont: 'ONT 测序',
+  methylation: 'DNA 甲基化',
+  singlecell: '单细胞转录组',
+  bioinformatics: '生物信息学',
+};
+
+export const courseCategoryText = (value?: string | null) =>
+  value ? COURSE_CATEGORY_LABELS[value] ?? value : '—';
+
+export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
+  'auth.login': '登录平台',
+  'auth.logout': '退出登录',
+  'user.profile.update': '更新个人资料',
+  'terminal.start': '启动工作区终端',
+  'terminal.stop': '停止工作区终端',
+  'admin.terminal.stop': '管理员停止终端',
+  'submission.create': '提交作业',
+  'submission.review': '批阅作业',
+  'submission.autograde': '自动评分',
+  'lab.create': '创建实验',
+  'dataset.create': '创建数据集',
+  'course.enroll': '加入课程',
+  'course.lesson.complete': '完成课时',
+  'course.progress.update': '更新学习进度',
+  'admin.user.status': '修改用户状态',
+  'admin.user.roles': '修改用户角色',
+};
+
+export const activityActionText = (value?: string | null) => {
+  if (!value) return '—';
+  return ACTIVITY_ACTION_LABELS[value] ?? value;
+};
+
+export const ACTIVITY_TARGET_LABELS: Record<string, string> = {
+  terminal_session: '工作区终端',
+  submission: '作业提交',
+  lab: '实践实验',
+  dataset: '数据集',
+  user: '用户账号',
+  course: '课程',
+  lesson: '课时',
+  file: '文件',
+  announcement: '公告',
+};
+
+/** 目标类型未知时返回空串而不是露出的原始英文枚举码。 */
+export const activityTargetText = (value?: string | null) => {
+  if (!value) return '';
+  return ACTIVITY_TARGET_LABELS[value] ?? '';
+};
+
+export const LAB_CATEGORY_LABELS: Record<string, string> = {
+  genome: '基因组',
+  rnaseq: 'RNA-seq',
+  maseq: '测序分析',
+  variant: '变异检测',
+};
+
+export const labCategoryText = (value?: string | null) =>
+  value ? LAB_CATEGORY_LABELS[value] ?? value : '—';
+
+export const DATASET_CATEGORY_LABELS: Record<string, string> = {
+  raw: '原始数据',
+  reference: '参考基因组',
+  annotation: '注释',
+  databases: '数据库',
+};
+
+export const datasetCategoryText = (value?: string | null) =>
+  value ? DATASET_CATEGORY_LABELS[value] ?? value : '—';
+
+export const RESOURCE_PROFILE_LABELS: Record<string, string> = {
+  standard: '标准档',
+  advanced: '进阶档',
+};
+
+export const resourceProfileText = (value?: string | null) =>
+  value ? RESOURCE_PROFILE_LABELS[value] ?? value : '—';

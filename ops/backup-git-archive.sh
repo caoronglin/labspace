@@ -192,11 +192,19 @@ if git diff --cached --quiet; then
 fi
 git -c user.name="labspace-backup" -c user.email="backup@labspace.local" \
   commit -q -m "backup: $STAMP（保留最近 $KEEP 份）"
-if git push -q origin "HEAD:$BRANCH" 2>/dev/null; then
+PUSH_ERR=$(mktemp)
+if git push -q origin "HEAD:$BRANCH" 2>"$PUSH_ERR"; then
   log "已推送到 $BRANCH"
+  rm -f "$PUSH_ERR"
   write_status ok 1 ""
 else
-  log "推送失败（本地归档仍在 $WORK/archives，网络恢复后重试即可）"
-  write_status failed 0 "推送失败：本地归档已生成，等待下次重试"
+  if grep -Eiq "Credentials have Expired|凭证已经过期|Authentication failed|Permission denied|401|403" "$PUSH_ERR"; then
+    detail="推送失败：远端访问凭证已过期或失效，请更新 Git 凭据（本地归档已保留）"
+  else
+    detail="推送失败：网络或远端暂不可用（本地归档已保留，等待下次重试）"
+  fi
+  rm -f "$PUSH_ERR"
+  log "$detail"
+  write_status failed 0 "$detail"
   exit 1
 fi

@@ -81,7 +81,6 @@ export default function Agent() {
   return (
     <PageShell
       title="Agent 个人助手"
-      description="多步深度调研、数据库检索、文献阅读与工作台协同；回答可沉淀到知识库。"
       extra={
         <Space orientation="horizontal" size={8} wrap>
           {modeSwitcher}

@@ -366,14 +366,14 @@ export default function AppLayout() {
 
         <Space size={6}>
           {location.pathname !== '/agent' && (
-            <Tooltip title="打开全站 AI 科研副驾（⌘J / Ctrl+J），结合当前页面与选中内容直接提问">
+            <Tooltip title="打开全站 AI 助手（⌘J / Ctrl+J），结合当前页面与选中内容直接提问">
               <Button
                 type="text"
                 icon={<RobotOutlined />}
-                aria-label="打开全站 AI 科研副驾"
+                aria-label="打开全站 AI 助手"
                 onClick={() => openGlobalAgentCopilot()}
               >
-                {!isMobile ? 'AI 副驾' : null}
+                {!isMobile ? 'AI 助手' : null}
               </Button>
             </Tooltip>
           )}

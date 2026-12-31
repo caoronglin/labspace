@@ -4,8 +4,8 @@ export * from './api-types';
 export * from './api-types-agent';
 export * from './api-plot';
 import { request, requestBlob, requestFileContentPut } from './api-http';
-import type { AccessPreviewResponse, AccountItem, AccountsResponse, AdminInfo, AdminTaskList, Announcement, AuditResponse, BackupGitStatus, BackupStatus, CorpusItem, DailyPapersResponse, DailySub, DatabaseApiIndex, DatabaseItem, DatabaseQueryResult, EmbedInfo, FileAccessEvent, FileContent, FileEntry, FileGrant, FilePreview, FileSortKey, FileSource, FileTrashItem, FileTrashSummary, FileUsage, GroupPermissionsResponse, IngestResult, IngestSummary, KnowledgeDoc, KnowledgeFacets, KnowledgeSpace, KnowledgeSpaces, Me, MentorBindings, OfficeContent, OfficeSavePayload, PeopleEntry, PersonalShare, RagAnswer, RagStatus, SearchResponse, ServiceItem, SharedEntry, WeComConfig, WorkbenchBrief, WorkbenchCapture, WorkbenchItem, WorkbenchPlan, WorkbenchProject, WorkbenchSummary } from './api-types';
-import type { AgentAdminConfig, MagpieGatewayStatus, MagpieMaskTestResult, MagpiePrivacyMaskingConfig, MagpieSettingsExport, AgentMemory, AgentMessage, AgentModel, AgentQuota, AgentSession, AgentSkillOption, AgentStatus, AgentUsageSummary, ColorMatchItem, ColorMeta, ColorPaletteList, LabopsEntry, LabopsLibrary, LabopsLibraryFolder, LabopsLiterature, LabopsPublishResult, LabopsTemplate, TranslateResult, TranslateStatus, WeatherReport } from './api-types-agent';
+import type { AccessPreviewResponse, AccountItem, AccountsResponse, AdminInfo, AdminTaskList, Announcement, AuditResponse, BackupGitStatus, BackupStatus, CorpusItem, DailyPapersResponse, DailySub, DatabaseApiIndex, DatabaseItem, DatabaseQueryResult, EmbedInfo, FileAccessEvent, FileContent, FileEntry, FileGrant, FilePreview, FileSortKey, FileSource, FileTrashItem, FileTrashSummary, FileUsage, GroupPermissionsResponse, IngestResult, IngestSummary, KnowledgeDoc, KnowledgeFacets, KnowledgeSpace, KnowledgeSpaces, Me, OfficeContent, OfficeSavePayload, PeopleEntry, PersonalShare, RagAnswer, RagStatus, SearchResponse, ServiceItem, SharedEntry, WeComConfig, WorkbenchBrief, WorkbenchCapture, WorkbenchItem, WorkbenchPlan, WorkbenchProject, WorkbenchSummary } from './api-types';
+import type { AgentAdminConfig, MagpieGatewayStatus, MagpieMaskTestResult, MagpiePrivacyMaskingConfig, MagpieSettingsExport, AgentMemory, AgentMessage, AgentModel, AgentMyApi, AgentQuota, AgentSession, AgentSkillOption, AgentStatus, AgentUsageSummary, ColorMatchItem, ColorMeta, ColorPaletteList, LabopsEntry, LabopsLibrary, LabopsLibraryFolder, LabopsLiterature, LabopsPublishResult, LabopsTemplate, TranslateResult, TranslateStatus, WeatherReport } from './api-types-agent';
 import type { LatexAsset, LatexDocument, LatexReview, LatexReviewReply, LatexReviewStatus, LatexStatus, LatexTemplate, LatexVersion } from './api-plot';
 
 
@@ -608,16 +608,7 @@ export const api = {
   //
   // 指派人名单（/api/workbench/assignment-people）与指派增删改、提交、审阅、附件
   // （/api/workbench/assignments*）当前没有 UI 入口，服务端路由保留，此处不封装。
-  workbenchMentorBindings: () => request<MentorBindings>('/api/workbench/mentor-bindings'),
-  workbenchBindMentor: (userId: string, mentorId: string) =>
-    request<{ ok: boolean }>(`/api/workbench/mentor-bindings/${encodeURIComponent(userId)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ mentor_id: mentorId }),
-    }),
-  workbenchUnbindMentor: (userId: string) =>
-    request<{ ok: boolean }>(`/api/workbench/mentor-bindings/${encodeURIComponent(userId)}`, {
-      method: 'DELETE',
-    }),
+
 
   // ---- LaTeX 写作与投稿 ----
   latexTemplates: () =>
@@ -781,6 +772,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  // ---- 用户自建模型 API ----
+  agentMyApis: () => request<{ items: AgentMyApi[] }>('/api/agent/my-apis'),
+  agentMyApiCreate: (body: { label: string; base_url: string; api_key: string; model: string }) =>
+    request<{ item: AgentMyApi }>('/api/agent/my-apis', { method: 'POST', body: JSON.stringify(body) }),
+  agentMyApiUpdate: (id: string, body: { label: string; base_url: string; api_key?: string; model: string }) =>
+    request<{ item: AgentMyApi }>(`/api/agent/my-apis/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  agentMyApiDelete: (id: string) =>
+    request<{ ok: boolean }>(`/api/agent/my-apis/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  agentMyApiTest: (id: string) =>
+    request<{ ok: boolean; reply: string; elapsed: number }>(
+      `/api/agent/my-apis/${encodeURIComponent(id)}/test`,
+      { method: 'POST' },
+    ),
+
   /* 修改记忆（PUT /api/agent/memories/{id}）服务端仍提供，但页面只用到新增/删除，故不封装。 */
   agentMemoryDelete: (id: string) =>
     request<{ ok: boolean }>(`/api/agent/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -797,7 +805,13 @@ export const api = {
       : Object.entries(raw.languages ?? {}).map(([value, label]) => ({ value, label: String(label) }));
     return { ...raw, languages } as TranslateStatus;
   },
-  translateText: async (text: string, targetLang: string, style = '', terminology = '') => {
+  translateText: async (
+    text: string,
+    targetLang: string,
+    style = '',
+    terminology = '',
+    options: { provider?: string; glossary?: string; instruction?: string } = {},
+  ) => {
     const raw = await request<{
       translation: string;
       targetLang: string;
@@ -807,7 +821,15 @@ export const api = {
       elapsed_seconds?: number;
     }>('/api/mt/translate', {
       method: 'POST',
-      body: JSON.stringify({ source: text, targetLang, style, terminology }),
+      body: JSON.stringify({
+        source: text,
+        targetLang,
+        style,
+        terminology,
+        provider: options.provider,
+        glossary: options.glossary,
+        instruction: options.instruction,
+      }),
     });
     const result: TranslateResult = {
       translated: raw.translation,
@@ -819,6 +841,26 @@ export const api = {
     };
     return result;
   },
+  translateImage: async (image: string, targetLang = 'zh', options: { reference?: string; instruction?: string; glossary?: string } = {}) => {
+    const raw = await request<{
+      translation: string;
+      model: string;
+      provider?: string;
+      targetLang: string;
+      elapsed_seconds?: number;
+    }>('/api/mt/translate-image', {
+      method: 'POST',
+      body: JSON.stringify({ image, targetLang, ...options }),
+    });
+    return {
+      translated: raw.translation,
+      model: raw.model,
+      provider: raw.provider,
+      target_lang: raw.targetLang,
+      elapsed_ms: Math.round((raw.elapsed_seconds ?? 0) * 1000),
+    };
+  },
+
 
   // ---- 文档解析（OXR-1.0 / Docling） ----
 

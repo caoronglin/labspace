@@ -21,10 +21,12 @@ import {
 } from 'antd';
 import {
   CopyOutlined,
+  DownOutlined,
   ExportOutlined,
   RobotOutlined,
   SearchOutlined,
   StarFilled,
+  UpOutlined,
 } from '@ant-design/icons';
 import { DatabaseOutlined } from '@ant-design/icons';
 import PageShell from '../components/PageShell';
@@ -78,7 +80,7 @@ const PLATFORM_NATIVE_MODULES = [
   {
     title: '生物信息学习平台',
     path: '/bioinfo',
-    desc: '内置《Bioinformatics (3123214)》全 8 章 743 页原版课件、随堂自测、算法演算与 PTY 实训终端。',
+    desc: '内置《Bioinformatics (3123214)》全 8 章 746 页原版课件、随堂自测、算法演算与 PTY 实训终端。',
     tag: '8 章全套课程',
     Icon: BioNavIcon,
   },
@@ -97,6 +99,23 @@ export default function BioNav() {
   const [activeCat, setActiveCat] = useState<string>('all');
   const [keyword, setKeyword] = useState('');
   const [onlyRecommended, setOnlyRecommended] = useState(false);
+  // 窄屏默认只展开第一类，其余收成目录；搜索/筛选时全部展开。
+  const isNarrow = useMemo(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
+    [],
+  );
+  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(
+    () => new Set(isNarrow ? AWESOME_BIOINFO_CATEGORIES.slice(1).map((c) => c.id) : []),
+  );
+  const hasFilter = activeCat !== 'all' || Boolean(keyword.trim()) || onlyRecommended;
+  const toggleCategory = (id: string) => {
+    setCollapsedCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const totalCount = useMemo(
     () => AWESOME_BIOINFO_CATEGORIES.reduce((acc, c) => acc + c.items.length, 0),
@@ -150,7 +169,6 @@ export default function BioNav() {
   return (
     <PageShell
       title="生信资源导航"
-      description={`聚合本平台原生生信工作台与 Awesome-Bioinformatics-CN 精选开源目录（共收录 ${totalCount} 项工具与学习资源）`}
         extra={
           <Space wrap>
             <Button icon={<DatabaseOutlined />} onClick={() => navigate('/databases')}>
@@ -243,7 +261,7 @@ export default function BioNav() {
             <Space size={6}>
               <StarFilled style={{ color: palette.brand.amber500 }} />
               <Text>仅看精选推荐</Text>
-              <Switch size="small" checked={onlyRecommended} onChange={setOnlyRecommended} />
+              <Switch size="small" checked={onlyRecommended} onChange={setOnlyRecommended} aria-label="仅看精选推荐" />
             </Space>
             <Badge count={matchedCount} overflowCount={999} color={palette.brand.antBlue} />
           </Space>
@@ -275,17 +293,33 @@ export default function BioNav() {
         </Card>
       ) : (
         <Flex vertical gap={16}>
-          {filteredSections.map((cat) => (
+          {filteredSections.map((cat) => {
+            const collapsed = isNarrow && !hasFilter && collapsedCats.has(cat.id);
+            return (
             <Card
               key={cat.id}
               size="small"
               title={
                 <Space>
-                  <Text strong>{cat.title}</Text>
+                  <h2 className="bio-nav-category-title">{cat.title}</h2>
                   <Tag>{cat.items.length}</Tag>
                 </Space>
               }
+              extra={
+                isNarrow ? (
+                  <Button
+                    size="small"
+                    type="text"
+                    aria-expanded={!collapsed}
+                    icon={collapsed ? <DownOutlined /> : <UpOutlined />}
+                    onClick={() => toggleCategory(cat.id)}
+                  >
+                    {collapsed ? '展开' : '收起'}
+                  </Button>
+                ) : null
+              }
             >
+              {collapsed ? null : (
               <Row gutter={[12, 12]}>
                 {cat.items.map((item) => (
                   <Col xs={24} md={12} xl={8} key={`${cat.id}-${item.name}-${item.url}`}>
@@ -362,8 +396,10 @@ export default function BioNav() {
                   </Col>
                 ))}
               </Row>
+              )}
             </Card>
-          ))}
+            );
+          })}
         </Flex>
       )}
     </PageShell>

@@ -52,7 +52,7 @@ import { labSharedApi, type SharedMember } from '../services/labShared';
 import { errText } from '../utils/err';
 import { tokens } from '../theme/tokens';
 
-const { Paragraph, Text } = Typography;
+const { Text } = Typography;
 
 /** 状态与身份口径必须与后端一致（backend/app/lab_shared.py）。 */
 const STATUS_OPTIONS = ['在研', '暂休', '已出组'];
@@ -292,7 +292,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
     return (
       <PageShell
         title="组员共享文件"
-        description="导师与组员共用的目录：你的材料按学号归位，导师可直接查看与批注。"
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => void members.refetch()}>
             刷新
@@ -300,7 +299,7 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
         }
       >
         <Row gutter={[16, 16]}>
-          <Col xs={24} lg={14}>
+          <Col xs={24}>
             <Card
               title="我的目录"
               extra={
@@ -325,11 +324,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
                     <Text type="secondary">{mine.code}</Text>
                     <Tag color="blue">{mine.folder}</Tag>
                   </Space>
-                  <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                    你在这里可以<strong>查看</strong>和<strong>上传</strong>材料；
-                    目录结构由导师维护，不能自己新建子目录或改名；
-                    上传后 {data.deleteWithinHours} 小时内可以自己删除，超过就只能请导师处理。
-                  </Paragraph>
                   <Space wrap>
                     {(data.defaultFolders ?? []).map((f) => (
                       <Button
@@ -350,34 +344,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
               ) : (
                 <Empty description="导师还没有开通你的共享目录" />
               )}
-            </Card>
-          </Col>
-          <Col xs={24} lg={10}>
-            <Card title="说明">
-              <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                每位成员固定三个目录：01_组会汇报、02_论文、03_其他。
-              </Paragraph>
-              <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                导师拥有整棵树的查看、上传、下载、编辑权限，还能按需要自建目录。
-              </Paragraph>
-              {/* 两处材料区的分工，直接写出来 —— 用户最常问的就是
-                  「组会材料到底放哪」，而这两个地方以前互不相干。 */}
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginTop: 4 }}
-                title="组会材料放哪？"
-                description={
-                  <span>
-                    这里是你自己的材料区（长期保存）。
-                    如果材料是<b>按周提交到组会归档</b>，请走
-                    <Typography.Link style={{ marginInlineStart: 4 }} onClick={() => navigate('/meetings')}>
-                      组会汇报
-                    </Typography.Link>
-                    —— 那条按 ISO 周归档，导师逐周授权。
-                  </span>
-                }
-              />
             </Card>
           </Col>
         </Row>
@@ -482,13 +448,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
         onOk={() => editForm.submit()}
         destroyOnHidden
       >
-        <Alert
-          type="info"
-          showIcon
-          title="改名会同步重建目录"
-          description="目录名是「学号_姓名」，只改数据库会让名册和文件树对不上。改名为「已出组」只收回访问权，目录与文件全部保留。"
-          style={{ marginBottom: 12 }}
-        />
         <Form
           form={editForm}
           layout="vertical"
@@ -529,9 +488,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
         onOk={() => form.submit()}
         destroyOnHidden
       >
-        <Paragraph type="secondary">
-          目录会自动建成 <Text code>{'{学号}_{姓名}'}</Text>，并带上 01_组会汇报 / 02_论文 / 03_其他。
-        </Paragraph>
         <Form
           form={form}
           layout="vertical"
@@ -565,7 +521,6 @@ export default function SharedMembers({ embedded = false }: { embedded?: boolean
   return (
     <PageShell
       title="组员共享文件"
-      description="每位组员固定 01_组会汇报 / 02_论文 / 03_其他 三个目录；导师可自设更多，学生不可。"
     >
       {advisorBody}
     </PageShell>

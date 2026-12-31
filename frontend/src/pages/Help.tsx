@@ -82,7 +82,6 @@ export default function Help() {
     <Flex vertical gap={16} className="d509-enter">
       <PageHeader
         title="帮助中心"
-        description="快速上手、服务地图、常见问题与更新日志"
         extra={
           <>
             <Button icon={<CompassOutlined />} onClick={() => requestTour()}>
@@ -249,7 +248,7 @@ export default function Help() {
                           <Text strong style={{ fontSize: 13 }}>{it.label}</Text>
                         </Flex>
                         <Text type="secondary" style={{ fontSize: 12, minHeight: 32 }}>
-                          {it.hint ?? it.keywords?.slice(0, 2).join(' · ') ?? ' '}
+                          {it.hint ?? ' '}
                         </Text>
                       </Flex>
                     </Card>

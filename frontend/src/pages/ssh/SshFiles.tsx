@@ -170,7 +170,12 @@ export default function SshFiles({ sessionId }: { sessionId: string }) {
       <Table<SshFileEntry> rowKey="path" columns={columns} dataSource={entries} loading={loading} size="small" pagination={false} scroll={{ y: 420 }} onRow={(entry) => ({ onDoubleClick: () => openEntry(entry) })} />
 
       <Modal title="新建远程目录" open={mkdirOpen} onCancel={() => setMkdirOpen(false)} onOk={async () => {
-        const values = await folderForm.validateFields();
+        let values;
+        try {
+          values = await folderForm.validateFields();
+        } catch {
+          return;
+        }
         const target = joinPath(resolvedPath, String(values.name || '').trim());
         try {
           await sshApi.mkdir(sessionId, target);
@@ -190,7 +195,12 @@ export default function SshFiles({ sessionId }: { sessionId: string }) {
 
       <Modal title="重命名" open={renameValue !== null} onCancel={() => setRenameValue(null)} onOk={async () => {
         if (!renameValue) return;
-        const values = await renameForm.validateFields();
+        let values;
+        try {
+          values = await renameForm.validateFields();
+        } catch {
+          return;
+        }
         const target = joinPath(parentPath(renameValue), String(values.name || '').trim());
         try {
           await sshApi.rename(sessionId, renameValue, target);

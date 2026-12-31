@@ -49,7 +49,6 @@ export default function Lab() {
   return (
     <PageShell
       title="多维表格空间"
-      description="实验数据、样品台账与项目清单共用一套表格：表格 / 画廊 / 看板 / 日历视图，支持 CSV 导入导出与成员权限。"
       extra={
         <Space size={8} wrap>
           {isAdmin ? (

@@ -298,6 +298,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
                   </Typography.Text>
                 </Flex>
                 <Switch
+                  aria-label="启用 Magpie 模型转发"
                   checked={value.enabled}
                   onChange={(checked) => updateField('enabled', checked)}
                 />
@@ -323,6 +324,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
                   </Typography.Text>
                 </Flex>
                 <Switch
+                  aria-label="隐私过滤模式（Privacy Masking）"
                   checked={pm.enabled}
                   onChange={(checked) => updatePrivacy('enabled', checked)}
                 />
@@ -348,6 +350,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
                   </Typography.Text>
                 </Flex>
                 <Switch
+                  aria-label="Fail-Closed 阻断保护"
                   checked={pm.fail_closed}
                   disabled={!pm.enabled}
                   onChange={(checked) => updatePrivacy('fail_closed', checked)}
@@ -443,6 +446,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
             <Space size={6}>
               <Switch
                 size="small"
+                aria-label="过滤密钥/口令/DSN"
                 checked={pm.mask_secrets}
                 disabled={!pm.enabled}
                 onChange={(checked) => updatePrivacy('mask_secrets', checked)}
@@ -452,6 +456,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
             <Space size={6}>
               <Switch
                 size="small"
+                aria-label="过滤邮箱/手机/证件/IP"
                 checked={pm.mask_pii}
                 disabled={!pm.enabled}
                 onChange={(checked) => updatePrivacy('mask_pii', checked)}
@@ -461,6 +466,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
             <Space size={6}>
               <Switch
                 size="small"
+                aria-label="自动注入占位符保留提示词"
                 checked={pm.inject_agent_hint}
                 disabled={!pm.enabled}
                 onChange={(checked) => updatePrivacy('inject_agent_hint', checked)}
@@ -470,6 +476,7 @@ export default function MagpieGatewayCard({ value, onChange }: Props) {
             <Space size={6}>
               <Switch
                 size="small"
+                aria-label="关闭 Magpie 遥测与自动更新"
                 checked={value.telemetry_opt_out}
                 onChange={(checked) => updateField('telemetry_opt_out', checked)}
               />

@@ -4,6 +4,7 @@ import { Button, Card, Input, Select, Space, Table, Tooltip, Typography } from '
 import type { TableColumnsType } from 'antd';
 import { DownloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { api } from '../../services/api';
+import { activityActionText, activityTargetText } from '../../app/labels';
 
 interface AuditRow {
   id: string;
@@ -62,13 +63,26 @@ export default function AdminAuditPage() {
       title: '动作',
       dataIndex: 'action',
       width: 180,
-      render: (v?: string | null) => <span className="bio-mono">{v || '-'}</span>,
+      render: (v?: string | null) => (
+        <Tooltip title={v || undefined}>
+          <span>{v ? activityActionText(v) : '-'}</span>
+        </Tooltip>
+      ),
     },
     {
       title: '目标类型',
       dataIndex: 'targetType',
       width: 140,
-      render: (v?: string | null) => v || '-',
+      render: (v?: string | null) => {
+        const label = activityTargetText(v);
+        return label ? (
+          <Tooltip title={v || undefined}>
+            <span>{label}</span>
+          </Tooltip>
+        ) : (
+          <span>-</span>
+        );
+      },
     },
     {
       title: '目标 ID',
@@ -127,8 +141,7 @@ export default function AdminAuditPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">审计日志</h2>
-          <p className="bio-page-subtitle">记录平台关键操作，共 {rows.length} 条（当前查询结果）</p>
+          <h1 className="bio-page-title">审计日志</h1>
         </div>
       </div>
 

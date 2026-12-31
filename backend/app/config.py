@@ -17,6 +17,17 @@ def _list(name: str, default: str = "") -> list[str]:
     return [x.strip() for x in raw.split(",") if x.strip()]
 
 
+def _env_int(name: str, default: int) -> int:
+    """读取整数环境变量；格式错误时回退默认值，避免导入配置即崩溃。"""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
 def _positive_int(name: str, default: int, maximum: int = 512) -> int:
     """读取有正数边界的配置；写错时保留可用默认值而不是让服务启动失败。"""
     raw = os.getenv(name)
@@ -37,7 +48,7 @@ DEFAULT_ALLOWED_HOSTS = "192.0.2.10,198.51.100.71,127.0.0.1,localhost"
 class Settings:
     # 会话
     session_secret: str = os.getenv("LABSPACE_SESSION_SECRET", "")
-    session_hours: int = int(os.getenv("LABSPACE_SESSION_HOURS", "8"))
+    session_hours: int = _env_int("LABSPACE_SESSION_HOURS", 8)
     cookie_name: str = os.getenv("LABSPACE_COOKIE_NAME", "labspace_session")
     csrf_cookie: str = os.getenv("LABSPACE_CSRF_COOKIE", "labspace_csrf")
     cookie_secure: bool = _bool("LABSPACE_COOKIE_SECURE", False)
@@ -71,7 +82,7 @@ class Settings:
 
     # 账号数据库（沿用原 Casdoor PostgreSQL 库；Casdoor 容器已下线，数据保留）
     casdoor_db_host: str = os.getenv("CASDOOR_DB_HOST", "lab-postgres")
-    casdoor_db_port: int = int(os.getenv("CASDOOR_DB_PORT", "5432"))
+    casdoor_db_port: int = _env_int("CASDOOR_DB_PORT", 5432)
     casdoor_db_name: str = os.getenv("CASDOOR_DB_NAME", "casdoor")
     casdoor_db_user: str = os.getenv("CASDOOR_DB_USER", "")
     casdoor_db_password: str = os.getenv("CASDOOR_DB_PASSWORD", "")
@@ -92,14 +103,14 @@ class Settings:
 
     # 文件根目录（受控保存）
     users_root: str = os.getenv("LABSPACE_USERS_ROOT", "/srv/lab/users")
-    max_upload_bytes: int = int(os.getenv("LABSPACE_MAX_UPLOAD_BYTES", str(2 * 1024 * 1024)))
+    max_upload_bytes: int = _env_int("LABSPACE_MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
 
     # 允许的前端来源（CSRF 之外的第二道校验）
     allowed_origins: list[str] = field(default_factory=lambda: _list("LABSPACE_ALLOWED_ORIGINS", "http://portal.lab.example,http://127.0.0.1,http://localhost"))
 
     # 服务健康检查开关
     enable_health: bool = _bool("LABSPACE_ENABLE_HEALTH", True)
-    health_ttl: int = int(os.getenv("LABSPACE_HEALTH_TTL", "30"))
+    health_ttl: int = _env_int("LABSPACE_HEALTH_TTL", 30)
 
     # Go 核心（LabGo）：服务目录、健康检查、内嵌探测的权威实现
     labgo_base: str = os.getenv("LABSPACE_LABGO_BASE", "http://10.89.0.1:8122").strip().rstrip("/")
@@ -131,20 +142,20 @@ class Settings:
     # 生信工具独立服务：科学计算依赖太重，单独成容器，门户只做代理
     biotools_url: str = os.getenv("LABSPACE_BIOTOOLS_URL", "http://biotools:8133").rstrip("/")
     latex_root: str = os.getenv("LABSPACE_LATEX_ROOT", "/srv/labdata/latex")
-    latex_timeout: int = int(os.getenv("LABSPACE_LATEX_TIMEOUT", "120"))
+    latex_timeout: int = _env_int("LABSPACE_LATEX_TIMEOUT", 120)
 
     # 旧 pi 网关兼容配置（运行时默认走 AgentScope；仅为旧客户端显式选择保留）。
     agent_gateway: str = os.getenv("LABSPACE_AGENT_GATEWAY", "http://10.89.0.1:8110").strip().rstrip("/")
     agent_token: str = os.getenv("LABSPACE_AGENT_TOKEN", "")
     agent_default_model: str = os.getenv("LABSPACE_AGENT_DEFAULT_MODEL", "minimax-cn/MiniMax-M3.1-Flash")
-    agent_stream_timeout: int = int(os.getenv("LABSPACE_AGENT_STREAM_TIMEOUT", "600"))
+    agent_stream_timeout: int = _env_int("LABSPACE_AGENT_STREAM_TIMEOUT", 600)
     # SiliconFlow SystemOne 快速决策模型（未配置密钥时自动降级为本地规则）
     siliconflow_base: str = os.getenv("LABSPACE_SILICONFLOW_BASE", "https://api.siliconflow.cn").rstrip("/")
     siliconflow_key: str = os.getenv("LABSPACE_SILICONFLOW_KEY", "")
     systemone_model: str = os.getenv("LABSPACE_SYSTEMONE_MODEL", "Kev-4b")
     # 内部服务令牌（MCP 工具等可信内部调用使用 X-Lab-Service-Token 头）
     service_token: str = os.getenv("LABSPACE_SERVICE_TOKEN", "")
-    # 宿主机运维服务（兼容旧配置；lab-oidc-sync 已下线，当前仅 restic 快照删除使用）。
+    # 宿主机运维代理（ops/ops-agent.py，lab-ops.service）：后台任务与 restic 快照删除。
     # 只用于必须在本机 root 环境执行的动作（目前是 restic 快照删除）。
     oidc_sync_url: str = os.getenv("LABSPACE_OIDC_SYNC_URL", "").rstrip("/")
     # 宿主机定时采集的 Podman 只读容器状态快照路径（严禁挂载容器 socket）

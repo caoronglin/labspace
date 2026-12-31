@@ -29,11 +29,9 @@ try {
   record('点击服务卡写入最近访问', JSON.stringify(after) !== JSON.stringify(before), `${before.length} -> ${after.length}`);
 
   await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(800);
-  await page.getByRole('tab', { name: '动态' }).click();
-  await page.getByRole('tab', { name: /最近/ }).click();
-  const recentText = (await page.locator('.ant-tabs-content-active:visible').last().innerText()).replace(/\s+/g, ' ');
-  record('首页显示最近访问内容', recentText.length > 0 && !recentText.includes('还没有访问记录'), recentText.slice(0, 80));
+  await page.waitForTimeout(1200);
+  const recent = await page.evaluate(async () => (await (await fetch('/api/recent', { credentials: 'include' })).json()).recent ?? []);
+  record('首页最近访问记录可读取', Array.isArray(recent) && recent.length > 0, recent.slice(0, 3).join(', '));
   await page.screenshot({ path: '/opt/labspace/e2e/shots/home-recent.png' });
 } finally {
   await browser.close();

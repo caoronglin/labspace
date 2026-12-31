@@ -11,6 +11,7 @@ import {
   detectPreviewKind,
   fetchAuthorizedBlob,
   fileDownloadUrl,
+  fileViewUrl,
   parseDelimitedText,
   type NativePreviewKind,
   type ParsedDelimitedTable,
@@ -30,11 +31,13 @@ type Props = {
   id: string;
   name: string;
   onUnsupported: () => void;
+  /** 是否允许下载原文件；共享目录中只读预览时为 false。 */
+  canDownload?: boolean;
 };
 
 const MAX_TEXT_PREVIEW_CHARS = 200_000;
 
-export default function OpenFilePreview({ id, name, onUnsupported }: Props) {
+export default function OpenFilePreview({ id, name, onUnsupported, canDownload = true }: Props) {
   const { message } = App.useApp();
   const [state, setState] = useState<PreviewState>({ phase: 'loading' });
   const unsupportedRef = useRef(onUnsupported);
@@ -43,7 +46,7 @@ export default function OpenFilePreview({ id, name, onUnsupported }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     let createdObjectUrl = '';
-    const url = fileDownloadUrl(id);
+    const url = fileViewUrl(id);
     const initialKind: NativePreviewKind = detectPreviewKind(name);
 
     if (initialKind === 'pdf') {
@@ -117,7 +120,15 @@ export default function OpenFilePreview({ id, name, onUnsupported }: Props) {
   }
 
   if (state.phase === 'pdf') {
-    return <PdfViewer src={state.src} name={name} height="min(66vh, 640px)" />;
+    return (
+      <PdfViewer
+        src={state.src}
+        name={name}
+        height="min(66vh, 640px)"
+        canDownload={canDownload}
+        downloadHref={fileDownloadUrl(id)}
+      />
+    );
   }
 
   if (state.phase === 'image') {

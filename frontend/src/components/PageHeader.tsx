@@ -20,7 +20,7 @@ export default function PageHeader({
   return (
     <Flex align="flex-start" justify="space-between" wrap gap={14} className="d509-page-header">
       <Flex vertical gap={4} style={{ flex: '1 1 360px', minWidth: 0 }}>
-        <Typography.Title level={3} style={{ margin: 0, fontSize: 20, lineHeight: 1.32, letterSpacing: '-0.25px' }}>
+        <Typography.Title level={1} style={{ margin: 0, fontSize: 22, lineHeight: 1.3, letterSpacing: '-0.4px', fontWeight: 660 }}>
           {title}
         </Typography.Title>
         {description ? (
@@ -33,7 +33,12 @@ export default function PageHeader({
         ) : null}
       </Flex>
       {extra ? (
-        <Flex gap={8} align="center" wrap style={{ flexShrink: 0, paddingTop: 2 }}>
+        <Flex
+          gap={8}
+          align="center"
+          wrap
+          style={{ flexShrink: 1, paddingTop: 2, maxWidth: '100%', minWidth: 0 }}
+        >
           {extra}
         </Flex>
       ) : null}

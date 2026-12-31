@@ -19,8 +19,8 @@ import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { datasetCategoryText } from '../app/labels';
 import type { DatasetSummary } from '../services/api';
-import { useAuth } from '../app/AuthContext';
 
 const VISIBILITY_META: Record<string, { color: string; label: string }> = {
   public: { color: 'green', label: '公开' },
@@ -43,7 +43,6 @@ function formatBytes(bytes?: number): string {
 
 export default function DatasetsPage() {
   const [searchParams] = useSearchParams();
-  const { isAdmin, isReviewer } = useAuth();
   const [keyword, setKeyword] = useState(searchParams.get('keyword') ?? '');
   const [category, setCategory] = useState<string>('all');
   const [detail, setDetail] = useState<DatasetSummary | null>(null);
@@ -59,9 +58,9 @@ export default function DatasetsPage() {
   });
 
   const courseMap = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { code: string; title: string }>();
     (coursesQuery.data?.items ?? []).forEach((course) => {
-      map.set(course.id, `${course.code} ${course.title}`);
+      map.set(course.id, { code: course.code, title: course.title });
     });
     return map;
   }, [coursesQuery.data]);
@@ -90,6 +89,7 @@ export default function DatasetsPage() {
       title: '名称',
       dataIndex: 'name',
       key: 'name',
+      width: 230,
       render: (value: string, record) => (
         <Space orientation="vertical" size={0}>
           <Typography.Text strong>{value}</Typography.Text>
@@ -103,35 +103,35 @@ export default function DatasetsPage() {
       title: '物种',
       dataIndex: 'organism',
       key: 'organism',
-      width: 140,
+      width: 130,
       render: (value?: string) => value ?? '-',
     },
     {
       title: '测序技术',
       dataIndex: 'technology',
       key: 'technology',
-      width: 150,
+      width: 100,
       render: (value?: string) => value ?? '-',
     },
     {
       title: '格式',
       dataIndex: 'fileFormat',
       key: 'fileFormat',
-      width: 100,
+      width: 86,
       render: (value?: string) => (value ? <Tag>{value}</Tag> : '-'),
     },
     {
       title: '参考版本',
       dataIndex: 'referenceVersion',
       key: 'referenceVersion',
-      width: 140,
+      width: 110,
       render: (value?: string) => value ?? '-',
     },
     {
       title: '大小',
       dataIndex: 'sizeBytes',
       key: 'sizeBytes',
-      width: 110,
+      width: 88,
       align: 'right',
       render: (value?: number) => formatBytes(value),
     },
@@ -139,28 +139,31 @@ export default function DatasetsPage() {
       title: '可见性',
       dataIndex: 'visibility',
       key: 'visibility',
-      width: 110,
+      width: 78,
       render: (value: string) => {
         const meta = VISIBILITY_META[value] ?? { color: 'default', label: value };
         return <Tag color={meta.color}>{meta.label}</Tag>;
       },
     },
     {
-      title: '课程绑定',
+      title: '绑定课程',
       dataIndex: 'courseId',
       key: 'courseId',
-      width: 180,
-      render: (value?: string | null) =>
-        value ? (
-          <Tag color="cyan">{courseMap.get(value) ?? value}</Tag>
-        ) : (
-          <Typography.Text type="secondary">未绑定</Typography.Text>
-        ),
+      width: 140,
+      render: (value?: string | null) => {
+        if (!value) return <Typography.Text type="secondary">未绑定</Typography.Text>;
+        const bound = courseMap.get(value);
+        return (
+          <Tag color="cyan" title={bound ? `${bound.code} ${bound.title}` : value}>
+            {bound?.code ?? value}
+          </Tag>
+        );
+      },
     },
     {
       title: '操作',
       key: 'action',
-      width: 100,
+      width: 68,
       fixed: 'right',
       render: (_: unknown, record) => (
         <Button size="small" type="link" onClick={() => setDetail(record)}>
@@ -175,20 +178,8 @@ export default function DatasetsPage() {
       <div className="bio-page-header">
         <div>
           <h1 className="bio-page-title">数据集中心</h1>
-          <p className="bio-page-subtitle">
-            课程与实验使用的共享数据集（raw / reference / annotation / databases），均为只读资源。
-          </p>
         </div>
       </div>
-
-      {isAdmin || isReviewer ? (
-        <Alert
-          type="info"
-          showIcon
-          title="教师 / 管理员视图：数据集为只读共享资源"
-          description="数据集内容由课程管理员统一维护，学生仅可浏览与下载，不能在此页面修改或删除。"
-        />
-      ) : null}
 
       <Card
         size="small"
@@ -207,7 +198,7 @@ export default function DatasetsPage() {
               onChange={(value) => setCategory(String(value))}
               options={[
                 { value: 'all', label: '全部分类' },
-                ...categories.map((item) => ({ value: item, label: item })),
+                ...categories.map((item) => ({ value: item, label: datasetCategoryText(item) })),
               ]}
             />
           </Space>
@@ -237,7 +228,7 @@ export default function DatasetsPage() {
             size="small"
             columns={columns}
             dataSource={rows}
-            scroll={{ x: 1180 }}
+            scroll={{ x: 1010 }}
             pagination={{ pageSize: 10, showSizeChanger: true, showTotal: (total) => `共 ${total} 个` }}
             expandable={{
               expandedRowRender: (record) => (
@@ -280,7 +271,7 @@ export default function DatasetsPage() {
             <Descriptions.Item label="标识">
               <span className="bio-mono">{detail.slug}</span>
             </Descriptions.Item>
-            <Descriptions.Item label="分类">{detail.category ?? '-'}</Descriptions.Item>
+            <Descriptions.Item label="分类">{detail.category ? datasetCategoryText(detail.category) : '-'}</Descriptions.Item>
             <Descriptions.Item label="物种">{detail.organism ?? '-'}</Descriptions.Item>
             <Descriptions.Item label="测序技术">{detail.technology ?? '-'}</Descriptions.Item>
             <Descriptions.Item label="文件格式">{detail.fileFormat ?? '-'}</Descriptions.Item>
@@ -293,7 +284,12 @@ export default function DatasetsPage() {
             <Descriptions.Item label="大小">{formatBytes(detail.sizeBytes)}</Descriptions.Item>
             <Descriptions.Item label="文件数">{detail.fileCount ?? '-'}</Descriptions.Item>
             <Descriptions.Item label="课程">
-              {detail.courseId ? courseMap.get(detail.courseId) ?? detail.courseId : '未绑定'}
+              {detail.courseId
+                ? (() => {
+                    const bound = courseMap.get(detail.courseId);
+                    return bound ? `${bound.code} ${bound.title}` : detail.courseId;
+                  })()
+                : '未绑定'}
             </Descriptions.Item>
             <Descriptions.Item label="存储路径" span={2}>
               <span className="bio-mono">{detail.path}</span>

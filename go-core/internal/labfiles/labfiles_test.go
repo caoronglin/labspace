@@ -741,10 +741,9 @@ func TestPersonalShareWritableGrantsEditRights(t *testing.T) {
 	if !reg.CanPath(recipient, "users", "student01/maize.fa/new.txt", "create") {
 		t.Fatal("writable share did not grant create inside the shared directory")
 	}
-	// 共享出去的路径允许接收方删除：物理上只有一份，删除是全局的
-	// （owner 那份也会消失），因此共享出去的条目必须有 delete 权限。
-	if !reg.CanPath(recipient, "users", "student01/maize.fa", "delete") {
-		t.Fatal("shared file must be deletable by the recipient")
+	// 删除权始终属于 owner：可编辑共享只允许移动/改名/上传，不能删除原文件。
+	if reg.CanPath(recipient, "users", "student01/maize.fa", "delete") {
+		t.Fatal("shared file must not be deletable by the recipient")
 	}
 	if reg.CanPath(recipient, "users", "student01", "create") {
 		t.Fatal("writable share escaped the shared path")
@@ -1408,12 +1407,12 @@ func TestVisibleFillsDirSizeFromOwnSourceOnly(t *testing.T) {
 	t.Fatal("home directory not visible")
 }
 
-// 共享文件的删除必须"全局生效"：接收方删了，owner 那份也没了（同一个物理文件），
-// 并且这一路径上的共享授权要一起撤掉，不能留下"共享给某人但点开 404"的幽灵条目。
-func TestSharedFileDeletePropagatesToOwner(t *testing.T) {
+// 共享文件的删除权只属于 owner：接收方删除必须被拒绝，
+// owner 删除后物理文件与共享授权一起清理，不留下"共享给某人但点开 404"的幽灵条目。
+func TestSharedFileDeleteStaysWithOwner(t *testing.T) {
 	root := writeTree(t)
 	aclPath := filepath.Join(t.TempDir(), "acl.json")
-	reg := NewWithACL(root, acl(), aclPath)
+	reg := NewWithACL(root, aclWritable(), aclPath)
 	if err := reg.Scan(); err != nil {
 		t.Fatal(err)
 	}
@@ -1435,26 +1434,31 @@ func TestSharedFileDeletePropagatesToOwner(t *testing.T) {
 	if !reg.CanPath(recipient, "users", "student01/maize.fa", "read") {
 		t.Fatal("recipient cannot read the shared file")
 	}
-	// 接收方可以删除（删除即全局删除）
-	if _, err := reg.Trash(recipient, shared.ID); err != nil {
-		t.Fatalf("recipient delete failed: %v", err)
+	// 接收方不能删除共享文件，owner 的文件必须保留
+	if _, err := reg.Trash(recipient, shared.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("recipient delete must be forbidden, got %v", err)
 	}
-	// owner 那份也没了：物理文件只有一个
+	if _, ok := reg.lookup("users", "student01/maize.fa"); !ok {
+		t.Fatal("owner file disappeared after recipient delete attempt")
+	}
+	// owner 自己删除：物理文件与共享授权一起清理
+	if _, err := reg.Trash(owner, shared.ID); err != nil {
+		t.Fatalf("owner delete failed: %v", err)
+	}
 	if _, ok := reg.lookup("users", "student01/maize.fa"); ok {
-		t.Fatal("owner copy still present after recipient deleted it")
+		t.Fatal("file still indexed after owner deleted it")
 	}
 	if _, statErr := os.Stat(filepath.Join(root, "users", "student01", "maize.fa")); !os.IsNotExist(statErr) {
-		t.Fatal("file still on disk after delete")
+		t.Fatal("file still on disk after owner delete")
 	}
-	// 共享授权也要撤掉：不能再有人"共享给我"一个已删除的文件
 	if reg.CanPath(recipient, "users", "student01/maize.fa", "read") {
 		t.Fatal("share grant survived the deletion")
 	}
 }
 
-func TestShareGrantAllowsDeleteForRecipient(t *testing.T) {
+func TestShareGrantDoesNotAllowDeleteForRecipient(t *testing.T) {
 	aclPath := filepath.Join(t.TempDir(), "acl.json")
-	reg := NewWithACL(writeTree(t), acl(), aclPath)
+	reg := NewWithACL(writeTree(t), aclWritable(), aclPath)
 	if err := reg.Scan(); err != nil {
 		t.Fatal(err)
 	}
@@ -1463,8 +1467,8 @@ func TestShareGrantAllowsDeleteForRecipient(t *testing.T) {
 	if _, err := reg.SetPersonalShare(owner, "maize.fa", []string{"student02"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if !reg.CanPath(recipient, "users", "student01/maize.fa", "delete") {
-		t.Fatal("recipient must be able to delete a shared file (delete is global)")
+	if reg.CanPath(recipient, "users", "student01/maize.fa", "delete") {
+		t.Fatal("recipient must not be able to delete a shared file")
 	}
 }
 
@@ -1518,5 +1522,59 @@ func TestVisibleUnderWritePressureDoesNotDeadlock(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		close(done)
 		t.Fatal("Visible 在写压力下死锁（递归 RLock）")
+	}
+}
+
+// 全站默认去重：共享源（非 users）相同内容共享同一物理块；个人文件明确不去重。
+func TestUploadDedupSharedSourcesButNotPersonal(t *testing.T) {
+	root := writeTree(t)
+	reg := New(root, ACL{Identities: map[string][]Scope{
+		"student01@local": {
+			{Source: "public", View: true, Download: true, Create: true, Modify: true, Delete: true},
+			{Source: "users", Path: "student01", View: true, Download: true, Create: true, Modify: true, Delete: true},
+		},
+	}})
+	if err := reg.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{UserID: "student01@local", Email: "student01@local"}
+	body := []byte("same-content-for-dedup")
+	upload := func(source, dir, name string) Entry {
+		t.Helper()
+		e, err := reg.WriteFile(id, source, dir, name, bytes.NewReader(body), false)
+		if err != nil {
+			t.Fatalf("upload %s/%s: %v", source, name, err)
+		}
+		return e
+	}
+	a := upload("public", "", "dup-a.txt")
+	b := upload("public", "", "dup-b.txt")
+	pa := filepath.Join(root, "public", a.Path)
+	pb := filepath.Join(root, "public", b.Path)
+	ia, err := os.Stat(pa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ib, err := os.Stat(pb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(ia, ib) {
+		t.Fatal("shared source uploads with identical content were not deduplicated")
+	}
+	u1 := upload("users", "student01", "dup-1.txt")
+	u2 := upload("users", "student01", "dup-2.txt")
+	pu1 := filepath.Join(root, "users", u1.Path)
+	pu2 := filepath.Join(root, "users", u2.Path)
+	iu1, err := os.Stat(pu1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iu2, err := os.Stat(pu2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(iu1, iu2) {
+		t.Fatal("personal files must not be deduplicated")
 	}
 }

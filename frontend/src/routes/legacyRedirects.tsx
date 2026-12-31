@@ -31,6 +31,8 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { from: '/translation', to: '/translate', note: '文本翻译并入翻译中心页签' },
   { from: '/agent/hub', to: '/agent?mode=hub', note: '能力中心并入 /agent' },
   { from: '/network', to: '/start', note: '网络自检并入 /start 的服务状态区' },
+  { from: '/colors', to: '/plot', note: '配色搭配并入 PlotStudio 配色弹窗' },
+  { from: '/papers', to: '/literature', note: '每日论文并入科研文献检索页签' },
   { from: '/index.html', to: '/', note: '静态站点时代的首屏地址' },
 ];
 

@@ -43,6 +43,10 @@ def pg() -> Iterator[Any]:
         cur.execute("DROP DOMAIN IF EXISTS public.vector")
         # pgvector 不一定装得上，用文本域顶替 embedding 列，保证 DDL 能整体跑通
         cur.execute("CREATE DOMAIN public.vector AS text")
+        # 测试库角色与生产库不同：先建 schema 并授予迁移中的 SET ROLE 所需权限，
+        # 避免「必须能够 SET ROLE labspace / 对模式 labspace 权限不足」导致整份测试 ERROR。
+        cur.execute("CREATE SCHEMA IF NOT EXISTS labspace")
+        cur.execute("GRANT ALL ON SCHEMA labspace TO labspace, CURRENT_USER")
         # SAFETY: DDL 来自仓库内的 migrations/*.sql（编译期常量文件），
         # 不含任何运行期输入，也没有占位符可参数化。先绑到局部变量，
         # 是为了让静态分析看到「这是常量拼接结果」而不是未知函数的返回值。

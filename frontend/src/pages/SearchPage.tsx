@@ -70,19 +70,24 @@ export default function SearchPage() {
     return list.length ? list.map((s) => ({ value: s })) : hot.map((s) => ({ value: s }));
   }, [suggestData]);
 
-  const update = (next: Record<string, string | number | undefined>) => {
+  const update = (
+    next: Record<string, string | number | undefined>,
+    options: { replace?: boolean } = {},
+  ) => {
     const search = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) {
       if (v === undefined || v === '') search.delete(k);
       else search.set(k, String(v));
     }
-    setParams(search, { replace: true });
+    // 切范围/分类/翻页用 replace，避免每点一次就多一条历史；
+    // 提交新检索词则入栈，浏览器后退能回到上一组结果。
+    setParams(search, { replace: options.replace ?? true });
   };
 
   const submit = (v: string) => {
     const q = v.trim();
     setInput(q);
-    update({ q, categories: category, scope, page: 1 });
+    update({ q, categories: category, scope, page: 1 }, { replace: false });
   };
 
   const results = data?.results ?? [];
@@ -90,6 +95,7 @@ export default function SearchPage() {
   return (
     <Flex vertical gap={16} className="d509-enter">
       <Card size="small" styles={{ body: { padding: 16 } }}>
+        <h1 className="d509-page-title" style={{ marginBottom: 12 }}>全站搜索</h1>
         <Flex gap={10} wrap align="center">
           <AutoComplete
             options={options}
@@ -103,7 +109,7 @@ export default function SearchPage() {
               size="large"
               allowClear
               enterButton={
-                <span>
+                <span aria-label="搜索">
                   <SearchOutlined /> 搜索
                 </span>
               }
@@ -136,7 +142,7 @@ export default function SearchPage() {
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               热门：
             </Typography.Text>
-            {suggestData!.hot.slice(0, 10).map((h) => (
+            {(suggestData?.hot ?? []).slice(0, 10).map((h) => (
               <Tag
                 key={h}
                 variant="filled"

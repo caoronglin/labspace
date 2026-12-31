@@ -38,7 +38,6 @@ import {
   Select,
   Skeleton,
   Slider,
-  Statistic,
   Steps,
   Tag,
   Timeline,
@@ -52,7 +51,6 @@ import {
   EllipsisOutlined,
   FlagOutlined,
   PlusOutlined,
-  QuestionCircleOutlined,
   RocketOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
@@ -60,6 +58,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, type WorkbenchPlan } from '../../services/api';
 import { errText } from '../../utils/err';
+import { WorkbenchStatStrip } from './WorkbenchShared';
 
 /* ------------------------------------------------------------------ 词典 */
 
@@ -130,11 +129,9 @@ function TimeRange({ plan }: { plan: WorkbenchPlan }) {
   const created = plan.created_at ? dayjs(plan.created_at).format('YYYY/MM/DD') : '未记录';
   const due = plan.due_date ? dayjs(plan.due_date).format('YYYY/MM/DD') : '未设定';
   return (
-    <Tooltip title="创建时间是计划建档时间（不可编辑）；截止日期可在编辑里调整">
-      <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-        创建于 {created} → 截止 {due}
-      </span>
-    </Tooltip>
+    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+      创建于 {created} → 截止 {due}
+    </span>
   );
 }
 
@@ -485,7 +482,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
   const renderCurrent = () => {
     if (!current) {
       return (
-        <Card size="small" title="当前阶段" variant="outlined" className="d509-card">
+        <Card size="small" title="当前阶段" variant="outlined" className="d509-card wb-panel-card">
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有计划，先定一个方向" >
             {emptyAction}
           </Empty>
@@ -497,7 +494,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
         size="small"
         title="当前阶段"
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Tag variant="filled" style={{ margin: 0 }}>
             {kindCn(current.kind)}
@@ -522,24 +519,12 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
             items={[
               {
                 key: 'owner',
-                label: (
-                  <Tooltip title="计划按账号归属，这里的负责人就是当前登录用户">
-                    <span>
-                      负责人 <QuestionCircleOutlined style={{ fontSize: 11, opacity: 0.6 }} />
-                    </span>
-                  </Tooltip>
-                ),
+                label: '负责人',
                 children: owner,
               },
               {
                 key: 'created',
-                label: (
-                  <Tooltip title="创建时间是计划建档时间，不是可编辑的开始日期">
-                    <span>
-                      创建时间 <QuestionCircleOutlined style={{ fontSize: 11, opacity: 0.6 }} />
-                    </span>
-                  </Tooltip>
-                ),
+                label: '创建时间',
                 children: current.created_at
                   ? dayjs(current.created_at).format('YYYY-MM-DD HH:mm')
                   : '未记录',
@@ -641,7 +626,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
   const renderMilestones = () => {
     if (milestones.length === 0) {
       return (
-        <Card size="small" title="关键里程碑" variant="outlined" className="d509-card">
+        <Card size="small" title="关键里程碑" variant="outlined" className="d509-card wb-panel-card">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description="还没有阶段计划"
@@ -660,7 +645,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
         size="small"
         title="关键里程碑"
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             共 {milestones.length} 个
@@ -727,7 +712,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
           size="small"
           title="待办清单"
           variant="outlined"
-          className="d509-card"
+          className="d509-card wb-panel-card"
           extra={
             <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
               新建计划
@@ -745,7 +730,7 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
         size="small"
         title="待办清单"
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Flex gap={8} align="center">
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -763,7 +748,8 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
               <Card
                 size="small"
                 variant="outlined"
-                styles={{ body: { padding: 12 } }}
+                className="wb-item-card"
+                styles={{ body: { padding: 14 } }}
                 style={{ height: '100%' }}
               >
                 <Flex vertical gap={8} style={{ height: '100%' }}>
@@ -884,24 +870,21 @@ export default function PlanPanel({ owner }: PlanPanelProps) {
   };
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 头部：概览 + 新建 */}
-      <Flex gap={12} align="center" justify="space-between" wrap>
-        <Flex gap={24} align="center" wrap>
-          <Statistic title="计划总数" value={stats.total} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="进行中" value={stats.active} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="里程碑" value={stats.milestones} styles={{ content: { fontSize: 22 } }} />
-          <Statistic
-            title="平均进度"
-            value={stats.avg}
-            suffix="%"
-            styles={{ content: { fontSize: 22 } }}
-          />
-        </Flex>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
-          新建计划
-        </Button>
-      </Flex>
+      <WorkbenchStatStrip
+        items={[
+          { label: '计划总数', value: stats.total },
+          { label: '进行中', value: stats.active, tone: 'primary' },
+          { label: '里程碑', value: stats.milestones },
+          { label: '平均进度', value: stats.avg, suffix: '%', tone: 'success' },
+        ]}
+        action={(
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+            新建计划
+          </Button>
+        )}
+      />
 
       {/* ------------------------------------------------ 错误态 */}
       {error ? (

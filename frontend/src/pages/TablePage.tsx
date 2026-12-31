@@ -17,7 +17,6 @@ export default function TablePage({
     selectedRowKeys,
     editingRow,
     fields,
-    hasPeopleField,
     updateMemberMutation,
     createKind,
     rowMutation,
@@ -86,7 +85,6 @@ export default function TablePage({
     <PageShell
       embedded={embedded}
       title="多维表格"
-      description="结构化记录实验数据：多视图（表格 / 画廊 / 看板 / 日历 / 表单）、视图级筛选与排序、按字段类型编辑、批量操作、CSV 导入导出、系统人员指派与工作区共享。"
       extra={
         <Space wrap>
           <Button
@@ -232,11 +230,6 @@ export default function TablePage({
               ) : null}
             </Flex>
           ))}
-          {hasPeopleField ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              人员字段关联「系统人员（自动同步）」表，账号目录变更后会自动更新；指派仅用于标记负责人。
-            </Typography.Text>
-          ) : null}
           <Form
             key={fieldFormKey}
             layout="inline"
@@ -304,9 +297,6 @@ export default function TablePage({
         size={narrow ? "100%" : 520}
       >
         <Flex vertical gap={16}>
-          <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-            个人空间默认仅自己可见；邀请成员后即成为共享工作区。管理员可管理成员权限，只读成员不能修改数据。
-          </Typography.Paragraph>
           <Flex gap={8} wrap>
             <Input
               placeholder="成员邮箱"

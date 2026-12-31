@@ -62,7 +62,7 @@ func civilDay(t time.Time) int64 {
 	return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, time.UTC).Unix() / 86400
 }
 
-// parseWeekFolder 解析周目录名，返回可比较的序号（例如 2026-W48 → 202648）。
+// parseWeekFolder 解析周目录名，返回 year*100+week 编码（例如 2026-W48 → 202648）。
 func parseWeekFolder(name string) (int, bool) {
 	m := weekFolderRE.FindStringSubmatch(name)
 	if m == nil {
@@ -79,6 +79,13 @@ func parseWeekFolder(name string) (int, bool) {
 		return 0, false
 	}
 	return year*100 + week, true
+}
+
+// weekStartDay 返回某个周目录名所代表那一周的周一（UTC 天序号）。
+// 第 1 周定义为包含 1 月 1 日的那一周，与 ISOWeekFolder/weekOf 的约定一致。
+func weekStartDay(year, week int) int64 {
+	anchor := mondayOf(time.Date(year, 1, 1, 0, 0, 0, 0, time.Local))
+	return civilDay(anchor.AddDate(0, 0, (week-1)*7))
 }
 
 // EnsureMeetingFolder 确保 /srv/lab/meeting/<yearWeek> 存在，返回源内相对路径
@@ -119,22 +126,26 @@ func (r *Registry) CompressOldMeetingFolders(keepWeeks int) ([]string, error) {
 		}
 		return nil, err
 	}
-	cur, ok := parseWeekFolder(ISOWeekFolder(time.Now()))
-	if !ok {
-		return []string{}, nil
-	}
-	cutoff := cur - keepWeeks
 	if keepWeeks < 1 {
 		// 保留 0 周时至少留下当前周，其余全部压缩。
-		cutoff = cur - 1
+		keepWeeks = 1
 	}
+	// 用“周一的日期序号”比较，而不是用 year*100+week 比较：
+	// 跨年周（例如 2026-12-28 所在周记作 2027-W01）时后者会把 2026-W52
+	// 误判为上一年，从而把最近一周提前压缩。
+	currentStart := civilDay(mondayOf(time.Now()))
+	cutoffDay := currentStart - int64(keepWeeks-1)*7
 	compressed := []string{}
 	for _, item := range items {
 		if !item.IsDir() {
 			continue
 		}
 		number, ok := parseWeekFolder(item.Name())
-		if !ok || number > cutoff {
+		if !ok {
+			continue
+		}
+		year, week := number/100, number%100
+		if weekStartDay(year, week) >= cutoffDay {
 			continue
 		}
 		dir := filepath.Join(base, item.Name())

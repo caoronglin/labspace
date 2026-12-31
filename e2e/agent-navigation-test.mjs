@@ -19,16 +19,24 @@ try {
   record('Agent 一级入口收敛为三项', labels.join('|') === 'Agent 对话|知识与记忆|能力中心', labels.join('|'));
   record('Agent 不再保留实验记录重复模式', !labels.includes('实验记录'));
 
-  // 全站上下文交接：当前页 → Agent 输入框，读后即焚。
+  // 全站 AI 助手：当前页 → 抽屉展示页面上下文，快捷提问可直接填入输入框。
   await page.goto(`${BASE}/workbench`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '让 Agent 分析当前页' }).click();
-  await page.waitForURL((u) => u.pathname === '/agent');
-  await page.locator('textarea').first().waitFor({ state: 'visible', timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('/workbench'), null, { timeout: 10000 });
-  const handoffText = await page.locator('textarea').first().inputValue();
-  record('全站 Agent 入口预填当前页上下文', handoffText.includes('/workbench') && handoffText.includes('页面上下文'), handoffText.slice(0, 80));
-  record('Agent 交接只注入一次', (await page.evaluate(() => sessionStorage.getItem('labspace.agent.handoff'))) === null);
+  await page.getByRole('button', { name: '打开全站 AI 助手' }).click();
+  const copilotDrawer = page.locator('.ant-drawer-open');
+  await copilotDrawer.waitFor({ state: 'visible', timeout: 10000 });
+  const drawerText = (await copilotDrawer.innerText()).replace(/\s+/g, ' ');
+  record('全站 AI 助手显示当前页上下文', drawerText.includes('个人科研工作台') && drawerText.includes('附带当前页上下文'), drawerText.slice(0, 80));
+  await copilotDrawer.locator('button').filter({ hasText: /本周实验任务优先级排期/ }).first().click();
+  const copilotInput = copilotDrawer.locator('textarea').first();
+  await copilotInput.waitFor({ state: 'visible', timeout: 10000 });
+  const handoffText = await copilotInput.inputValue();
+  record('全站 AI 助手快捷提问填入当前页上下文', handoffText.length > 10, handoffText.slice(0, 60));
+  await copilotDrawer.locator('.ant-drawer-close').click();
+  await copilotDrawer.waitFor({ state: 'hidden', timeout: 10000 });
+  record('全站 AI 助手可关闭', true);
 
+  await page.goto(`${BASE}/agent`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.ant-segmented-item', { timeout: 20000 });
   await page.locator('.ant-segmented-item').filter({ hasText: '知识与记忆' }).click();
   await page.waitForURL(u => u.searchParams.get('mode') === 'kb');
   const tabLabels = await page.locator('.ant-tabs-tab').allTextContents();

@@ -860,13 +860,13 @@ export default function GenomeBrowser() {
           <span>基因组与 SNP-index 浏览器</span>
         </Space>
       }
-      description="原生融合 SNPindexViewer 与 JBrowse 2 多轨道线性视图：支持 9+ 种注释格式（含 .gz）叠加、按位点/范围精确定位与拖拽框选"
       extra={
         <Space wrap>
           <Button icon={<DatabaseOutlined />} onClick={() => navigate('/genomes')}>
             公共基因组库
           </Button>
           <Select
+            aria-label="选择内置水稻基准演示集"
             style={{ minWidth: 240 }}
             value={model.activeDemoId}
             options={model.demos.map((d) => ({ value: d.id, label: d.name }))}
@@ -989,6 +989,7 @@ export default function GenomeBrowser() {
               <Text type="secondary">含 INDEL</Text>
               <Switch
                 size="small"
+                aria-label="包含 INDEL"
                 checked={model.includeIndels}
                 onChange={(v) => dispatch({ type: 'SET_PARAM', key: 'includeIndels', value: v })}
               />
@@ -1029,6 +1030,7 @@ export default function GenomeBrowser() {
       {/* 核心联动视口：染色体切换 + 位点/范围精准选择器 + 多轨道图层管理 + SVG 画布 */}
       <Card
         size="small"
+        className="gb-card"
         style={{ marginBottom: 16 }}
         title={
           <Flex wrap gap={10} align="center">
@@ -1063,16 +1065,16 @@ export default function GenomeBrowser() {
               跳转
             </Button>
             <Tooltip title="向左平移">
-              <Button size="small" icon={<ArrowLeftOutlined />} onClick={() => dispatch({ type: 'PAN', direction: -1 })} />
+              <Button size="small" aria-label="向左平移" icon={<ArrowLeftOutlined />} onClick={() => dispatch({ type: 'PAN', direction: -1 })} />
             </Tooltip>
             <Tooltip title="放大 2×">
-              <Button size="small" icon={<ZoomInOutlined />} onClick={() => dispatch({ type: 'ZOOM', factor: 0.5 })} />
+              <Button size="small" aria-label="放大 2 倍" icon={<ZoomInOutlined />} onClick={() => dispatch({ type: 'ZOOM', factor: 0.5 })} />
             </Tooltip>
             <Tooltip title="缩小 2×">
-              <Button size="small" icon={<ZoomOutOutlined />} onClick={() => dispatch({ type: 'ZOOM', factor: 2 })} />
+              <Button size="small" aria-label="缩小 2 倍" icon={<ZoomOutOutlined />} onClick={() => dispatch({ type: 'ZOOM', factor: 2 })} />
             </Tooltip>
             <Tooltip title="向右平移">
-              <Button size="small" icon={<ArrowRightOutlined />} onClick={() => dispatch({ type: 'PAN', direction: 1 })} />
+              <Button size="small" aria-label="向右平移" icon={<ArrowRightOutlined />} onClick={() => dispatch({ type: 'PAN', direction: 1 })} />
             </Tooltip>
             <Button size="small" onClick={() => dispatch({ type: 'RESET_VIEWPORT' })}>
               全染色体
@@ -1138,6 +1140,7 @@ export default function GenomeBrowser() {
                   placeholder="位点 (如 10.38Mb)"
                 />
                 <Select
+                  aria-label="定位侧翼窗口"
                   size="small"
                   style={{ width: 100 }}
                   value={model.flankKb}
@@ -1153,6 +1156,7 @@ export default function GenomeBrowser() {
 
           <Space wrap size={8}>
             <Select
+              aria-label="跨轨道检索基因或标记"
               size="small"
               showSearch={{ optionFilterProp: 'label' }}
               allowClear
@@ -1161,9 +1165,6 @@ export default function GenomeBrowser() {
               options={quickFeatureOptions.map((o) => ({ value: o.value, label: o.label }))}
               onSelect={(v) => handleQuickFeatureSelect(String(v))}
             />
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              提示：在下方画布按住左键拖拽可直接框选范围
-            </Text>
           </Space>
         </Flex>
 
@@ -1196,6 +1197,7 @@ export default function GenomeBrowser() {
                   <span
                     role="button"
                     tabIndex={0}
+                    aria-label={`切换 ${track.name} 轨道配色`}
                     onClick={cycleColor}
                     onKeyDown={(e) => e.key === 'Enter' && cycleColor()}
                     style={{
@@ -1240,6 +1242,7 @@ export default function GenomeBrowser() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={track.visible ? `隐藏 ${track.name} 轨道` : `显示 ${track.name} 轨道`}
                     style={{ width: 18, height: 18, padding: 0 }}
                     icon={track.visible ? <EyeOutlined /> : <EyeInvisibleOutlined />}
                     onClick={() => dispatch({ type: 'TOGGLE_TRACK', id: track.id })}
@@ -1249,6 +1252,7 @@ export default function GenomeBrowser() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={`移除 ${track.name} 轨道`}
                     style={{ width: 18, height: 18, padding: 0 }}
                     icon={<CloseOutlined />}
                     onClick={() => dispatch({ type: 'REMOVE_TRACK', id: track.id })}
@@ -1258,8 +1262,13 @@ export default function GenomeBrowser() {
             );
           })}
           <Upload accept={ANNOTATION_ACCEPT} showUploadList={false} beforeUpload={handleUploadTrack}>
-            <Button size="small" type="dashed" icon={<PlusOutlined />}>
-              上传 GFF3/GTF/BED/Peak/VCF/bedGraph/WIG/GenBank/TSV(.gz)
+            <Button
+              size="small"
+              type="dashed"
+              icon={<PlusOutlined />}
+              title="支持 GFF3 / GTF / BED / Peak / VCF / bedGraph / WIG / GenBank / TSV，可 .gz 压缩；可多次叠加"
+            >
+              上传注释文件
             </Button>
           </Upload>
         </Flex>
@@ -1822,6 +1831,7 @@ export default function GenomeBrowser() {
             <Table<CandidateRegion>
               size="small"
               rowKey="id"
+              scroll={{ x: 520 }}
               pagination={{ pageSize: 5 }}
               dataSource={model.analysis?.candidates || []}
               columns={[
@@ -1879,6 +1889,7 @@ export default function GenomeBrowser() {
         <Col xs={24} lg={14}>
           <Card
             size="small"
+            className="gb-card"
             title={
               <Space size={8}>
                 <span>注释变异位点表</span>
@@ -1890,7 +1901,7 @@ export default function GenomeBrowser() {
               </Space>
             }
             extra={
-              <Space size={8}>
+              <Space size={8} wrap>
                 <Segmented
                   size="small"
                   value={model.impactFilter}
@@ -1918,6 +1929,7 @@ export default function GenomeBrowser() {
             <Table<SnpVariant>
               size="small"
               rowKey={(r) => `${r.chrom}:${r.pos}:${r.gene}`}
+              scroll={{ x: 560 }}
               pagination={{ pageSize: 6 }}
               dataSource={filteredTableVariants}
               columns={[
@@ -1976,7 +1988,7 @@ export default function GenomeBrowser() {
         size="default"
         extra={
           model.selectedFeature && (
-            <Space size={6}>
+            <Space size={6} wrap>
               <Button
                 size="small"
                 icon={<CodeOutlined />}

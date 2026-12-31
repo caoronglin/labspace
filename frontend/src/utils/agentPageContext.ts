@@ -1,8 +1,8 @@
 /**
- * 全站 AI 副驾（Global Agent Copilot）页面上下文感知与事件总线。
+ * 全站 AI 助手（Global Agent Copilot）页面上下文感知与事件总线。
  *
  * 为每个核心页面提供场景化的快捷提问与上下文摘要，并允许任意页面、
- * 命令面板（⌘K）或全局快捷键（⌘J / Ctrl+J）随时唤起全站 AI 副驾抽屉。
+ * 命令面板（⌘K）或全局快捷键（⌘J / Ctrl+J）随时唤起全站 AI 助手抽屉。
  */
 
 export interface PageAgentQuickPrompt {

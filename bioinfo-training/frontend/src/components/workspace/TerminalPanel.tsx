@@ -25,43 +25,44 @@ import {
   DisconnectOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, terminalSocketUrl } from '../../services/api.ts';
-import type { TerminalSession } from '../../services/api.ts';
+import { api, terminalSocketUrl } from '../../services/api'
+import { resourceProfileText } from '../../app/labels';
+import type { TerminalSession } from '../../services/api';
 
 type ConnState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'ended';
 
 /** 会话三态：空闲 / 运行中 / 已停止 */
 type SessionState = 'idle' | 'running' | 'stopped';
 
-const CONN_TEXT = {
+const CONN_TEXT: Record<ConnState, string> = {
   idle: '待连接',
   connecting: '连接中',
   connected: '已连接',
   reconnecting: '连接已断开',
   disconnected: '已断开',
   ended: '会话已结束',
-} satisfies Record<ConnState, string>;
+};
 
-const CONN_COLOR = {
+const CONN_COLOR: Record<ConnState, string> = {
   idle: 'default',
   connecting: 'processing',
   connected: 'success',
   reconnecting: 'warning',
   disconnected: 'error',
   ended: 'default',
-} satisfies Record<ConnState, string>;
+};
 
-const SESSION_TEXT = {
+const SESSION_TEXT: Record<SessionState, string> = {
   idle: '空闲',
   running: '运行中',
   stopped: '已停止',
-} satisfies Record<SessionState, string>;
+};
 
-const SESSION_COLOR = {
+const SESSION_COLOR: Record<SessionState, string> = {
   idle: 'default',
   running: 'success',
   stopped: 'error',
-} satisfies Record<SessionState, string>;
+};
 
 const TERM_THEME = {
   background: '#10141a',
@@ -148,7 +149,7 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
         message.info('已复用当前活动终端会话');
       }
     },
-    onError: (error) => {
+    onError: (error: unknown) => {
       message.error(error instanceof Error ? error.message : '终端会话启动失败');
     },
   });
@@ -165,7 +166,7 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
       setReconnectAttempt(0);
       void queryClient.invalidateQueries({ queryKey: ['terminal', 'current'] });
     },
-    onError: (error) => {
+    onError: (error: unknown) => {
       message.error(error instanceof Error ? error.message : '停止会话失败');
     },
   });
@@ -533,7 +534,7 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
         <Descriptions.Item label="工作目录">
           <span className="bio-mono">{session.cwd ?? '-'}</span>
         </Descriptions.Item>
-        <Descriptions.Item label="资源档">{session.resourceProfile}</Descriptions.Item>
+        <Descriptions.Item label="资源档">{resourceProfileText(session.resourceProfile)}</Descriptions.Item>
         <Descriptions.Item label="cgroup">
           <span className="bio-mono">{session.cgroupPath ?? '-'}</span>
         </Descriptions.Item>
@@ -546,36 +547,61 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
 
   const capacity = capacityQuery.data;
   const reconnecting = connState === 'reconnecting' || (connState === 'disconnected' && reconnectAttempt > 0);
-  const restartLabel = session ? '重新开始会话' : '开始会话';
 
   return (
-    <div className={fullscreen ? 'bio-terminal bio-terminal--fullscreen' : 'bio-terminal'}>
+    <div
+      className="bio-terminal"
+      style={
+        fullscreen
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              borderRadius: 0,
+              display: 'flex',
+              flexDirection: 'column',
+            }
+          : { display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }
+      }
+    >
       {reconnecting ? (
         <Alert
-          className="bio-term-alert"
           type="warning"
           showIcon
           banner
+          style={{ marginBottom: 8 }}
           title={`正在重连（第 ${Math.max(reconnectAttempt, 1)} 次）`}
           description="网络恢复后会自动续接当前终端会话，若持续失败请检查网络后重新进入工作区。"
         />
       ) : null}
 
-      <div className="bio-term-toolbar">
+      <div
+        className="bio-term-toolbar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+          paddingBottom: 8,
+          borderBottom: '1px solid #232b36',
+          marginBottom: 8,
+        }}
+      >
         <Space size={4} wrap>
           <Tooltip title="清屏">
-            <Button size="small" type="text" icon={<ClearOutlined />} onClick={() => termRef.current?.clear()} />
+            <Button size="small" type="text" aria-label="清屏" icon={<ClearOutlined />} onClick={() => termRef.current?.clear()} />
           </Tooltip>
           <Tooltip title="复制选中的文本">
             <Button
               size="small"
               type="text"
               icon={<CopyOutlined />}
+              aria-label="复制选中的文本"
               onClick={() => void handleCopySelection()}
             />
           </Tooltip>
           <Tooltip title="复制当前屏幕">
-            <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => void handleCopyScreen()} />
+            <Button size="small" type="text" aria-label="复制当前屏幕" icon={<CopyOutlined />} onClick={() => void handleCopyScreen()} />
           </Tooltip>
           <Tooltip title="发送 Ctrl+C 中断当前程序">
             <Button
@@ -593,6 +619,7 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
               size="small"
               type="text"
               icon={<MinusOutlined />}
+              aria-label="缩小字号"
               disabled={fontSize <= MIN_FONT_SIZE}
               onClick={() => setFontSize((v) => Math.max(MIN_FONT_SIZE, v - 1))}
             />
@@ -602,6 +629,7 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
               size="small"
               type="text"
               icon={<PlusOutlined />}
+              aria-label="放大字号"
               disabled={fontSize >= MAX_FONT_SIZE}
               onClick={() => setFontSize((v) => Math.min(MAX_FONT_SIZE, v + 1))}
             />
@@ -611,12 +639,13 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
               size="small"
               type="text"
               icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+              aria-label={fullscreen ? '退出全屏' : '全屏'}
               onClick={() => setFullscreen((v) => !v)}
             />
           </Tooltip>
           {connState === 'ended' || connState === 'disconnected' || !session ? (
             <Button size="small" type="text" onClick={() => void restartSession()}>
-              {restartLabel}
+              {session ? '重新开始会话' : '开始会话'}
             </Button>
           ) : null}
           {sessionInfo ? (
@@ -651,18 +680,38 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
         </Space>
       </div>
 
-      <div className="bio-term-body">
-        <div ref={containerRef} className="bio-term-container" />
+      <div style={{ position: 'relative', flex: '1 1 auto', minHeight: 0 }}>
+        <div ref={containerRef} style={{ height: '100%', overflow: 'hidden', padding: '2px 0' }} />
         {booting ? (
-          <div className="bio-term-booting">
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'grid',
+              placeItems: 'center',
+              background: 'rgba(16, 20, 26, 0.75)',
+            }}
+          >
             <Spin description="正在准备真实终端会话…" size="large">
-              <div className="bio-term-spin-pad" />
+              <div style={{ padding: 32 }} />
             </Spin>
           </div>
         ) : null}
       </div>
 
-      <div className="bio-term-footer">
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          paddingTop: 8,
+          borderTop: '1px solid #232b36',
+          marginTop: 8,
+          fontSize: 12,
+          color: '#8b98a9',
+        }}
+      >
         <Tag color={SESSION_COLOR[sessionState]}>{SESSION_TEXT[sessionState]}</Tag>
         <Tag color={CONN_COLOR[connState]}>{CONN_TEXT[connState]}</Tag>
         <span>
@@ -672,10 +721,9 @@ export default function TerminalPanel({ onSessionChange, onStopped }: TerminalPa
           活跃会话：{capacity ? `${capacity.activeSessions} / ${capacity.maxSessions}` : '加载中…'}
         </span>
         <span>单人上限：{capacity ? `${capacity.maxSessionsPerUser} 个会话` : '加载中…'}</span>
-        <span>提示：按 ↑ / ↓ 可翻阅最近 {HISTORY_LIMIT} 条输入命令</span>
         {session ? (
-          <Typography.Text className="bio-term-resource">
-            资源档 {session.resourceProfile}
+          <Typography.Text style={{ color: '#8b98a9', fontSize: 12 }}>
+            资源档 {resourceProfileText(session.resourceProfile)}
           </Typography.Text>
         ) : null}
       </div>

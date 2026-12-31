@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, App, Badge, Button, Descriptions, Drawer, Empty, Flex, Image, Input,
-  Modal, Segmented, Select, Space, Spin, Table, Tag, Typography, Upload,
+  Alert, App, Badge, Button, Card, Col, Descriptions, Drawer, Empty, Flex, Image, Input,
+  Modal, Row, Segmented, Select, Skeleton, Space, Spin, Table, Tag, Typography, Upload,
 } from 'antd';
 import {
   CopyOutlined, DeleteOutlined, DownloadOutlined,
@@ -20,6 +20,8 @@ import { palette as uiPalette } from '../theme/palette';
 import { useMvu, type Dispatch } from '../mvu/runtime';
 import { createPlotStudioModel, updatePlotStudio, type PlotStudioCmd, type PlotStudioMsg } from '../mvu/plotStudioMvu';
 import { plotGateway } from '../services/plotGateway';
+import PlotColorModal from '../components/plot/PlotColorModal';
+import FileStoragePickerModal from '../components/FileStoragePickerModal';
 
 const STATUS_META: Record<PlotJob['status'], { color: string; text: string }> = {
   queued: { color: 'default', text: '排队中' },
@@ -48,10 +50,50 @@ const PRESETS: { key: string; label: string; chart: string; sample: string }[] =
   { key: 'heatmap', label: '热图', chart: 'heatmap', sample: 'heatmap-matrix' },
 ];
 
+const PRESET_GLYPHS: Record<string, React.ReactNode> = {
+  'bar-group': (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+      <rect x="6" y="20" width="12" height="16" rx="2" fill="#2B5CE6" />
+      <rect x="21" y="12" width="12" height="24" rx="2" fill="#0B7F74" />
+      <rect x="36" y="16" width="12" height="20" rx="2" fill="#2B5CE6" />
+      <rect x="51" y="8" width="9" height="28" rx="2" fill="#0B7F74" />
+    </svg>
+  ),
+  'line-trend': (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+      <polyline points="6,30 20,22 34,24 48,12 60,8" fill="none" stroke="#2B5CE6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="20" cy="22" r="2.5" fill="#0B7F74" />
+      <circle cx="48" cy="12" r="2.5" fill="#0B7F74" />
+    </svg>
+  ),
+  'scatter-reg': (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+      <line x1="6" y1="32" x2="58" y2="8" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 2" />
+      {[[10,28],[18,24],[22,29],[30,20],[36,22],[44,14],[52,12]].map(([x,y],i)=>
+        <circle key={i} cx={x} cy={y} r="2.6" fill={i%2?'#0B7F74':'#2B5CE6'} />)}
+    </svg>
+  ),
+  volcano: (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+      {[[8,30],[14,26],[20,32],[26,18],[32,28],[38,14],[44,10],[50,26],[56,30]].map(([x,y],i)=>
+        <circle key={i} cx={x} cy={y} r="2.4" fill={y<20?(i%2?'#E64B35':'#2B5CE6'):'#94a3b8'} />)}
+    </svg>
+  ),
+  heatmap: (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+      {[0,1,2].flatMap(r=>[0,1,2,3].map(c=>(
+        <rect key={`${r}-${c}`} x={6+c*13} y={6+r*10} width="11" height="8" rx="1.5"
+          fill={['#dbeafe','#93c5fd','#2B5CE6','#0B7F74'][(r*3+c)%4]} />
+      )))}
+    </svg>
+  ),
+};
+
 export default function PlotStudio() {
   const { message } = App.useApp();
-  const navigate = useNavigate();
   const [params] = useSearchParams();
+  const [colorOpen, setColorOpen] = useState(false);
+  const [dataFileOpen, setDataFileOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const runCmd = useCallback(async (cmd: PlotStudioCmd, dispatch: Dispatch<PlotStudioMsg>) => {
@@ -71,7 +113,7 @@ export default function PlotStudio() {
     customColors, jobId, tab, logOpen, logText, apiOpen, dataOpen, activePreset,
   } = model;
 
-  const metaQ = useQuery({ queryKey: ['plot-meta'], queryFn: plotGateway.meta, staleTime: 5 * 60_000 });
+  const metaQ = useQuery({ queryKey: ['plot-meta'], queryFn: plotGateway.meta, staleTime: 5 * 60_000, retry: false });
   const historyQ = useQuery({ queryKey: ['plot-jobs'], queryFn: plotGateway.jobs, refetchInterval: 30_000 });
   const jobQ = useQuery({
     queryKey: ['plot-job', jobId],
@@ -192,6 +234,7 @@ export default function PlotStudio() {
   });
 
   const table = useMemo(() => parseTable(dataText), [dataText]);
+  const canRender = Boolean(chart) && (chartId === 'tree' || (table.rows.length > 0 && Boolean(dataText.trim())));
   const busy = currentJob?.status === 'queued' || currentJob?.status === 'running';
   const png = currentJob?.outputs.find((o) => o.path.endsWith('.png'));
 
@@ -199,7 +242,7 @@ export default function PlotStudio() {
     dispatch({ type: 'OPEN_LOG', jobId: id });
   }
 
-  function useJob(job: PlotJob) {
+  function selectJob(job: PlotJob) {
     dispatch({ type: 'SELECT_JOB', jobId: job.id });
   }
 
@@ -219,16 +262,22 @@ export default function PlotStudio() {
   return (
     <PageShell
       title="绘图工作台"
-      description="模板化科研绘图：点预设一键出图，浏览器内用 AntV 预览，Go 核心调度 Python 渲染出版级 PNG / SVG / PDF。"
       extra={(
         <Space wrap>
-          <Button size="small" icon={<BgColorsOutlined />} onClick={() => navigate('/colors')}>配色搭配</Button>
-          <Button size="small" icon={<DatabaseOutlined />} onClick={() => navigate('/genomes')}>公共基因组</Button>
-          <Button size="small" icon={<FolderOpenOutlined />} onClick={() => navigate('/files')}>文件空间</Button>
+          <Button size="small" icon={<BgColorsOutlined />} onClick={() => setColorOpen(true)}>配色</Button>
           <Button size="small" icon={<CodeOutlined />} onClick={() => dispatch({ type: 'SET_API_OPEN', open: true })}>Agent 调用</Button>
         </Space>
       )}
     >
+      {metaQ.isError ? (
+        <Alert
+          type="error"
+          showIcon
+          title="绘图模板加载失败"
+          description={metaQ.error instanceof Error ? metaQ.error.message : '请检查服务状态后重试'}
+          action={<Button size="small" onClick={() => void metaQ.refetch()}>重试</Button>}
+        />
+      ) : null}
       {metaQ.data?.libraries && !metaQ.data.libraries.ok && (
         <Alert
           type="warning"
@@ -238,170 +287,177 @@ export default function PlotStudio() {
         />
       )}
 
-      <Flex vertical gap={12}>
-        {/* 预设放在最上面：新用户不用先想清楚 x/y 该填哪列，
-            点一下就得到一份能看、能改的图。 */}
-        <Flex gap={6} wrap align="center">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>一键出图</Typography.Text>
-          {PRESETS.map((p) => (
-            <Button
-              key={p.key}
-              size="small"
-              type={activePreset === p.key ? 'primary' : 'default'}
-              onClick={() => applyPreset(p)}
-            >
-              {p.label}
-            </Button>
-          ))}
-        </Flex>
-        {/* 工具栏吸顶：预览区很长时，「渲染并保存」不应被滚出视野 */}
-        <div
-          style={{
-            position: 'sticky',
-            top: 8,
-            zIndex: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
-        >
-        <Flex
-          gap={8}
-          wrap
-          align="center"
-          style={{
-            padding: '8px 10px',
-            border: '1px solid var(--d509-border-soft)',
-            borderRadius: 12,
-            background: 'var(--ant-color-bg-container, #fff)',
-            boxShadow: 'var(--d509-shadow-sm, 0 1px 2px rgba(16, 24, 40, 0.06))',
-          }}
-        >
-          <Input
-            variant="borderless"
-            value={title}
-            onChange={(e) => dispatch({ type: 'SET_TITLE', title: e.target.value })}
-            placeholder="图表标题"
-            maxLength={80}
-            style={{ flex: '1 1 180px', minWidth: 160, paddingInline: 6, fontWeight: 600, fontSize: 15 }}
-          />
-          <Select
-            value={chartId}
-            onChange={pickChart}
-            options={chartOptions}
-            style={{ width: 230 }}
-            popupMatchSelectWidth={340}
-            aria-label="图表模板"
-          />
-          <Button icon={<DatabaseOutlined />} onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: true })}>
-            数据{table.rows.length ? ` · ${table.rows.length} 行` : ''}
-          </Button>
-          <Button
-            type="primary"
-            icon={<PlayCircleOutlined />}
-            loading={createM.isPending}
-            onClick={() => createM.mutate()}
+      <div className="d509-plot-gallery" aria-label="常用图表一键开始">
+        {PRESETS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            className={`d509-plot-preset${activePreset === p.key ? ' is-active' : ''}`}
+            onClick={() => applyPreset(p)}
           >
-            渲染并保存
-          </Button>
-          {busy && (
-            <Button danger icon={<StopOutlined />} loading={cancelM.isPending} onClick={() => cancelM.mutate()}>
-              取消
-            </Button>
-          )}
-        </Flex>
-          {/* 模板说明常驻在工具栏下方：此前只在「参数与样式」抽屉里能看到，
-              选完模板后基本靠猜数据列与适用场景 */}
-          {chart ? (
-            <Flex gap={8} wrap align="center" style={{ paddingInline: 4 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {chart.description}
-              </Typography.Text>
-              <Tag variant="filled" style={{ marginInlineEnd: 0 }}>
-                数据列 {chart.columns}
-              </Tag>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                · {chart.library}
-              </Typography.Text>
+            <span className="d509-plot-preset-icon">{PRESET_GLYPHS[p.key]}</span>
+            <span className="d509-plot-preset-label">{p.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <Row gutter={[16, 16]} align="stretch">
+        <Col xs={24} lg={9}>
+          <Card
+            size="small"
+            className="d509-plot-settings"
+            title={<Space size={8}><span className="d509-plot-step">1</span>图表设置</Space>}
+            styles={{ body: { padding: 14 } }}
+          >
+            <Flex vertical gap={12}>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>图表标题</Typography.Text>
+                <Input
+                  value={title}
+                  onChange={(e) => dispatch({ type: 'SET_TITLE', title: e.target.value })}
+                  placeholder="例：处理组生长量"
+                  maxLength={80}
+                  aria-label="图表标题"
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>图表模板</Typography.Text>
+                <Select
+                  value={chartId}
+                  onChange={pickChart}
+                  options={chartOptions}
+                  loading={metaQ.isPending}
+                  style={{ width: '100%', marginTop: 4 }}
+                  popupMatchSelectWidth={360}
+                  aria-label="图表模板"
+                />
+                {chart ? (
+                  <Flex gap={6} wrap align="center" style={{ marginTop: 6 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {chart.description}
+                    </Typography.Text>
+                    <Tag style={{ marginInlineEnd: 0 }}>数据列 {chart.columns}</Tag>
+                  </Flex>
+                ) : null}
+              </div>
+
+              <div className="d509-plot-data-box">
+                <Flex justify="space-between" align="center" wrap gap={6}>
+                  <Typography.Text strong style={{ fontSize: 13 }}>
+                    数据源 {table.rows.length ? `· ${table.rows.length} 行 × ${table.headers.length} 列` : '· 未载入'}
+                  </Typography.Text>
+                  <Tag style={{ marginInlineEnd: 0 }}>{sampleId || (table.rows.length ? '自定义' : '空')}</Tag>
+                </Flex>
+                {table.headers.length ? (
+                  <div className="d509-plot-cols">
+                    {table.headers.slice(0, 10).map((h) => <code key={h}>{h}</code>)}
+                    {table.headers.length > 10 ? <code>+{table.headers.length - 10}</code> : null}
+                  </div>
+                ) : null}
+                <Space size={6} wrap style={{ marginTop: 8 }}>
+                  <Button size="small" icon={<DatabaseOutlined />} onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: true })}>
+                    示例 / 粘贴数据
+                  </Button>
+                  <Button size="small" icon={<FolderOpenOutlined />} onClick={() => setDataFileOpen(true)}>
+                    从文件空间选择
+                  </Button>
+                </Space>
+              </div>
+
+              <div className="d509-plot-actions">
+                <Button
+                  type="primary"
+                  size="large"
+                  icon={<PlayCircleOutlined />}
+                  loading={createM.isPending}
+                  disabled={!canRender}
+                  title={!canRender ? '请先选择数据文件或载入示例数据（树图可在参数中填写 Newick）' : undefined}
+                  onClick={() => createM.mutate()}
+                  block
+                >
+                  渲染并保存
+                </Button>
+                {busy && (
+                  <Button danger icon={<StopOutlined />} loading={cancelM.isPending} onClick={() => cancelM.mutate()}>
+                    取消
+                  </Button>
+                )}
+              </div>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>参数与样式</Typography.Text>
+                <div style={{ marginTop: 4 }}>
+                  <ParamPanel
+                    chart={chart}
+                    chartId={chartId}
+                    table={table}
+                    values={values}
+                    onValueChange={setValue}
+                    palette={palette}
+                    palettes={metaQ.data?.palettes ?? ['npg']}
+                    onPaletteChange={(next) => dispatch({ type: 'SET_PALETTE', palette: next })}
+                    size={{ width, height }}
+                    onSizeChange={(next) => dispatch({ type: 'SET_SIZE', width: next.width, height: next.height })}
+                    customColors={customColors}
+                    onClearCustomColors={() => dispatch({ type: 'CLEAR_CUSTOM_COLORS' })}
+                  />
+                </div>
+              </div>
             </Flex>
-          ) : null}
-        </div>
 
-        <ParamPanel
-          chart={chart}
-          chartId={chartId}
-          table={table}
-          values={values}
-          onValueChange={setValue}
-          palette={palette}
-          palettes={metaQ.data?.palettes ?? ['npg']}
-          onPaletteChange={(next) => dispatch({ type: 'SET_PALETTE', palette: next })}
-          size={{ width, height }}
-          onSizeChange={(next) => dispatch({ type: 'SET_SIZE', width: next.width, height: next.height })}
-          customColors={customColors}
-          onClearCustomColors={() => dispatch({ type: 'CLEAR_CUSTOM_COLORS' })}
-        />
 
-        <Flex
-          vertical
-          style={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: 520,
-            border: '1px solid var(--d509-border-soft)',
-            borderRadius: 12,
-            background: 'var(--ant-color-bg-container, #fff)',
-            overflow: 'hidden',
-          }}
-        >
-          <Flex
-            gap={8}
-            wrap
-            align="center"
-            justify="space-between"
-            style={{ padding: '8px 12px', borderBottom: '1px solid var(--d509-border-soft)' }}
-          >
-            <Segmented
-              size="small"
-              value={tab}
-              onChange={(v) => dispatch({ type: 'SET_TAB', tab: String(v) })}
-              options={[
-                { value: 'preview', label: '实时预览' },
-                { value: 'server', label: '成品' },
-                { value: 'history', label: `历史${historyQ.data?.items.length ? ` ${historyQ.data.items.length}` : ''}` },
-              ]}
-            />
-            <Space size={6} wrap>
-              {currentJob && (
-                <Badge status={STATUS_META[currentJob.status].color as never} text={STATUS_META[currentJob.status].text} />
-              )}
-              <Button
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={15}>
+          <Card
+            size="small"
+            title={(
+              <Segmented
                 size="small"
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  if (tab === 'history') void historyQ.refetch();
-                  else if (jobId) void queryClient.invalidateQueries({ queryKey: ['plot-job', jobId] });
-                }}
-              >
-                刷新
-              </Button>
-            </Space>
-          </Flex>
-
-          <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
+                value={tab}
+                onChange={(v) => dispatch({ type: 'SET_TAB', tab: String(v) })}
+                options={[
+                  { value: 'preview', label: '实时预览' },
+                  { value: 'server', label: '成品' },
+                  { value: 'history', label: `历史${historyQ.data?.items.length ? ` ${historyQ.data.items.length}` : ''}` },
+                ]}
+              />
+            )}
+            extra={(
+              <Space size={6} wrap>
+                {currentJob && (
+                  <Badge status={STATUS_META[currentJob.status].color as never} text={STATUS_META[currentJob.status].text} />
+                )}
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    if (tab === 'history') void historyQ.refetch();
+                    else if (jobId) void queryClient.invalidateQueries({ queryKey: ['plot-job', jobId] });
+                  }}
+                >
+                  刷新
+                </Button>
+              </Space>
+            )}
+            styles={{ body: { padding: 16, minHeight: 420 } }}
+          >
+            {metaQ.isPending ? (
+              <Skeleton active title={{ width: '36%' }} paragraph={{ rows: 9 }} />
+            ) : (
+            <>
             {tab === 'preview' && (
-              <Flex vertical gap={8} style={{ height: '100%' }}>
+              <Flex vertical gap={10}>
+                <Typography.Text strong style={{ fontSize: 15 }}>{title || '未命名图'}</Typography.Text>
                 <PreviewChart chartId={chartId} table={table} values={values} />
-                <Typography.Text type="secondary" style={{ fontSize: 12, textAlign: 'center' }}>
-                  AntV 实时预览用于快速校对数据结构；出版级细节以「成品」中的服务端渲染为准。
-                </Typography.Text>
               </Flex>
             )}
             {tab === 'server' && (
               <Flex vertical gap={12}>
                 {!currentJob && (
                   <Empty description="提交任务后，这里会显示出版级渲染结果">
-                    <Button type="primary" onClick={() => createM.mutate()} loading={createM.isPending}>立即渲染</Button>
+                    <Button type="primary" onClick={() => createM.mutate()} loading={createM.isPending} disabled={!canRender}>立即渲染</Button>
                   </Empty>
                 )}
                 {currentJob && (
@@ -467,7 +523,7 @@ export default function PlotStudio() {
                     title: '任务', dataIndex: 'title',
                     render: (text: string, row) => (
                       <Space orientation="vertical" size={0}>
-                        <Typography.Link onClick={() => useJob(row)}>{text}</Typography.Link>
+                        <Typography.Link onClick={() => selectJob(row)}>{text}</Typography.Link>
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>{chartName(charts, row.chart)} · {formatTime(row.created_at)}</Typography.Text>
                       </Space>
                     ),
@@ -480,7 +536,7 @@ export default function PlotStudio() {
                     title: '操作', key: 'actions', width: 150,
                     render: (_, row) => (
                       <Space size={2}>
-                        <Button size="small" type="text" icon={<PlayCircleOutlined />} onClick={() => useJob(row)} />
+                        <Button size="small" type="text" icon={<PlayCircleOutlined />} onClick={() => selectJob(row)} />
                         {row.outputs.some((o) => o.path.endsWith('.png')) && (
                           <Button
                             size="small" type="text" icon={<DownloadOutlined />}
@@ -499,16 +555,19 @@ export default function PlotStudio() {
                 ]}
               />
             )}
-          </div>
-        </Flex>
-      </Flex>
+            </>
+            )}
+          </Card>
+        </Col>
+      </Row>
 
-      <Drawer
+      <Modal
         title="数据源"
-        size={460}
+        width={720}
         open={dataOpen}
-        onClose={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}
-        extra={<Button type="primary" onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}>完成</Button>}
+        onCancel={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}
+        destroyOnHidden
+        footer={<Button type="primary" onClick={() => dispatch({ type: 'SET_DATA_OPEN', open: false })}>完成</Button>}
       >
         <Flex vertical gap={12}>
           {samples.length > 0 && (
@@ -525,6 +584,20 @@ export default function PlotStudio() {
               options={samples.map((x) => ({ value: x.id, label: `${x.name} · ${chartName(charts, x.chart)}` }))}
             />
           )}
+          <Flex gap={8} wrap align="center">
+            <Button
+              icon={<FolderOpenOutlined />}
+              onClick={() => {
+                dispatch({ type: 'SET_DATA_OPEN', open: false });
+                setDataFileOpen(true);
+              }}
+            >
+              从文件空间选择
+            </Button>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              首行为列名，最大 8 MiB
+            </Typography.Text>
+          </Flex>
           <Input.TextArea
             value={dataText}
             onChange={(e) => {
@@ -559,7 +632,7 @@ export default function PlotStudio() {
               : '粘贴表格或上传文件后，右侧即时预览。'}
           </Typography.Text>
         </Flex>
-      </Drawer>
+      </Modal>
 
       <Drawer
         title="运行日志"
@@ -570,6 +643,39 @@ export default function PlotStudio() {
       >
         <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{logText}</pre>
       </Drawer>
+
+      <FileStoragePickerModal
+        open={dataFileOpen}
+        onClose={() => setDataFileOpen(false)}
+        accept=".csv,.tsv,.txt"
+        title="从文件空间选择数据文件"
+        onSelect={(pickedFile) => {
+          if (pickedFile.size > 8 * 1024 * 1024) {
+            message.error('文件超过 8 MiB');
+            return;
+          }
+          void pickedFile.text().then((text) => {
+            dispatch({ type: 'SET_DATA', dataText: text });
+          });
+        }}
+      />
+
+      <PlotColorModal
+        open={colorOpen}
+        onClose={() => setColorOpen(false)}
+        palette={palette}
+        customColors={customColors}
+        onApply={(nextPalette, colors) => {
+          if (colors.length) {
+            dispatch({ type: 'APPLY_URL_COLORS', colors, palette: nextPalette });
+            message.success(`已应用自定义配色（${colors.length} 色）`);
+          } else {
+            dispatch({ type: 'CLEAR_CUSTOM_COLORS' });
+            dispatch({ type: 'SET_PALETTE', palette: nextPalette });
+            message.success(`已切换为 ${nextPalette.toUpperCase()} 色板`);
+          }
+        }}
+      />
 
       <Modal
         title="Agent / 脚本调用"

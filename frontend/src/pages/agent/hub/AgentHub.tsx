@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { Alert, Card, Col, Row, Skeleton, Statistic, Tabs, Typography } from 'antd';
+import { Card, Col, Row, Skeleton, Statistic, Tabs, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { asList } from '../../../services/agentscope';
 import type {
@@ -120,16 +120,8 @@ export default function AgentHub({ embedded = false, extra }: { embedded?: boole
     <PageShell
       embedded={embedded}
       title="能力中心"
-      description="AgentScope 的原生能力在这里按门户会话鉴权后展示：渠道、定时任务、SOP、工作区与技能 / MCP。"
       extra={extra}
     >
-      <Alert
-        type="info"
-        showIcon
-        title="这些能力由 AgentScope 2.0.12 原生提供，门户只做鉴权与展示。"
-        description="所有请求都经门户后端 /api/agent/as 受控代理转发，能力组在白名单内、身份固定为当前登录用户；上游不可用时这里会显示原因，不会用占位数据填充。"
-      />
-
       <Row gutter={[12, 12]}>
         <Col xs={12} md={6}>
           <StatCard

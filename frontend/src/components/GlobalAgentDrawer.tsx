@@ -33,7 +33,7 @@ import {
 } from '../utils/agentPageContext';
 
 /**
- * 全站常驻 AI 副驾抽屉核心面板（仅在抽屉打开时挂载，避免后台轮询开销）。
+ * 全站常驻 AI 助手抽屉核心面板（仅在抽屉打开时挂载，避免后台轮询开销）。
  */
 function GlobalAgentCopilotBody({
   initialPrompt,
@@ -280,7 +280,7 @@ function GlobalAgentCopilotBody({
           >
             <RobotOutlined style={{ fontSize: 32, color: tokens.colorPrimary }} />
             <Typography.Text strong style={{ fontSize: 14 }}>
-              D509 全站科研副驾已就绪
+              D509 全站 AI 助手已就绪
             </Typography.Text>
             <Typography.Text type="secondary" style={{ fontSize: 12.5, maxWidth: 360 }}>
               无需离开「{profile.pageTitle}」即可直接提问、解读数据或检索实验室知识库；首次发送自动新建会话。
@@ -312,7 +312,7 @@ function GlobalAgentCopilotBody({
         loading={chat.generating}
         submitType="enter"
         autoSize={{ minRows: 2, maxRows: 5 }}
-        placeholder={`向 AI 副驾提问关于「${profile.pageTitle}」的问题（Enter 发送）…`}
+        placeholder={`向 AI 助手提问关于「${profile.pageTitle}」的问题（Enter 发送）…`}
         onSubmit={handleSubmit}
         onCancel={() => void chat.stop()}
       />
@@ -367,7 +367,7 @@ export default function GlobalAgentDrawer() {
       title={
         <Space size={8}>
           <RobotOutlined style={{ color: tokens.colorPrimary }} />
-          <span>全站 AI 科研副驾</span>
+          <span>全站 AI 助手</span>
           {!isMobile ? <Tag style={{ margin: 0, fontSize: 11 }}>⌘J</Tag> : null}
         </Space>
       }

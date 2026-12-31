@@ -34,8 +34,8 @@ consoleErrors.length = 0;
 await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1500);
 const cards = await page.locator('.lab-service-card').count();
-// 11 个目录服务减去快捷入口已有的 2 个，首页实际展示 9 张卡片。
-ok(cards >= 9, `首页服务卡片 ${cards} 张`);
+// 新首页「常用服务」固定展示 6 张卡片，其余通过全部服务入口查看。
+ok(cards >= 6, `首页服务卡片 ${cards} 张`);
 const heroText = await page.locator('body').innerText();
 ok(/全部服务|常用服务|工作台/.test(heroText), '首页含核心区块');
 
@@ -48,7 +48,7 @@ ok(/已接入 API|仅网页访问|数据库/.test(dbText), '数据库目录页�
 // 4. 工作台可写（capture）；CSRF 令牌来自 Cookie labspace_csrf
 const cookies = await ctx.cookies();
 const token = cookies.find((c) => c.name === 'labspace_csrf')?.value ?? '';
-ok(!!token, `已取得 CSRF Cookie（${token ? token.slice(0, 8) + '…' : '缺失'}）`);
+ok(!!token, `已取得 CSRF Cookie（${token ? `${token.slice(0, 8)}…` : '缺失'}）`);
 const cap = await page.evaluate(async (t) => {
   const r = await fetch('/api/workbench/capture', {
     method: 'POST', credentials: 'include',

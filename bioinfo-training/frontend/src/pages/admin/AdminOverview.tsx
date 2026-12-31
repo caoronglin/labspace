@@ -46,13 +46,7 @@ export default function AdminOverviewPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">系统概览</h2>
-          <p className="bio-page-subtitle">
-            平台运行状态与资源占用，数据来自服务器实时采集
-            {data?.generatedAt
-              ? ` · 更新时间 ${new Date(data.generatedAt).toLocaleString('zh-CN')}`
-              : ''}
-          </p>
+          <h1 className="bio-page-title">系统概览</h1>
         </div>
         <Button
           icon={<ReloadOutlined />}
@@ -63,56 +57,40 @@ export default function AdminOverviewPage() {
         </Button>
       </div>
 
-      <Row gutter={[16, 16]} className="bio-stat-row">
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="注册用户数" value={data?.users.total ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="活跃学生数" value={data?.users.activeStudents ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic
-              title="活动终端会话 / 上限"
-              value={data?.terminal.activeSessions ?? 0}
-              suffix={data ? `/ ${data.terminal.maxSessions}` : undefined}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="课程数" value={data?.courses.total ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="活跃作业数" value={data?.courses.activeAssignments ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="待审阅提交数" value={data?.submissions.pending ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic title="工作区总数" value={data?.workspace.count ?? 0} />
-          </Card>
-        </Col>
-        <Col xs={12} md={6}>
-          <Card size="small">
-            <Statistic
-              title="工作区占用空间"
-              value={data?.workspace.usedText ?? '-'}
-              styles={{ content: { fontSize: 22 } }}
-            />
-          </Card>
-        </Col>
-      </Row>
+      <div className="bio-admin-stat-grid">
+        <Card size="small">
+          <Statistic title="注册用户数" value={data?.users.total ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic title="活跃学生数" value={data?.users.activeStudents ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic
+            title="活动终端会话 / 上限"
+            value={data?.terminal.activeSessions ?? 0}
+            suffix={data ? `/ ${data.terminal.maxSessions}` : undefined}
+          />
+        </Card>
+        <Card size="small">
+          <Statistic title="课程数" value={data?.courses.total ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic title="活跃作业数" value={data?.courses.activeAssignments ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic title="待审阅提交数" value={data?.submissions.pending ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic title="工作区总数" value={data?.workspace.count ?? 0} />
+        </Card>
+        <Card size="small">
+          <Statistic
+            title="工作区占用空间"
+            value={data?.workspace.usedText ?? '-'}
+            styles={{ content: { fontSize: 22 } }}
+          />
+        </Card>
+      </div>
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>

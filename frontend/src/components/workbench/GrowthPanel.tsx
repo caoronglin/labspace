@@ -29,17 +29,14 @@ import {
   Row,
   Select,
   Skeleton,
-  Statistic,
   Tag,
   Timeline,
   Tooltip,
   Typography,
 } from 'antd';
 import {
-  BookOutlined,
   DeleteOutlined,
   EditOutlined,
-  ExperimentOutlined,
   PlusOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
@@ -48,6 +45,7 @@ import dayjs from 'dayjs';
 import { api, type WorkbenchItem } from '../../services/api';
 import SaveKnowledgeModal from '../SaveKnowledgeModal';
 import { errText } from '../../utils/err';
+import { WorkbenchStatStrip } from './WorkbenchShared';
 
 /* ------------------------------------------------------------------ 词典 */
 
@@ -352,7 +350,7 @@ export default function GrowthPanel() {
   const renderGrowth = () => {
     if (growthItems.length === 0) {
       return (
-        <Card size="small" title="成长" variant="outlined" className="d509-card">
+        <Card size="small" title="成长" variant="outlined" className="d509-card wb-panel-card">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description="还没有成长记录，先把经验随手记下来"
@@ -370,7 +368,7 @@ export default function GrowthPanel() {
         size="small"
         title="成长"
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Button size="small" icon={<PlusOutlined />} onClick={() => openCreate('memory')}>
             记一条
@@ -415,7 +413,7 @@ export default function GrowthPanel() {
   const renderKnowledge = () => {
     if (knowledgeItems.length === 0) {
       return (
-        <Card size="small" title="知识" variant="outlined" className="d509-card">
+        <Card size="small" title="知识" variant="outlined" className="d509-card wb-panel-card">
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description="还没有沉淀的知识，把结论整理成一条"
@@ -433,7 +431,7 @@ export default function GrowthPanel() {
         size="small"
         title="知识"
         variant="outlined"
-        className="d509-card"
+        className="d509-card wb-panel-card"
         extra={
           <Flex gap={8} align="center">
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -451,7 +449,8 @@ export default function GrowthPanel() {
               <Card
                 size="small"
                 variant="outlined"
-                styles={{ body: { padding: 12 } }}
+                className="wb-item-card"
+                styles={{ body: { padding: 14 } }}
                 style={{ height: '100%' }}
               >
                 <Flex vertical gap={8} style={{ height: '100%' }}>
@@ -519,21 +518,20 @@ export default function GrowthPanel() {
   };
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 头部：累计概览 */}
-      <Flex gap={24} align="center" wrap>
-        <Statistic title="累计记录" value={stats.total} styles={{ content: { fontSize: 22 } }} />
-        <Statistic title="本周新增" value={stats.thisWeek} styles={{ content: { fontSize: 22 } }} />
-        <Statistic title="沉淀条目" value={stats.settled} styles={{ content: { fontSize: 22 } }} />
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          style={{ marginLeft: 'auto' }}
-          onClick={() => openCreate('memory')}
-        >
-          记一条
-        </Button>
-      </Flex>
+      <WorkbenchStatStrip
+        items={[
+          { label: '累计记录', value: stats.total },
+          { label: '本周新增', value: stats.thisWeek, tone: 'primary' },
+          { label: '沉淀条目', value: stats.settled, tone: 'success' },
+        ]}
+        action={(
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate('memory')}>
+            记一条
+          </Button>
+        )}
+      />
 
       {/* ------------------------------------------------ 错误态 */}
       {error ? (
@@ -553,17 +551,18 @@ export default function GrowthPanel() {
 
       {/* ------------------------------------------------ 加载态 */}
       {loading ? (
-        <Card size="small" variant="outlined" className="d509-card">
+        <Card size="small" variant="outlined" className="d509-card wb-panel-card">
           <Skeleton active paragraph={{ rows: 5 }} />
         </Card>
       ) : (
-        <>
-          {/* -------------------------------------------- 上半区：成长 */}
-          {renderGrowth()}
-
-          {/* -------------------------------------------- 下半区：知识 */}
-          {renderKnowledge()}
-        </>
+        <Row gutter={[14, 14]} align="stretch">
+          <Col xs={24} xl={12}>
+            {renderGrowth()}
+          </Col>
+          <Col xs={24} xl={12}>
+            {renderKnowledge()}
+          </Col>
+        </Row>
       )}
 
       {/* ------------------------------------------------ 新建 / 编辑 Modal */}
@@ -613,12 +612,6 @@ export default function GrowthPanel() {
         onClose={() => setKbTarget(null)}
       />
 
-      {/* ------------------------------------------------ 无障碍锚点说明 */}
-      <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-        <ExperimentOutlined /> 标题可点击进入编辑（支持 Tab 聚焦与 Enter / Space 触发）
-        <BookOutlined style={{ marginLeft: 8 }} />
-        「存入知识库」会把当前条目正文写入实验室知识库
-      </Typography.Text>
     </Flex>
   );
 }

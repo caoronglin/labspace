@@ -65,7 +65,7 @@ function readPrimary(): string {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(
-    () => (localStorage.getItem(STORAGE_KEY) as ThemeMode) || 'auto',
+    () => (localStorage.getItem(STORAGE_KEY) as ThemeMode) || 'light',
   );
   const [primary, setPrimaryState] = useState(readPrimary);
   const [systemDark, setSystemDark] = useState(
@@ -142,12 +142,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       components: {
         ...base.components,
         Menu: {
-          ...(base.components?.Menu ?? {}),
+          ...base.components?.Menu,
           itemSelectedBg: hexToRgba(primary, isDark ? 0.18 : 0.09),
           darkItemSelectedBg: hexToRgba(primary, 0.2),
         },
         Segmented: {
-          ...(base.components?.Segmented ?? {}),
+          ...base.components?.Segmented,
           ...(isDark
             ? {
                 itemSelectedBg: hexToRgba(primary, 0.26),
@@ -155,7 +155,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               }
             : {}),
         },
-        Progress: { ...(base.components?.Progress ?? {}), defaultColor: primary },
+        Progress: { ...base.components?.Progress, defaultColor: primary },
       },
     };
   }, [resolved, primary]);

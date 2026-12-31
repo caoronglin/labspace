@@ -2,12 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Flex, Form, Input, Tag, Tooltip, Typography } from 'antd';
 import {
   BulbOutlined,
-  ExperimentOutlined,
-  FileTextOutlined,
   LockOutlined,
   LoginOutlined,
-  RobotOutlined,
-  SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
@@ -22,31 +18,8 @@ function safeBack(raw: string): string {
   return value.startsWith('/') ? value.slice(0, 4096) : '/';
 }
 
-const HIGHLIGHTS = [
-  {
-    icon: <ExperimentOutlined />,
-    title: '23 项零 JVM 生信引擎',
-    desc: 'Golang 并发加速 · 质粒 / 测序 / 共线性',
-  },
-  {
-    icon: <SafetyCertificateOutlined />,
-    title: 'SHA-256 去重与加密存储',
-    desc: 'AES-256-GCM 落盘 · 跨工具解密直传',
-  },
-  {
-    icon: <RobotOutlined />,
-    title: 'AI 科研副驾与文献库',
-    desc: '全站上下文感知 · 精准引用与图谱联动',
-  },
-  {
-    icon: <FileTextOutlined />,
-    title: '实训课程与 LaTeX 协作',
-    desc: 'Bioinformatics 3123214 · 出版级绘图',
-  },
-];
-
 /**
- * 门户登录页（全屏分栏科研工作台视觉，明暗与自定义主色自适应）。
+ * 门户登录页：只保留居中的统一账号登录卡片（明暗与自定义主色自适应）。
  *
  * 身份认证收口于门户自身：账号口令由后端 bcrypt 校验，会话为门户自签 JWT，
  * 生信实训与下游工具通过门户 OIDC Provider 单点登录。
@@ -102,8 +75,14 @@ export default function Login() {
         body: JSON.stringify({ username: username.trim(), password }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setFormError(String(data.detail || '登录失败，请检查账号或口令'));
+        let detail = '登录失败，请检查账号或口令';
+        try {
+          const data = (await res.json()) as { detail?: unknown };
+          if (data.detail) detail = String(data.detail);
+        } catch {
+          /* 非 JSON 错误响应，沿用通用文案 */
+        }
+        setFormError(detail);
         return;
       }
       window.location.assign(back);
@@ -115,7 +94,7 @@ export default function Login() {
   };
 
   return (
-    <div className="d509-auth-shell">
+    <div className="d509-auth-shell d509-auth-shell--centered">
       <div className="d509-auth-topbar">
         <Flex align="center" gap={10}>
           <LabSpaceBrandIcon size={30} />
@@ -139,87 +118,10 @@ export default function Login() {
         </Tooltip>
       </div>
 
-      <div className="d509-auth-grid">
-        {/* 左侧品牌与能力展示区（桌面端显示） */}
-        <section className="d509-auth-showcase" aria-label="平台能力概览">
-          <svg
-            className="d509-auth-helix-bg"
-            viewBox="0 0 360 360"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M40 30 C 140 90, 220 150, 320 210 M40 210 C 140 150, 220 90, 320 30"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M40 130 C 140 190, 220 250, 320 310 M40 310 C 140 250, 220 190, 320 130"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeDasharray="5 6"
-              strokeLinecap="round"
-            />
-            <circle cx="95" cy="65" r="5" fill="currentColor" />
-            <circle cx="180" cy="120" r="6" fill="currentColor" />
-            <circle cx="265" cy="175" r="5" fill="currentColor" />
-            <circle cx="180" cy="220" r="5" fill="currentColor" />
-          </svg>
-
-          <Flex vertical gap={20} style={{ position: 'relative', zIndex: 1 }}>
-            <Flex align="center" gap={12}>
-              <LabSpaceBrandIcon size={44} />
-              <Flex vertical gap={2}>
-                <Typography.Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    color: 'var(--d509-brand)',
-                  }}
-                >
-                  LabSpace · D509 Research Portal
-                </Typography.Text>
-                <Typography.Title
-                  level={1}
-                  style={{ margin: 0, fontSize: 28, lineHeight: 1.25, letterSpacing: '-0.4px' }}
-                >
-                  一处登录，贯通全流程科研工作台
-                </Typography.Title>
-              </Flex>
-            </Flex>
-
-            <Typography.Paragraph
-              type="secondary"
-              style={{ margin: 0, fontSize: 14, lineHeight: 1.7, maxWidth: '46ch' }}
-            >
-              聚合生信并发计算、加密去重存储、AI 科研副驾、文献检索与出版级绘图，所有敏感实验数据不出实验室私网。
-            </Typography.Paragraph>
-
-            <div className="d509-auth-features">
-              {HIGHLIGHTS.map((item) => (
-                <div key={item.title} className="d509-auth-feature-card">
-                  <span className="d509-auth-feature-icon">{item.icon}</span>
-                  <Flex vertical gap={2} style={{ minWidth: 0 }}>
-                    <Typography.Text strong style={{ fontSize: 13.5 }}>
-                      {item.title}
-                    </Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.45 }}>
-                      {item.desc}
-                    </Typography.Text>
-                  </Flex>
-                </div>
-              ))}
-            </div>
-          </Flex>
-        </section>
-
-        {/* 右侧登录卡片 */}
-        <section className="d509-auth-card" aria-label="账号登录">
+      <div className="d509-auth-center">
+        <section className="d509-auth-card" aria-label="账号登录" style={{ width: '100%', maxWidth: 430 }}>
           <Flex vertical gap={6} style={{ marginBottom: 22 }}>
-            <Flex align="center" gap={10} className="d509-auth-mobile-brand">
+            <Flex align="center" gap={10}>
               <LabSpaceBrandIcon size={36} />
               <Typography.Text strong style={{ fontSize: 15 }}>
                 D509 实验室工作台
@@ -228,9 +130,6 @@ export default function Login() {
             <Typography.Title level={2} style={{ margin: 0, fontSize: 22, lineHeight: 1.3 }}>
               欢迎回来
             </Typography.Title>
-            <Typography.Text type="secondary" style={{ fontSize: 13.5 }}>
-              使用实验室统一账号登录，首次登录将引导修改初始口令。
-            </Typography.Text>
           </Flex>
 
           {error ? (
@@ -239,12 +138,7 @@ export default function Login() {
               showIcon
               title="登录未完成"
               description={
-                <Flex vertical gap={4}>
-                  <Typography.Text>{error}</Typography.Text>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    常见原因：账号不在实验室组织内、账号已停用或授权超时，请联系管理员核对后重试。
-                  </Typography.Text>
-                </Flex>
+                <Typography.Text>{error}</Typography.Text>
               }
               style={{ marginBottom: 16 }}
             />
@@ -344,9 +238,14 @@ export default function Login() {
                     : '门户健康探针暂不可达'}
               </Typography.Text>
             </Flex>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              无需单独注册 · OIDC 统一认证
-            </Typography.Text>
+          </Flex>
+          <Flex align="center" justify="center" gap={16} style={{ marginTop: 12 }}>
+            <Typography.Link href="/" style={{ fontSize: 12 }}>
+              回到首页
+            </Typography.Link>
+            <Typography.Link href="/start" style={{ fontSize: 12 }}>
+              服务状态
+            </Typography.Link>
           </Flex>
         </section>
       </div>

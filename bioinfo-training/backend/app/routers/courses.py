@@ -122,6 +122,8 @@ def categories(db: Session = Depends(get_db)) -> dict:
         "ont": "ONT 测序",
         "methylation": "DNA 甲基化",
         "singlecell": "单细胞转录组",
+        "bioinformatics": "生物信息学",
+        "singlecell": "单细胞转录组",
     }
     return {
         "items": [{"value": value, "label": labels.get(value, value), "count": count} for value, count in rows]
@@ -556,6 +558,9 @@ def complete_lesson(
     progress.status = "completed" if completed else "in_progress"
     progress.progress = 100.0 if completed else 0.0
     progress.completed_at = datetime.now(UTC) if completed else None
+    # 会话配置 autoflush=False：先落库本次进度，后面的 completed_count
+    # 才能看到刚写入的这一条，否则课程总进度永远慢一个课时。
+    db.flush()
     lesson_count = db.scalar(
         select(func.count()).select_from(Lesson).where(Lesson.course_id == course.id)
     ) or 0

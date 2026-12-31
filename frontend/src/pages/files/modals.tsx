@@ -74,16 +74,18 @@ export function renderMoveModal(deps: FilesDeps) {
 
 export function renderPreviewModal(deps: FilesDeps) {
   const {
-    previewId, setPreviewId, previewEntry, canWrite, openOffice,
+    previewId, setPreviewId, previewEntry, canWrite, canDownload, openOffice,
     nativePreview, bioDirect, preview, setNativePreview,
   } = deps;
   const renderPreviewContent = () => {
+    if (!previewId) return null;
     if (!nativePreview && !bioDirect) {
       return (
         <OpenFilePreview
           key={previewId}
-          id={previewId!}
+          id={previewId}
           name={previewEntry?.name ?? ''}
+          canDownload={Boolean(previewEntry && canDownload(previewEntry.path))}
           onUnsupported={() => setNativePreview(true)}
         />
       );
@@ -131,13 +133,15 @@ export function renderPreviewModal(deps: FilesDeps) {
                   放映
                 </Button>
               ) : null}
-              <Button
-                type="primary"
-                icon={<DownloadOutlined />}
-                href={`/api/files/${encodeURIComponent(previewEntry.id)}/download`}
-              >
-                下载原文件
-              </Button>
+              {canDownload(previewEntry.path) ? (
+                <Button
+                  type="primary"
+                  icon={<DownloadOutlined />}
+                  href={`/api/files/${encodeURIComponent(previewEntry.id)}/download`}
+                >
+                  下载原文件
+                </Button>
+              ) : null}
             </Space>
           ) : null
         }
@@ -296,8 +300,7 @@ export function renderManageModal(deps: FilesDeps) {
           <Alert
             type="info"
             showIcon
-            title="个人文件默认仅本人可见；共享默认只读，勾选「允许对方编辑」后对方才能移动/改名/上传（不含删除），名单变更立即生效。"
-            description="收回共享后，对方将无法继续预览或下载该路径，但已下载的副本无法追回。删除权始终属于本人。"
+            title="共享默认只读；允许编辑后可移动、改名、上传（不含删除）。"
           />
           <Table<PersonalShare>
             size="small"
@@ -513,8 +516,7 @@ export function renderAuditModal(deps: FilesDeps) {
           <Alert
             type="info"
             showIcon
-            title={`记录全站文件的预览与下载行为，保留 ${audit.data?.retentionDays ?? 7} 天，仅管理员可见。`}
-            description="事件由服务端在预览/下载成功时写入；服务令牌的内部读取不计入个人记录。"
+            title={`访问记录（保留 ${audit.data?.retentionDays ?? 7} 天，仅管理员可见）`}
           />
           <Segmented
             value={auditAction}

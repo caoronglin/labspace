@@ -19,7 +19,6 @@ import {
   Popover,
   Row,
   Skeleton,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -30,7 +29,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRequest } from "ahooks";
 import {
+  AimOutlined,
   AppstoreOutlined,
   ArrowRightOutlined,
   BookOutlined,
@@ -46,7 +47,6 @@ import {
   GlobalOutlined,
   NotificationOutlined,
   PartitionOutlined,
-  ProfileOutlined,
   RobotOutlined,
   ScanOutlined,
   SearchOutlined,
@@ -55,7 +55,6 @@ import {
   ToolOutlined,
 } from "@ant-design/icons";
 import { api, type ServiceItem } from "../services/api";
-import AcademicSearch from "../components/AcademicSearch";
 import { CATEGORY_LABEL } from "../components/ServiceCard";
 import { serviceTarget } from "../utils/serviceRoute";
 import { useAuth } from "../app/AuthContext";
@@ -119,10 +118,10 @@ const PINNED = [
 const HOME_SERVICE_COUNT = 6;
 
 /**
- * 首页快捷入口：只放**每天真会用到**的八个。
+ * 首页快捷入口：只放**每天真会用到**的六个。
  *
- * 之前是九个“功能罗列”（含天气、起始页这种浏览器级别的跳转），点开之后
- * 还得再找一次；现在按“今天要干什么”排：找人/找资料 → 存东西 → 开会 → 写作。
+ * 按“今天要干什么”排：AI 助手 → 文件 → 数据 → 生信/引物 → 工作台。
+ * 六项在桌面正好排满一行，避免右侧留下空位。
  */
 const QUICK_ENTRIES: Array<{
   key: string;
@@ -174,13 +173,12 @@ const QUICK_ENTRIES: Array<{
     color: tokens.colorWarning,
   },
   {
-    key: "research",
-    label: "课题资料",
-    desc: "导师视图 · 成员档案",
-    icon: <ProfileOutlined />,
-    path: "/research",
+    key: "primer",
+    label: "引物设计",
+    desc: "Primer3 · qPCR · 克隆",
+    icon: <AimOutlined />,
+    path: "/primer",
     color: palette.brand.violet600,
-    teacherOnly: true,
   },
 ];
 
@@ -502,11 +500,6 @@ export default function Home() {
     queryFn: api.favorites,
     staleTime: 30_000,
   });
-  const { data: recentData } = useQuery({
-    queryKey: ["recent"],
-    queryFn: api.recent,
-    staleTime: 30_000,
-  });
   const { data: annData } = useQuery({
     queryKey: ["announcements"],
     queryFn: api.announcements,
@@ -531,14 +524,21 @@ export default function Home() {
     retry: false,
   });
 
-  // Hero 搜索：实时建议（api.search），回车进入 /search
-  const { data: searchData, isFetching: searching } = useQuery({
-    queryKey: ["home-hero-search", q],
-    queryFn: () => api.search(q.trim(), "general", "all"),
-    enabled: q.trim().length >= 2,
-    staleTime: 60_000,
-    retry: false,
-  });
+  // Hero 搜索：只拉轻量建议；useRequest 负责 250ms 防抖与请求生命周期，
+  // 回车仍进入统一搜索页执行完整检索，避免每次按键都触发完整检索。
+  const { data: suggestData, loading: searching, run: runSuggest } = useRequest(
+    (term: string) => api.suggest(term, 6),
+    {
+      manual: true,
+      debounceWait: 250,
+      onError: () => undefined,
+    },
+  );
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length >= 2) runSuggest(term);
+  }, [q, runSuggest]);
 
   const favMutation = useMutation({
     mutationFn: ({ id, on }: { id: string; on: boolean }) =>
@@ -560,9 +560,6 @@ export default function Home() {
 
   const online = services.filter((s) => s.health?.status === "up").length;
   const favorites = new Set(favData?.favorites ?? []);
-  const recent = (recentData?.recent ?? [])
-    .map((id) => services.find((s) => s.id === id))
-    .filter((s): s is (typeof services)[number] => Boolean(s));
 
   // 常用服务：置顶优先，补齐到 12 张，同一服务只出现一次
   // 已经在快捷入口出现过的服务不再重复占位（见 SERVICES_ALREADY_IN_QUICK）。
@@ -585,7 +582,7 @@ export default function Home() {
     return picked.slice(0, HOME_SERVICE_COUNT);
   }, [services]);
 
-  const suggestions = (searchData?.results ?? []).slice(0, 6);
+  const suggestions = (suggestData?.suggestions ?? []).slice(0, 6);
 
   const dueToday = wb?.today?.dueToday?.length ?? 0;
   const overdue = wb?.today?.overdue?.length ?? 0;
@@ -594,34 +591,6 @@ export default function Home() {
     ...(wb?.today?.overdue ?? []),
     ...(wb?.today?.dueToday ?? []),
   ].slice(0, 2);
-
-  const dotClass = serviceDotClass;
-
-  /** 仅允许站内路径或 http(s) 链接，避免跳转异常地址。 */
-  const openSearchHit = (url: string) => {
-    if (!url) return;
-    // 站内路径走前端路由；"//host" 是协议相对地址，交由外链分支处理
-    if (url.startsWith("/") && !url.startsWith("//")) {
-      navigate(url);
-      return;
-    }
-    try {
-      const u = new URL(url, window.location.origin);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return;
-      // 用锚点而不是 window.open：既能带上 rel="noopener noreferrer"
-      // （新标签页拿不到 opener，也不会把 referrer 泄给外站），
-      // 又不会把待跳转的地址直接交给导航 API。
-      const link = document.createElement("a");
-      link.href = u.toString();
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch {
-      /* 忽略非法链接 */
-    }
-  };
 
   const latestAnn = annData?.announcements?.[0];
   const cur = todayWeather?.current;
@@ -635,7 +604,7 @@ export default function Home() {
         </Flex>
       );
     }
-    if ((searchData?.results?.length ?? 0) === 0) {
+    if (suggestions.length === 0) {
       return (
         <Flex gap={10} align="center" style={{ marginTop: 6, minHeight: 22, overflow: "hidden" }}>
           <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>没有匹配结果</Typography.Text>
@@ -644,14 +613,11 @@ export default function Home() {
     }
     return (
       <Flex gap={10} align="center" style={{ marginTop: 6, minHeight: 22, overflow: "hidden" }}>
-        <Typography.Text type="secondary" style={{ fontSize: 11.5, flexShrink: 0 }}>
-          共 {searchData?.results?.length} 条
-        </Typography.Text>
-        {suggestions.slice(0, 3).map((r, i) => (
+        {suggestions.slice(0, 4).map((item) => (
           <button
-            key={`${r.url || r.path}-${i}`}
+            key={item}
             type="button"
-            onClick={() => openSearchHit(r.url || r.path || "")}
+            onClick={() => navigate(`/search?q=${encodeURIComponent(item)}`)}
             style={{
               border: 0,
               background: "transparent",
@@ -659,14 +625,14 @@ export default function Home() {
               cursor: "pointer",
               fontSize: 12,
               color: "var(--hero-accent)",
-              maxWidth: 150,
+              maxWidth: 160,
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
               flexShrink: 0,
             }}
           >
-            {r.title}
+            {item}
           </button>
         ))}
         <Typography.Link
@@ -730,8 +696,8 @@ export default function Home() {
           <LabSpaceHeroSvg />
         </div>
         <div className="d509-hero-glow" aria-hidden />
-        <Row gutter={[24, 16]} align="top">
-          <Col xs={24} lg={15}>
+        <Row gutter={[18, 16]} align="top">
+          <Col xs={24} lg={16}>
             {latestAnn ? (
               <Popover
                 trigger="click"
@@ -813,7 +779,7 @@ export default function Home() {
               ) : null}
             </Flex>
             <Typography.Title
-              level={2}
+              level={1}
               className="d509-title"
               style={{ margin: 0, fontSize: 26 }}
             >
@@ -847,7 +813,7 @@ export default function Home() {
             </div>
           </Col>
 
-          <Col xs={24} lg={9}>
+          <Col xs={24} lg={8}>
             <div className="d509-hero-side">
               <div>
                 <Flex gap={8} align="center">
@@ -1027,7 +993,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ---------------------------------------------- ③ 主区：常用服务 + 今日面板 */}
+      {/* ---------------------------------------------- ③ 主区：常用服务 + 公告 */}
       <Row gutter={[18, 18]}>
         <Col xs={24} xl={16}>
           <section>
@@ -1051,187 +1017,84 @@ export default function Home() {
         </Col>
 
         <Col xs={24} xl={8}>
-          {/*
-            右栏整体吸顶：把「公告」和「今日面板」放进**同一个**吸顶单元。
-            之前只有"今日面板"是 position:sticky，它在滚动时会向上越过同栏的
-            "公告"卡片、把公告压在下面（视觉上像两张卡重叠）；整栏作为一个
-            单元一起跟随，两张卡之间就只差一个固定间距，不会互相压。
-            整栏高度约 560px < 视口可用高度，吸顶时底部不会被截掉。
-          */}
-          <div className="d509-sticky-panel">
-            <Flex vertical gap={18}>
-              {/*
-                  公告：**独立成卡片放在右栏顶部**，而不是塞进「动态 → 公告」的
-                  二级页签——那样首页默认根本看不到，等于没做。
-                  多条公告用 antd 原生 Masonry 叠层，短公告不被拉成长条。
-                */}
-              <Card
-                size="small"
-                title="公告"
-                className="d509-glass"
-                styles={{ body: { padding: "12px 12px 14px" } }}
-                extra={
-                  annData?.announcements?.length ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      共 {annData.announcements.length} 条
-                    </Typography.Text>
-                  ) : null
-                }
-              >
-                {(annData?.announcements?.length ?? 0) > 0 ? (
-                  <Masonry
-                    columns={{ xs: 1, sm: 1, md: 2 }}
-                    gutter={10}
-                    items={annData!.announcements
-                      .slice(0, 6)
-                      .map((a: any) => ({ key: a.id, data: a }))}
-                    itemRender={(item) => {
-                      const a = item.data as any;
-                      return (
-                        <div
+          {/* 与左侧「常用服务」使用同一套 section 标题 + 内容顶边，保证两栏对齐。 */}
+          <section className="d509-sticky-panel">
+            <Flex
+              align="center"
+              justify="space-between"
+              style={{ marginBottom: 10 }}
+            >
+              <Typography.Text className="d509-section-title">
+                公告
+              </Typography.Text>
+              {annData?.announcements?.length ? (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  共 {annData.announcements.length} 条
+                </Typography.Text>
+              ) : null}
+            </Flex>
+            <Card
+              size="small"
+              className="d509-glass"
+              styles={{ body: { padding: "12px 12px 14px" } }}
+            >
+              {(annData?.announcements?.length ?? 0) > 0 ? (
+                <Masonry
+                  columns={{ xs: 1, sm: 1, md: 2 }}
+                  gutter={10}
+                  items={annData!.announcements
+                    .slice(0, 6)
+                    .map((a: any) => ({ key: a.id, data: a }))}
+                  itemRender={(item) => {
+                    const a = item.data as any;
+                    return (
+                      <div
+                        style={{
+                          border:
+                            "1px solid var(--ant-color-border-secondary)",
+                          borderRadius: 10,
+                          padding: "10px 12px",
+                          background:
+                            "var(--ant-color-fill-quaternary, rgba(0,0,0,0.02))",
+                        }}
+                      >
+                        <Flex gap={6} align="center" wrap>
+                          <Typography.Text strong style={{ fontSize: 13 }}>
+                            {a.title}
+                          </Typography.Text>
+                          {a.level && a.level !== "info" ? (
+                            <Tag
+                              variant="filled"
+                              color={a.level === "warning" ? "gold" : "green"}
+                              style={{ fontSize: 11, margin: 0 }}
+                            >
+                              {a.level === "warning" ? "提醒" : "通知"}
+                            </Tag>
+                          ) : null}
+                        </Flex>
+                        <Typography.Paragraph
+                          type="secondary"
                           style={{
-                            border:
-                              "1px solid var(--ant-color-border-secondary)",
-                            borderRadius: 10,
-                            padding: "10px 12px",
-                            background:
-                              "var(--ant-color-fill-quaternary, rgba(0,0,0,0.02))",
+                            fontSize: 12.5,
+                            margin: "6px 0 0",
+                            lineHeight: 1.65,
+                            whiteSpace: "pre-wrap",
                           }}
                         >
-                          <Flex gap={6} align="center" wrap>
-                            <Typography.Text strong style={{ fontSize: 13 }}>
-                              {a.title}
-                            </Typography.Text>
-                            {a.level && a.level !== "info" ? (
-                              <Tag
-                                variant="filled"
-                                color={a.level === "warning" ? "gold" : "green"}
-                                style={{ fontSize: 11, margin: 0 }}
-                              >
-                                {a.level === "warning" ? "提醒" : "通知"}
-                              </Tag>
-                            ) : null}
-                          </Flex>
-                          <Typography.Paragraph
-                            type="secondary"
-                            style={{
-                              fontSize: 12.5,
-                              margin: "6px 0 0",
-                              lineHeight: 1.65,
-                              whiteSpace: "pre-wrap",
-                            }}
-                          >
-                            {a.content}
-                          </Typography.Paragraph>
-                        </div>
-                      );
-                    }}
-                  />
-                ) : (
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description="暂无公告"
-                  />
-                )}
-              </Card>
-              <Card
-                size="small"
-                title="今日面板"
-                styles={{ body: { padding: "4px 0 0" } }}
-              >
-                <Tabs
-                  size="small"
-                  defaultActiveKey="recent"
-                  tabBarStyle={{ marginBottom: 0, paddingInline: 12 }}
-                  items={[
-                    {
-                      key: "recent",
-                      label: (
-                        <span>
-                          <ClockCircleOutlined /> 最近
-                        </span>
-                      ),
-                      children:
-                        recent.length === 0 ? (
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description="还没有访问记录"
-                          />
-                        ) : (
-                          <Flex
-                            vertical
-                            gap={8}
-                            style={{ padding: "12px 16px 16px" }}
-                          >
-                            {recent.slice(0, 6).map((s) => (
-                              <Flex key={s.id} gap={8} align="center">
-                                <span
-                                  className={dotClass(s.health?.status)}
-                                />
-                                <Typography.Link
-                                  onClick={() => navigate(serviceTarget(s))}
-                                  style={{ fontSize: 13 }}
-                                >
-                                  {s.name}
-                                </Typography.Link>
-                              </Flex>
-                            ))}
-                          </Flex>
-                        ),
-                    },
-                    {
-                      key: "fav",
-                      label: (
-                        <span>
-                          <StarOutlined /> 收藏
-                          {favorites.size > 0 ? ` (${favorites.size})` : ""}
-                        </span>
-                      ),
-                      children:
-                        favorites.size === 0 ? (
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description="还没有收藏服务"
-                          />
-                        ) : (
-                          <Flex
-                            vertical
-                            gap={8}
-                            style={{ padding: "12px 16px 16px" }}
-                          >
-                            {services
-                              .filter((s) => favorites.has(s.id))
-                              .slice(0, 6)
-                              .map((s) => (
-                                <Flex key={s.id} gap={8} align="center">
-                                  <span
-                                    className={dotClass(s.health?.status)}
-                                  />
-                                  <Typography.Link
-                                    onClick={() => navigate(serviceTarget(s))}
-                                    style={{ fontSize: 13 }}
-                                  >
-                                    {s.name}
-                                  </Typography.Link>
-                                </Flex>
-                              ))}
-                          </Flex>
-                        ),
-                    },
-                    {
-                      key: "search",
-                      label: "学术速查",
-                      children: (
-                        <div style={{ padding: "12px 12px 16px" }}>
-                          <AcademicSearch />
-                        </div>
-                      ),
-                    },
-                  ]}
+                          {a.content}
+                        </Typography.Paragraph>
+                      </div>
+                    );
+                  }}
                 />
-              </Card>
-            </Flex>
-          </div>
+              ) : (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无公告"
+                />
+              )}
+            </Card>
+          </section>
         </Col>
       </Row>
 
@@ -1256,7 +1119,7 @@ export default function Home() {
             onClick={() => navigate("/files")}
             style={{ fontSize: 12.5 }}
           >
-            文件共享
+            文件空间
           </Typography.Link>
         </Flex>
       </Flex>

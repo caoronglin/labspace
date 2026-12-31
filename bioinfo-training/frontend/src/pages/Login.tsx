@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Space, Spin, Typography } from 'antd';
+import { Button, Card, Space, Spin, Typography } from 'antd';
 import { ExperimentOutlined, LoginOutlined } from '@ant-design/icons';
 import { Navigate } from 'react-router-dom';
 import { api } from '../services/api';
@@ -41,10 +41,6 @@ export default function LoginPage() {
           <Typography.Title level={4} style={{ marginTop: 0 }}>
             统一身份认证登录
           </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 20 }}>
-            平台面向实验室学生与教师，覆盖生物信息学课程教学、实践实验、数据集管理与在线作业批阅。
-            所有账号由实验室统一身份认证系统签发，请使用平台分配的账号登录。
-          </Typography.Paragraph>
 
           <Button
             type="primary"
@@ -58,18 +54,8 @@ export default function LoginPage() {
             使用统一身份认证登录
           </Button>
 
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginTop: 18 }}
-            title="提示"
-            description="登录后将跳转到个人工作台；如需退出，请使用右上角用户菜单中的「退出登录」。"
-          />
         </Card>
 
-        <Typography.Paragraph type="secondary" style={{ marginTop: 16, textAlign: 'center', fontSize: 12 }}>
-          生物信息学实习实训平台 · 实验室教学与实训环境
-        </Typography.Paragraph>
       </div>
     </div>
   );

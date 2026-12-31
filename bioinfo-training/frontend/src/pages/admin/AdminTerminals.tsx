@@ -4,6 +4,7 @@ import { App, Button, Card, Popconfirm, Space, Statistic, Table, Tag } from 'ant
 import type { TableColumnsType } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { api } from '../../services/api';
+import { resourceProfileText } from '../../app/labels';
 
 interface TerminalRow {
   id: string;
@@ -81,7 +82,7 @@ export default function AdminTerminalsPage() {
       title: '资源档',
       dataIndex: 'resourceProfile',
       width: 130,
-      render: (v?: string | null) => (v ? <Tag color="blue">{v}</Tag> : '-'),
+      render: (v?: string | null) => (v ? <Tag color={v === 'advanced' ? 'orange' : 'blue'}>{resourceProfileText(v)}</Tag> : '-'),
     },
     {
       title: 'systemd 单元',
@@ -151,8 +152,7 @@ export default function AdminTerminalsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">终端会话</h2>
-          <p className="bio-page-subtitle">查看用户终端会话占用情况，必要时强制停止</p>
+          <h1 className="bio-page-title">终端会话</h1>
         </div>
         <Button
           icon={<ReloadOutlined />}

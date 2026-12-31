@@ -32,7 +32,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import { formatSize } from '../../components/files/fileMeta';
-import { fileErrorText, sourceHint, TIMELINE_FIRST_SOURCES } from './presenters';
+import { fileErrorText, TIMELINE_FIRST_SOURCES } from './presenters';
 import type { FilesDeps } from './actions';
 
 /** Files 页顶部工具栏与筛选卡（从 pages/Files.tsx 原样搬出，JSX 逐字未改）。 */
@@ -45,12 +45,14 @@ export function renderToolbar(deps: FilesDeps) {
     isAdmin, setAuditOpen, trashItems, setTrashOpen, list,
   } = deps;
   return (
-        <Space wrap>
+        <Space wrap className="d509-files-toolbar">
           {writableHere ? (
             <>
               {mkdirHere ? (
                 <Button
                   icon={<FolderAddOutlined />}
+                  aria-label="新建文件夹"
+                  title="新建文件夹"
                   onClick={() => {
                     setDialog({ mode: 'mkdir' });
                     setDialogName('');
@@ -62,6 +64,8 @@ export function renderToolbar(deps: FilesDeps) {
               {/* 新建文件：手机上是刚需（不能先在本地建好再传） */}
               <Button
                 icon={<FileAddOutlined />}
+                aria-label="新建文件"
+                title="新建文件"
                 onClick={() => {
                   setNewFileOpen(true);
                   setNewFileName('');
@@ -74,8 +78,10 @@ export function renderToolbar(deps: FilesDeps) {
                 multiple
                 showUploadList={false}
                 customRequest={async ({ file, onSuccess, onError }) => {
+                  const uploadFile = file as File;
                   try {
-                    await uploadOne(file as File);
+                    const uploaded = await uploadOne(uploadFile);
+                    if (uploaded) message.success(`已上传「${uploadFile.name}」`);
                     onSuccess?.({});
                   } catch (e) {
                     message.error(`上传失败：${fileErrorText((e as Error).message)}`);
@@ -83,54 +89,57 @@ export function renderToolbar(deps: FilesDeps) {
                   }
                 }}
               >
-                <Button type="primary" icon={<UploadOutlined />} loading={Boolean(uploading)}>
+                <Button type="primary" icon={<UploadOutlined />} aria-label="上传文件" loading={Boolean(uploading)}>
                   上传文件
                 </Button>
               </Upload>
-              {/* 文件夹上传：按 webkitRelativePath 还原目录结构（见 uploadTree） */}
-              <Upload
-                multiple
-                directory
-                showUploadList={false}
-                customRequest={async ({ file, onSuccess, onError }) => {
-                  // directory 模式下 antd 仍然逐文件回调；这里只做单文件兜底，
-                  // 真正的树状上传由下方的 onBatch 统一处理。
-                  onSuccess?.({});
-                  void file;
-                  void onError;
-                }}
-                beforeUpload={(file, fileList) => {
-                  // 只在最后一个文件时触发一次批量处理，避免每文件重复建目录。
-                  if (file === fileList[fileList.length - 1]) {
-                    void uploadTree(fileList as File[]);
-                  }
-                  return Upload.LIST_IGNORE;
-                }}
-              >
-                <Button icon={<FolderAddOutlined />} loading={Boolean(uploading)}>
-                  上传文件夹
-                </Button>
-              </Upload>
+              {/* 文件夹上传：按 webkitRelativePath 还原目录结构（见 uploadTree）。
+                  只准上传、不准建子目录的共享目录不显示这个入口，避免点了必 403。 */}
+              {mkdirHere ? (
+                <Upload
+                  multiple
+                  directory
+                  showUploadList={false}
+                  customRequest={({ file, onSuccess, onError }) => {
+                    // directory 模式下 antd 仍然逐文件回调；这里只做单文件兜底，
+                    // 真正的树状上传由下方的 onBatch 统一处理。
+                    onSuccess?.({});
+                    void file;
+                    void onError;
+                  }}
+                  beforeUpload={(file, fileList) => {
+                    // 只在最后一个文件时触发一次批量处理，避免每文件重复建目录。
+                    if (file === fileList[fileList.length - 1]) {
+                      void uploadTree(fileList as File[]);
+                    }
+                    return Upload.LIST_IGNORE;
+                  }}
+                >
+                  <Button icon={<FolderAddOutlined />} aria-label="上传文件夹" title="上传文件夹" loading={Boolean(uploading)}>
+                    上传文件夹
+                  </Button>
+                </Upload>
+              ) : null}
             </>
           ) : null}
           {isPersonal && !isSharedView && personalShares.length ? (
             <Badge count={personalShares.length} size="small" offset={[-2, 2]}>
-              <Button icon={<TeamOutlined />} onClick={() => setManageOpen(true)}>
+              <Button icon={<TeamOutlined />} aria-label="共享管理" title="共享管理" onClick={() => setManageOpen(true)}>
                 共享管理
               </Button>
             </Badge>
           ) : null}
           {isAdmin ? (
-            <Button icon={<HistoryOutlined />} onClick={() => setAuditOpen(true)}>
+            <Button icon={<HistoryOutlined />} aria-label="访问记录" title="访问记录" onClick={() => setAuditOpen(true)}>
               访问记录
             </Button>
           ) : null}
           <Badge count={trashItems.length} size="small" offset={[-2, 2]}>
-            <Button icon={<RestOutlined />} onClick={() => setTrashOpen(true)}>
+            <Button icon={<RestOutlined />} aria-label="回收站" title="回收站" onClick={() => setTrashOpen(true)}>
               回收站
             </Button>
           </Badge>
-          <Button icon={<ReloadOutlined />} onClick={() => list.refetch()} loading={list.isFetching}>
+          <Button icon={<ReloadOutlined />} aria-label="刷新" title="刷新" onClick={() => list.refetch()} loading={list.isFetching}>
             刷新
           </Button>
         </Space>
@@ -141,7 +150,7 @@ export function renderFilterCard(deps: FilesDeps) {
   const {
     source, setSource, setDir, setQ, setPersonalScope, listableSources,
     isPersonal, personalScope, homePath, sharedWith,
-    stats, activeSource, isSharedView, sharedRoots, canWrite, sourceWritable, writable,
+    stats, activeSource, isSharedView, sourceWritable, writable,
     viewMode, setViewMode, setViewPinned, q, breadcrumb, parentDir, canGoUp,
   } = deps;
   return (
@@ -198,14 +207,15 @@ export function renderFilterCard(deps: FilesDeps) {
                   共 {stats.totalFiles} 个文件 · {formatSize(stats.totalSize)}
                 </Tag>
               </Tooltip>
-              {activeSource?.shared ? <Tag color="green">共享空间</Tag> : <Tag>私人空间</Tag>}
+              {!isSharedView ? (
+                activeSource?.shared ? <Tag color="green">共享空间</Tag> : <Tag>私人空间</Tag>
+              ) : null}
               {isSharedView ? (
                 <Tag color="blue">
-                  {/* 「只能上传」也是可写：不区分的话，学生明明能传材料却被标成只读 */}
                   他人共享
                   {sharedWith.some((s) => s.writable)
-                    ? ' · 部分可编辑'
-                    : sharedRoots.some((r) => canWrite(r))
+                    ? ' · 可编辑（不含删除）'
+                    : writable
                       ? ' · 可上传'
                       : ' · 只读'}
                 </Tag>
@@ -260,11 +270,6 @@ export function renderFilterCard(deps: FilesDeps) {
               />
             </Space>
           </Flex>
-          {activeSource ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {sourceHint(activeSource)}
-            </Typography.Text>
-          ) : null}
         </Flex>
       </Card>
   );

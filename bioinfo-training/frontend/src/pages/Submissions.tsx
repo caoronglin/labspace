@@ -333,7 +333,6 @@ export default function SubmissionsPage() {
       <div className="bio-page-header">
         <div>
           <h1 className="bio-page-title">提交中心</h1>
-          <p className="bio-page-subtitle">上传实验结果文件，跟踪教师批阅与反馈。</p>
         </div>
         {isReviewer ? (
           <Segmented

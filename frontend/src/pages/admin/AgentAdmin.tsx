@@ -688,6 +688,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
       width: 120,
       render: (_, row) => (
         <Switch
+          aria-label={`允许使用 ${row.id}`}
           checked={row.enabled}
           onChange={(checked) => toggleModel(row.id, checked)}
           checkedChildren="允许"
@@ -763,6 +764,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
       width: 90,
       render: (_, row) => (
         <Switch
+          aria-label={`启用 MCP 服务器 ${row.name}`}
           size="small"
           checked={row.enabled}
           onChange={(checked) =>
@@ -853,6 +855,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
       width: 90,
       render: (_, row) => (
         <Switch
+          aria-label={`启用模型端点 ${row.provider}`}
           size="small"
           checked={row.enabled}
           onChange={(checked) =>
@@ -1166,6 +1169,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
               >
                 <span>{p.name || p.id}</span>
                 <Switch
+                  aria-label={`启用插件 ${p.name || p.id}`}
                   checked={p.enabled}
                   onChange={(checked) => togglePlugin(p.id, checked)}
                   checkedChildren="启用"
@@ -1227,6 +1231,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
                   </Flex>
                   <Space size={8}>
                     <Switch
+                      aria-label={`启用技能 ${skill.path}`}
                       checked={skill.enabled}
                       onChange={(checked) => toggleSkill(skill.path, checked)}
                       checkedChildren="启用"
@@ -1538,7 +1543,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
             <Input placeholder="可选，向模型说明该服务器的用途" />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked">
-            <Switch />
+            <Switch aria-label="启用 MCP 服务器" />
           </Form.Item>
         </Form>
       </Modal>
@@ -1606,13 +1611,13 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
             </Col>
             <Col xs={24} md={10}>
               <Form.Item name="enabled" label="启用" valuePropName="checked">
-                <Switch />
+                <Switch aria-label="启用模型端点" />
               </Form.Item>
             </Col>
           </Row>
           {editingEndpoint?.api_key_set && (
             <Form.Item name="clear_api_key" label="清除已保存的 API Key" valuePropName="checked">
-              <Switch />
+              <Switch aria-label="清除已保存的 API Key" />
             </Form.Item>
           )}
           <Form.Item label="模型列表" required>
@@ -1679,7 +1684,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
                           valuePropName="checked"
                           style={{ marginBottom: 0 }}
                         >
-                          <Switch size="small" />
+                          <Switch size="small" aria-label="推理模型" />
                         </Form.Item>
                         <Form.Item
                           name={[fieldName, 'image']}
@@ -1687,7 +1692,7 @@ export default function AgentAdmin(_props?: AgentAdminProps) {
                           valuePropName="checked"
                           style={{ marginBottom: 0 }}
                         >
-                          <Switch size="small" />
+                          <Switch size="small" aria-label="支持图片输入" />
                         </Form.Item>
                       </Flex>
                     </div>

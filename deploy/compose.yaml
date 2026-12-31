@@ -173,15 +173,7 @@ services:
       MAGPIE_NO_ACCOUNTS: "1"
       MAGPIE_WEB_KEY: "${MAGPIE_WEB_KEY:-}"
       MAGPIE_PUBLIC_URL: "${MAGPIE_PUBLIC_URL:-http://127.0.0.1:3430}"
-    command:
-      - /bin/sh
-      - -c
-      - |
-        mkdir -p /config/magpie
-        if [ ! -f /config/magpie/settings.json ] && [ -f /opt/magpie-seed/settings.json ]; then
-          cp /opt/magpie-seed/settings.json /config/magpie/settings.json
-        fi
-        exec magpie web --addr 0.0.0.0:3430 --no-open
+    command: ["web", "--gateway", "--addr", "0.0.0.0:3430", "--no-open"]
     volumes:
       - /srv/labdata/magpie:/config:rw
       - ./magpie/settings.json:/opt/magpie-seed/settings.json:ro
@@ -410,7 +402,7 @@ services:
         max-size: "10m"
         max-file: "3"
 
-# ---------------------------------------------------------------- Baserow（低代码数据库）
+  # ---------------------------------------------------------------- Baserow（低代码数据库）
   # 官方 all-in-one 镜像：内置 PostgreSQL / Redis / Caddy / Celery。
   # 容器只绑定回环，统一由宿主机 Nginx 8094 端口对内网与 Tailscale 提供入口。
   baserow:

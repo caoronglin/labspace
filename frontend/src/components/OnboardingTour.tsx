@@ -80,7 +80,7 @@ export default function OnboardingTour() {
     return () => window.removeEventListener(TOUR_EVENT, onEvent);
   }, [replay]);
 
-  // 用户主动唤起全站 AI 副驾或命令面板（⌘K / ⌘J）时自动收起新手引导，避免遮罩与焦点陷阱干扰操作
+  // 用户主动唤起全站 AI 助手或命令面板（⌘K / ⌘J）时自动收起新手引导，避免遮罩与焦点陷阱干扰操作
   useEffect(() => {
     if (!open) return;
     const dismiss = () => {

@@ -296,7 +296,7 @@ export default function RecordsPanel() {
   const templateFields = templateMap.get(currentTemplateId || '')?.fields ?? [];
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 错误态 */}
       {entriesQuery.error ? (
         <Alert
@@ -314,7 +314,7 @@ export default function RecordsPanel() {
       ) : null}
 
       {/* ------------------------------------------------ 头部：筛选 + 新建 */}
-      <Flex gap={12} align="center" justify="space-between" wrap>
+      <Flex gap={12} align="center" justify="space-between" wrap className="wb-toolbar">
         <Flex gap={8} align="center" wrap>
           <Input.Search
             allowClear
@@ -342,7 +342,7 @@ export default function RecordsPanel() {
       </Flex>
 
       {/* ------------------------------------------------ 列表 */}
-      <Card size="small" variant="outlined" className="d509-card" styles={{ body: { padding: 0 } }}>
+      <Card size="small" variant="outlined" className="d509-card wb-table-card" styles={{ body: { padding: 0 } }}>
         {entriesQuery.isLoading && entries.length === 0 ? (
           <div style={{ padding: 16 }}>
             <Skeleton active paragraph={{ rows: 5 }} />
@@ -358,7 +358,7 @@ export default function RecordsPanel() {
               emptyText: (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="还没有实验记录，点击右上角新建"
+                  description="还没有实验记录"
                 />
               ),
             }}

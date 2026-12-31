@@ -7,6 +7,7 @@ import {
   Checkbox,
   Descriptions,
   Empty,
+  Grid,
   Progress,
   Skeleton,
   Space,
@@ -20,7 +21,6 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
-  RightOutlined,
   UnorderedListOutlined,
   UploadOutlined,
   CloudServerOutlined,
@@ -29,6 +29,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { resourceProfileText } from '../app/labels';
 import type { TerminalSession } from '../services/api';
 import TerminalPanel from '../components/workspace/TerminalPanel';
 import WorkspaceFileBrowser from '../components/workspace/WorkspaceFileBrowser';
@@ -67,6 +68,8 @@ function formatMb(bytes?: number): string {
 
 export default function WorkspacePage() {
   const [searchParams] = useSearchParams();
+  const screens = Grid.useBreakpoint();
+  const isNarrow = !screens.xl;
   const labId = searchParams.get('labId');
   const [session, setSession] = useState<TerminalSession | null>(null);
   const [rightTab, setRightTab] = useState<string>(() => readLocal(RIGHT_TAB_KEY) ?? 'files');
@@ -140,7 +143,6 @@ export default function WorkspacePage() {
             type="error"
             showIcon
             title={labQuery.error instanceof Error ? labQuery.error.message : '实验信息加载失败'}
-            description="实验详情暂时无法读取，请检查网络后重试，或返回实验列表重新进入。"
             action={
               <Button size="small" onClick={() => void labQuery.refetch()}>
                 重新加载
@@ -152,7 +154,7 @@ export default function WorkspacePage() {
             <Space orientation="vertical" size={10} style={{ width: '100%' }}>
               <Space size={4} wrap>
                 <Tag color="blue">{labQuery.data.category}</Tag>
-                <Tag>资源档 {labQuery.data.resourceProfile}</Tag>
+                <Tag>资源档 {resourceProfileText(labQuery.data.resourceProfile)}</Tag>
                 <Tag>
                   环境 {labQuery.data.environment?.id} / {labQuery.data.environment?.version}
                 </Tag>
@@ -207,61 +209,11 @@ export default function WorkspacePage() {
                     前往提交作业
                   </Button>
                 </Link>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  实验步骤与命令在右侧「实验清单」页签中，可逐条勾选完成情况。
-                </Typography.Text>
               </Space>
             </Space>
           </Card>
         ) : null
-      ) : (
-        <Card size="small" title="工作区总览">
-          {workspaceQuery.isPending ? (
-            <Skeleton active paragraph={{ rows: 5 }} />
-          ) : workspaceQuery.isError ? (
-            <Alert
-              type="error"
-              showIcon
-              title={workspaceQuery.error instanceof Error ? workspaceQuery.error.message : '加载失败'}
-              description="工作区信息暂时无法读取，请检查网络后重试。"
-              action={
-                <Button size="small" onClick={() => void workspaceQuery.refetch()}>
-                  重新加载
-                </Button>
-              }
-            />
-          ) : workspace ? (
-            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
-              <Descriptions size="small" column={1}>
-                <Descriptions.Item label="工作区标识">
-                  <span className="bio-mono">{workspace.slug}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label="工作区路径">
-                  <span className="bio-mono">{workspace.path}</span>
-                </Descriptions.Item>
-                <Descriptions.Item label="已用空间">
-                  {workspace.sizeText} / {workspace.quotaText}
-                </Descriptions.Item>
-                <Descriptions.Item label="文件数">{workspace.fileCount}</Descriptions.Item>
-              </Descriptions>
-              <Progress
-                percent={Math.min(100, Math.round(workspace.usagePercent))}
-                size="small"
-                status={workspace.usagePercent > 90 ? 'exception' : 'normal'}
-              />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                左侧显示当前实验说明；在终端中运行真实命令即可完成分析，产出文件保存在工作区内。
-              </Typography.Text>
-            </Space>
-          ) : (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="暂无工作区数据"
-              style={{ margin: '24px 0' }}
-            />
-          )}
-        </Card>
-      )}
+      ) : null}
     </div>
   );
 
@@ -283,13 +235,9 @@ export default function WorkspacePage() {
       ) : !labQuery.data?.steps?.length ? (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="当前实验没有步骤清单，可先按实验说明在终端中执行命令。"
         />
       ) : (
         <>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            勾选记录会保存在本机浏览器中，下次进入同一实验可继续使用。
-          </Typography.Text>
           <div className="bio-stagger">
             {labQuery.data.steps.map((step, index) => {
               const key = String(step.id ?? index);
@@ -326,7 +274,7 @@ export default function WorkspacePage() {
   const submitContent = (
     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
       {!labId ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="进入某个实验后可在此查看需要提交的作业。" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无待提交作业" />
       ) : assignmentsQuery.isPending ? (
         <Skeleton active paragraph={{ rows: 4 }} />
       ) : assignmentsQuery.isError ? (
@@ -485,6 +433,63 @@ export default function WorkspacePage() {
     </Space>
   );
 
+  const rightTabItems: NonNullable<React.ComponentProps<typeof Tabs>['items']> = [
+    ...(isNarrow && labId
+      ? [
+          {
+            key: 'lab',
+            label: (
+              <Space size={4}>
+                <ExperimentOutlined />
+                实验
+              </Space>
+            ),
+            children: leftPanel,
+          },
+        ]
+      : []),
+    {
+      key: 'files',
+      label: (
+        <Space size={4}>
+          <FolderOpenOutlined />
+          工作区文件
+        </Space>
+      ),
+      children: <WorkspaceFileBrowser />,
+    },
+    {
+      key: 'checklist',
+      label: (
+        <Space size={4}>
+          <UnorderedListOutlined />
+          实验清单
+        </Space>
+      ),
+      children: checklistContent,
+    },
+    {
+      key: 'submit',
+      label: (
+        <Space size={4}>
+          <UploadOutlined />
+          提交
+        </Space>
+      ),
+      children: submitContent,
+    },
+    {
+      key: 'resource',
+      label: (
+        <Space size={4}>
+          <CloudServerOutlined />
+          资源
+        </Space>
+      ),
+      children: resourceContent,
+    },
+  ];
+
   const rightPanel = rightCollapsed ? (
     <div
       style={{
@@ -500,6 +505,7 @@ export default function WorkspacePage() {
         <Button
           size="small"
           type="text"
+          aria-label="展开右侧面板"
           icon={<MenuUnfoldOutlined style={{ transform: 'rotate(180deg)' }} />}
           onClick={() => setRightCollapsed(false)}
         />
@@ -509,71 +515,27 @@ export default function WorkspacePage() {
       </Typography.Text>
     </div>
   ) : (
-    <div className="bio-split-panel" style={{ paddingLeft: 8 }}>
+    <div className="bio-split-panel bio-workspace-tabs" style={{ paddingLeft: 8 }}>
       <Tabs
-        activeKey={rightTab}
+        activeKey={rightTabItems.some((item) => item?.key === rightTab) ? rightTab : 'files'}
         onChange={setRightTab}
         size="small"
-        items={[
-          {
-            key: 'files',
-            label: (
-              <Space size={4}>
-                <FolderOpenOutlined />
-                工作区文件
-              </Space>
-            ),
-            children: <WorkspaceFileBrowser />,
-          },
-          {
-            key: 'checklist',
-            label: (
-              <Space size={4}>
-                <UnorderedListOutlined />
-                实验清单
-              </Space>
-            ),
-            children: checklistContent,
-          },
-          {
-            key: 'submit',
-            label: (
-              <Space size={4}>
-                <UploadOutlined />
-                提交
-              </Space>
-            ),
-            children: submitContent,
-          },
-          {
-            key: 'resource',
-            label: (
-              <Space size={4}>
-                <CloudServerOutlined />
-                资源
-              </Space>
-            ),
-            children: resourceContent,
-          },
-        ]}
+        items={rightTabItems}
       />
     </div>
   );
 
   return (
-    <div className="bio-page" style={{ height: '100%' }}>
+    <div className="bio-page bio-workspace-page">
       <div className="bio-page-header">
         <div>
           <h1 className="bio-page-title">我的工作区</h1>
-          <p className="bio-page-subtitle">
-            浏览器内运行的是服务器上的真实 bash 会话（原生 PTY + cgroup 限额），不是模拟终端。
-          </p>
         </div>
         <Space size={8} wrap>
           {session ? (
             <>
               <Tag color="blue">会话 {session.id.slice(0, 8)}</Tag>
-              <Tag>资源档 {session.resourceProfile}</Tag>
+              <Tag>资源档 {resourceProfileText(session.resourceProfile)}</Tag>
             </>
           ) : null}
           <Tooltip title={rightCollapsed ? '展开右侧面板' : '收起右侧面板'}>
@@ -588,37 +550,52 @@ export default function WorkspacePage() {
         </Space>
       </div>
 
-      <Alert
-        type="warning"
-        showIcon
-        title="安全提示：所有学生的 shell 运行在同一个系统账号（bioinfo）下"
-        description={
-          <div style={{ fontSize: 13 }}>
-            目录隔离属于组织性约定，并非操作系统级安全隔离：同一账号下的进程在技术上可以访问彼此的文件。
-            请勿尝试访问他人工作区，也不要在共享目录写入文件。共享数据目录（raw / reference / annotation /
-            databases）为只读挂载，共享目录之外的所有操作仅限在自己的工作区内进行。
-          </div>
-        }
-      />
-
-      <div style={{ height: 'calc(100vh - 250px)', minHeight: 520 }}>
-        <Splitter style={{ height: '100%' }}>
-          <Splitter.Panel defaultSize="22%" min="220px" max="36%">
-            {leftPanel}
-          </Splitter.Panel>
-          <Splitter.Panel min="380px">
+      {isNarrow ? (
+        <div className="bio-workspace-mobile">
+          <div className="bio-workspace-terminal-mobile">
             <TerminalPanel onSessionChange={setSession} />
-          </Splitter.Panel>
-          <Splitter.Panel defaultSize="26%" min="240px" max="40%">
-            {rightPanel}
-          </Splitter.Panel>
-        </Splitter>
-      </div>
+          </div>
+          {rightCollapsed ? (
+            <Button
+              block
+              icon={<MenuUnfoldOutlined />}
+              onClick={() => setRightCollapsed(false)}
+            >
+              展开文件与实验面板
+            </Button>
+          ) : (
+            <Card
+              size="small"
+              className="bio-glass-card bio-workspace-side-card"
+              styles={{ body: { padding: '4px 12px 12px' } }}
+            >
+              <Tabs
+                activeKey={rightTabItems.some((item) => item?.key === rightTab) ? rightTab : 'files'}
+                onChange={setRightTab}
+                size="small"
+                items={rightTabItems}
+              />
+            </Card>
+          )}
+        </div>
+      ) : (
+        <div style={{ height: 'calc(100vh - 250px)', minHeight: 520 }}>
+          <Splitter style={{ height: '100%' }}>
+            {labId ? (
+              <Splitter.Panel defaultSize="22%" min="220px" max="36%">
+                {leftPanel}
+              </Splitter.Panel>
+            ) : null}
+            <Splitter.Panel min="380px">
+              <TerminalPanel onSessionChange={setSession} />
+            </Splitter.Panel>
+            <Splitter.Panel defaultSize="26%" min="240px" max="40%">
+              {rightPanel}
+            </Splitter.Panel>
+          </Splitter>
+        </div>
+      )}
 
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        <RightOutlined /> 提示：在终端中可用 <span className="bio-mono">pwd</span> 查看工作区路径，
-        <span className="bio-mono">ls</span> 浏览文件；上传的结果文件可直接在提交中心附上。
-      </Typography.Text>
     </div>
   );
 }

@@ -34,14 +34,7 @@ export default function NetworkDiagnostics() {
         showIcon
         icon={down.length === 0 ? <CheckCircleFilled /> : <WarningFilled />}
         title={`服务入口（${currentHost()} 同源路径）`}
-        description={
-          <Typography.Text style={{ fontSize: 13 }}>
-            全部服务均通过 <b>{currentHost()}</b> 的同源路径访问，<b>不再使用 IP + 独立端口</b>，
-            客户端无需 DNS 解析、也无需任何 hosts 配置；
-            <b>入口自适应</b>：从哪个地址进入，下列所有服务就用同一个地址。
-            {isLoading ? '正在自检…' : down.length === 0 ? '当前全部入口探测正常。' : `当前 ${down.length} 个入口异常。`}
-          </Typography.Text>
-        }
+        description={isLoading ? '正在自检…' : down.length === 0 ? '当前全部入口探测正常。' : `当前 ${down.length} 个入口异常。`}
       />
 
       <Card size="small" title="入口清单" extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>实时探测</Typography.Text>}>
@@ -65,19 +58,6 @@ export default function NetworkDiagnostics() {
         </Flex>
       </Card>
 
-      <Card size="small" title="使用说明">
-        <Flex vertical gap={4} style={{ width: '100%' }}>
-          <Typography.Text style={{ fontSize: 12.5 }}>
-            1. 所有入口都通过门户同源路径访问，<b>不需要 DNS、hosts 或独立服务端口</b>。
-          </Typography.Text>
-          <Typography.Text style={{ fontSize: 12.5 }}>
-            2. 统一认证由门户自身提供，登录与登出均在同源路径完成，不再跳转独立认证端口。
-          </Typography.Text>
-          <Typography.Text style={{ fontSize: 12.5 }}>
-            3. 入口自适应：当前入口 <b>{currentHost()}</b>；若经 Tailscale 访问，同源路径会自动跟随当前主机。
-          </Typography.Text>
-        </Flex>
-      </Card>
     </Flex>
   );
 }

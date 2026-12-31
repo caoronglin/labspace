@@ -200,7 +200,7 @@ async def api_search(
             async with httpx.AsyncClient(timeout=45) as client:
                 resp = await client.get(
                     # 容器内用服务名访问 SearXNG（127.0.0.1 指向容器自身）
-                    "http://lab-searxng:8080/search",
+                    "http://lab-search:8080/search",
                     params={"q": q, "format": "json", "categories": categories},
                 )
                 resp.raise_for_status()
@@ -343,7 +343,7 @@ async def api_literature(
     path, params = sources[source]
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get("http://lab-research-api:8000" + path, params=params)
+            resp = await client.get("http://lab-research:8000" + path, params=params)
             resp.raise_for_status()
             return resp.json()
     except Exception as exc:

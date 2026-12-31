@@ -72,7 +72,6 @@ export default function Translate() {
   return (
     <PageShell
       title="翻译中心"
-      description="论文 PDF 全文翻译与段落文本翻译共用本地 Hy-MT2 模型，内容不出内网。"
       extra={
         <Segmented
           value={tab}
@@ -119,7 +118,7 @@ export default function Translate() {
               </p>
               <p className="ant-upload-text">点击或拖拽 PDF 到此处</p>
               <p className="ant-upload-hint">
-                英文论文 PDF → 中文译文（保留公式与排版），队列串行处理
+                英文论文 PDF → 中文译文（保留公式与排版）
               </p>
             </Upload.Dragger>
             {uploading && (
@@ -143,7 +142,9 @@ export default function Translate() {
                 extra={
                   <Button
                     type="primary"
-                    onClick={() => window.open(`/api/pdf-translate/jobs/${jobId}/result`, '_blank')}
+                    href={`/api/pdf-translate/jobs/${encodeURIComponent(jobId)}/result`}
+                    target="_blank"
+                    rel="noreferrer"
                   >
                     下载译文
                   </Button>
@@ -168,12 +169,6 @@ export default function Translate() {
         </Row>
       </Card>
 
-      <Alert
-        type="info"
-        showIcon
-        title="使用说明"
-        description="PDF 解析与翻译全部在本地完成，不经过公网；完成后下载双语对照压缩包，任务记录保留 7 天。"
-      />
     </Flex>
       )}
     </PageShell>

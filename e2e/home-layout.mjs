@@ -75,7 +75,7 @@ for (const vp of VIEWPORTS) {
 
   const hero = await page.evaluate(() => {
     const h = document.querySelector('.d509-hero');
-    const stats = document.querySelector('.d509-hero-stats');
+    const stats = document.querySelector('.d509-hero-side');
     if (!h || !stats) return { ok: false };
     const hr = h.getBoundingClientRect();
     const sr = stats.getBoundingClientRect();
@@ -89,7 +89,7 @@ for (const vp of VIEWPORTS) {
   );
   if (metrics.bad.length) console.log('   越界元素:', metrics.bad.join(' ; '));
   if (metrics.overlaps.length) console.log('   重叠元素:', metrics.overlaps.join(' ; '));
-  if (!hero.ok) console.log('   警告: Hero 指标面板未正确内嵌');
+  if (!hero.ok) console.log('   警告: Hero 右侧面板未正确内嵌');
   if (errors.length) console.log(`   控制台错误(${errors.length}):`, errors.slice(0, 2).join(' | '));
 
   await page.screenshot({ path: `/opt/labspace/e2e/shots/home-${vp.key}.png`, fullPage: vp.key === 'desktop' });

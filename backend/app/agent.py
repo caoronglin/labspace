@@ -627,6 +627,77 @@ def _platform_model() -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ 用户自建 API
+
+MY_API_PREFIX = "myapi:"
+
+
+def _public_user_api(row: dict[str, Any]) -> dict[str, Any]:
+    """对外只给配置元信息，绝不回显 API Key 明文。"""
+    return {
+        "id": str(row["id"]),
+        "model_id": f"{MY_API_PREFIX}{row['id']}",
+        "label": str(row.get("label") or ""),
+        "base_url": str(row.get("base_url") or ""),
+        "api_key_set": bool(row.get("api_key")),
+        "model": str(row.get("model") or ""),
+        "created_at": _iso(row.get("created_at")),
+        "updated_at": _iso(row.get("updated_at")),
+    }
+
+
+def _get_user_api(api_id: str, user_sub: str) -> dict[str, Any]:
+    rows = db.query(
+        "SELECT * FROM labspace.agent_user_apis WHERE id=%s AND user_id=%s", (api_id, user_sub)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="自建 API 不存在")
+    return dict(rows[0])
+
+
+def _validate_user_api(body: dict[str, Any]) -> tuple[str, str, str, str]:
+    label = str(body.get("label") or "").strip()[:80]
+    base_url = str(body.get("base_url") or "").strip().rstrip("/")
+    api_key = str(body.get("api_key") or "").strip()[:512]
+    model = str(body.get("model") or "").strip()[:160]
+    if not base_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="接口地址需以 http:// 或 https:// 开头")
+    if not model:
+        raise HTTPException(status_code=400, detail="请填写模型名称")
+    return label, base_url, api_key, model
+
+
+async def _my_api_credential(user_sub: str, row: dict[str, Any]) -> str:
+    """为用户的自建 API 在 AgentScope 里找到或创建独立 credential。"""
+    from . import agentscope_adapter as adapter
+    from . import agentscope_bridge as bridge
+
+    api_id = str(row["id"])
+    cache_key = (user_sub, api_id)
+    cached = _MY_API_CREDENTIALS.get(cache_key)
+    if cached:
+        return cached
+    cred_name = f"{MY_API_PREFIX}{api_id}"
+    for item in await adapter.list_credentials(user_sub):
+        if str(item.get("name") or "") == cred_name:
+            cid = str(item.get("credential_id") or item.get("id") or "")
+            if cid:
+                _MY_API_CREDENTIALS[cache_key] = cid
+                return cid
+    cid = await bridge._create_credential(
+        user_sub,
+        {"base_url": row["base_url"], "api_key": row.get("api_key") or ""},
+        name=cred_name,
+    )
+    if not cid:
+        raise RuntimeError("AgentScope 未返回凭据 ID")
+    _MY_API_CREDENTIALS[cache_key] = cid
+    return cid
+
+
+_MY_API_CREDENTIALS: dict[tuple[str, str], str] = {}
+
+
 def _use_agentscope() -> bool:
     """是否使用 AgentScope 后端。
 
@@ -722,8 +793,10 @@ def _memory_digest(user_id: str) -> str:
 def _system_prompt(user_id: str, cfg: dict[str, Any]) -> str:
     custom = str(cfg.get("system_prompt") or "").strip()
     base = f"{custom}\n\n{ASSISTANT_GUIDE}" if custom else ASSISTANT_GUIDE
-    magpie_cfg = cfg.get("magpie") if isinstance(cfg.get("magpie"), dict) else {}
-    pm = magpie_cfg.get("privacy_masking") if isinstance(magpie_cfg.get("privacy_masking"), dict) else {}
+    raw_magpie = cfg.get("magpie")
+    magpie_cfg: dict[str, Any] = raw_magpie if isinstance(raw_magpie, dict) else {}
+    raw_pm = magpie_cfg.get("privacy_masking")
+    pm: dict[str, Any] = raw_pm if isinstance(raw_pm, dict) else {}
     if magpie_cfg.get("enabled") and pm.get("enabled", True) and pm.get("inject_agent_hint", True):
         base = f"{base}\n\n{magpie_gateway.MAGPIE_PRIVACY_SYSTEM_HINT}"
     return base + _memory_digest(user_id)
@@ -875,10 +948,16 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
         for s in cfg.get("skills") or []
         if isinstance(s, dict) and s.get("enabled", True) and s.get("name")
     ]
+    platform = _platform_model()
+    raw_magpie = cfg.get("magpie")
+    magpie_cfg: dict[str, Any] = raw_magpie if isinstance(raw_magpie, dict) else {}
+    raw_pm = magpie_cfg.get("privacy_masking")
+    pm: dict[str, Any] = raw_pm if isinstance(raw_pm, dict) else {}
     return {
         "available": available,
         "reason": reason,
         "backend": "agentscope",
+        "gateway": str(platform.get("base_url") or ""),
         "model": cfg.get("default_model"),
         "models": _public_models(),
         "quotas": cfg["quotas"],
@@ -888,14 +967,10 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
             (db.query("SELECT count(*) AS n FROM labspace.agent_memories WHERE user_id=%s", (user["sub"],)) or [{"n": 0}])[0]["n"]
         ),
         "magpie": {
-            "enabled": bool((cfg.get("magpie") or {}).get("enabled", False)),
-            "privacy_masking_enabled": bool(
-                ((cfg.get("magpie") or {}).get("privacy_masking") or {}).get("enabled", False)
-            ),
-            "fail_closed": bool(
-                ((cfg.get("magpie") or {}).get("privacy_masking") or {}).get("fail_closed", True)
-            ),
-            "routing_group": str((cfg.get("magpie") or {}).get("routing_group") or ""),
+            "enabled": bool(magpie_cfg.get("enabled", False)),
+            "privacy_masking_enabled": bool(pm.get("enabled", False)),
+            "fail_closed": bool(pm.get("fail_closed", True)),
+            "routing_group": str(magpie_cfg.get("routing_group") or ""),
         },
     }
 
@@ -904,11 +979,13 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
 
 @router.get("/site-context")
 async def agent_site_context(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
-    """返回全站 AI 副驾能力清单：已启用技能、Magpie 隐私过滤状态与全站原生科研模块入口。"""
+    """返回全站 AI 助手能力清单：已启用技能、Magpie 隐私过滤状态与全站原生科研模块入口。"""
     del user
     cfg = get_config()
-    magpie_cfg = cfg.get("magpie") if isinstance(cfg.get("magpie"), dict) else {}
-    pm = magpie_cfg.get("privacy_masking") if isinstance(magpie_cfg.get("privacy_masking"), dict) else {}
+    raw_magpie = cfg.get("magpie")
+    magpie_cfg: dict[str, Any] = raw_magpie if isinstance(raw_magpie, dict) else {}
+    raw_pm = magpie_cfg.get("privacy_masking")
+    pm: dict[str, Any] = raw_pm if isinstance(raw_pm, dict) else {}
     skills = [
         {"name": s.get("name") or "", "description": s.get("description") or ""}
         for s in cfg.get("skills") or []
@@ -957,6 +1034,19 @@ async def agent_models(user: dict[str, Any] = Depends(require_user)) -> dict[str
                 "enabled": bool(m.get("enabled", True)),
             }
         )
+    for row in db.query(
+        "SELECT * FROM labspace.agent_user_apis WHERE user_id=%s ORDER BY updated_at DESC",
+        (user["sub"],),
+    ):
+        models.append(
+            {
+                "id": f"{MY_API_PREFIX}{row['id']}",
+                "provider": "我的 API",
+                "label": f"{row['label'] or '自建 API'} · {row['model']}",
+                "context": None,
+                "enabled": True,
+            }
+        )
     if model_name and not any(m["id"] == model_name for m in models):
         models.insert(
             0,
@@ -996,8 +1086,14 @@ async def create_session(
         from . import agentscope_bridge as bridge
 
         platform = _platform_model()
+        my_api_row = None
+        if model.startswith(MY_API_PREFIX):
+            my_api_row = _get_user_api(model[len(MY_API_PREFIX):], user["sub"])
         try:
             agent_id, chosen_model, credential_id = await bridge.resolved_agent(user["sub"], platform)
+            if my_api_row:
+                credential_id = await _my_api_credential(user["sub"], my_api_row)
+                chosen_model = my_api_row["model"]
             created = await adapter.create_session(
                 agent_id,
                 user["sub"],
@@ -1023,8 +1119,12 @@ async def create_session(
             "VALUES (%s, %s, %s, %s, 'idle', 0, 0, 0, now(), now())",
             (sid, user["sub"], title or "新会话", chosen_model),
         )
+        session_model = model if my_api_row else chosen_model
+        db.execute(
+            "UPDATE labspace.agent_sessions SET model=%s WHERE id=%s", (session_model, sid)
+        )
         rows = db.query("SELECT * FROM labspace.agent_sessions WHERE id=%s", (sid,))
-        session = _session_out(rows[0]) if rows else {"id": sid, "title": title or "新会话", "model": chosen_model}
+        session = _session_out(rows[0]) if rows else {"id": sid, "title": title or "新会话", "model": session_model}
         return {"session": session}
 
     # 助手后端只有 AgentScope 一套实现（pi 网关已下线）：
@@ -1429,6 +1529,99 @@ async def delete_memory(
         "DELETE FROM labspace.agent_memories WHERE id=%s AND user_id=%s", (memory_id, user["sub"])
     )
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ 用户自建 API
+
+@router.get("/my-apis")
+async def list_my_apis(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    rows = db.query(
+        "SELECT * FROM labspace.agent_user_apis WHERE user_id=%s ORDER BY updated_at DESC",
+        (user["sub"],),
+    )
+    return {"items": [_public_user_api(dict(r)) for r in rows]}
+
+
+@router.post("/my-apis")
+async def create_my_api(
+    body: dict[str, Any] = Body(default_factory=dict),
+    user: dict[str, Any] = Depends(require_user),
+    _: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    label, base_url, api_key, model = _validate_user_api(body)
+    api_id = uuid.uuid4().hex
+    db.execute(
+        "INSERT INTO labspace.agent_user_apis(id, user_id, label, base_url, api_key, model) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (api_id, user["sub"], label, base_url, api_key, model),
+    )
+    return {"item": _public_user_api(_get_user_api(api_id, user["sub"]))}
+
+
+@router.put("/my-apis/{api_id}")
+async def update_my_api(
+    api_id: str,
+    body: dict[str, Any] = Body(default_factory=dict),
+    user: dict[str, Any] = Depends(require_user),
+    _: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    current = _get_user_api(api_id, user["sub"])
+    label, base_url, api_key, model = _validate_user_api({**current, **body, "api_key": body.get("api_key")})
+    if not api_key:
+        api_key = str(current.get("api_key") or "")
+    db.execute(
+        "UPDATE labspace.agent_user_apis SET label=%s, base_url=%s, api_key=%s, model=%s, updated_at=now() "
+        "WHERE id=%s AND user_id=%s",
+        (label, base_url, api_key, model, api_id, user["sub"]),
+    )
+    _MY_API_CREDENTIALS.pop((user["sub"], api_id), None)
+    return {"item": _public_user_api(_get_user_api(api_id, user["sub"]))}
+
+
+@router.delete("/my-apis/{api_id}")
+async def delete_my_api(
+    api_id: str,
+    user: dict[str, Any] = Depends(require_user),
+    _: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    _get_user_api(api_id, user["sub"])
+    db.execute(
+        "DELETE FROM labspace.agent_user_apis WHERE id=%s AND user_id=%s", (api_id, user["sub"])
+    )
+    _MY_API_CREDENTIALS.pop((user["sub"], api_id), None)
+    return {"ok": True}
+
+
+@router.post("/my-apis/{api_id}/test")
+async def test_my_api(
+    api_id: str,
+    user: dict[str, Any] = Depends(require_user),
+    _: None = Depends(require_csrf),
+) -> dict[str, Any]:
+    row = _get_user_api(api_id, user["sub"])
+    headers = {"Content-Type": "application/json"}
+    if row.get("api_key"):
+        headers["Authorization"] = f"Bearer {row['api_key']}"
+    payload = {
+        "model": row["model"],
+        "messages": [{"role": "user", "content": "Reply with OK only."}],
+        "max_tokens": 16,
+        "temperature": 0,
+    }
+    started = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            resp = await client.post(f"{row['base_url']}/chat/completions", json=payload, headers=headers)
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"接口返回 HTTP {resp.status_code}：{resp.text[:180]}")
+        data = resp.json()
+        choices = data.get("choices") or []
+        reply = (choices[0].get("message") or {}).get("content") if choices else ""
+        return {"ok": True, "reply": str(reply or "")[:80], "elapsed": round(time.time() - started, 2)}
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"连接失败：{type(exc).__name__}") from exc
 
 
 # ------------------------------------------------------------------ 管理

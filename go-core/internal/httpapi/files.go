@@ -144,7 +144,9 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, a actor, q u
 				"writePaths": s.Files.WritePaths(identity, src.ID),
 				// 「能传文件」与「能建目录」分开报：学生在共享目录里只准上传，
 				// 界面据此把「新建文件夹」藏起来（否则点了就是 403）。
-				"mkdirPaths": s.Files.MkdirPaths(identity, src.ID),
+				"mkdirPaths":    s.Files.MkdirPaths(identity, src.ID),
+				"deletePaths":   s.Files.DeletePaths(identity, src.ID),
+				"downloadPaths": s.Files.DownloadPaths(identity, src.ID),
 			})
 		}
 		jsonResponse(w, 200, map[string]any{"sources": out})
@@ -311,10 +313,37 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, a actor, q u
 				result = extracted
 			}
 		}
-		s.recordFileEvent(a, entry, "preview", int64(len(data)))
+		s.recordFileEvent(r.Context(), a, entry, "preview", int64(len(data)))
 		jsonResponse(w, 200, result)
 	case len(parts) == 2 && parts[1] == "content":
 		s.readFileContent(w, identity, entry)
+	case len(parts) == 2 && parts[1] == "view":
+		// 在线预览字节流：只需要 preview/read 权限，不要求 download。
+		// 组员共享树里的学生可查看 PDF/图片但不能下载，页面预览改走这个端点。
+		if entry.Dir {
+			deny(w, 400, "cannot preview a directory")
+			return
+		}
+		if !s.Files.Can(identity, entry, "preview") {
+			deny(w, 404, "resource not found")
+			return
+		}
+		f, err := s.Files.Open(entry)
+		if err != nil {
+			deny(w, 404, "resource not found")
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			deny(w, 404, "resource not found")
+			return
+		}
+		w.Header().Set("Content-Disposition", "inline")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, no-store")
+		s.recordFileEvent(r.Context(), a, entry, "preview", info.Size())
+		http.ServeContent(w, r, entry.Name, info.ModTime(), f)
 	case len(parts) == 2 && parts[1] == "download":
 		if entry.Dir {
 			deny(w, 400, "cannot download a directory")
@@ -337,7 +366,7 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, a actor, q u
 		}
 		w.Header().Set("Content-Disposition", contentDisposition(entry.Name))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		s.recordFileEvent(a, entry, "download", info.Size())
+		s.recordFileEvent(r.Context(), a, entry, "download", info.Size())
 		http.ServeContent(w, r, entry.Name, info.ModTime(), f)
 	default:
 		deny(w, 404, "route not found")
@@ -431,9 +460,10 @@ func (s *Server) updateFileContent(w http.ResponseWriter, r *http.Request, ident
 }
 
 // recordFileEvent appends one preview/download event without delaying the
-// response. The request context dies with the response, so the insert gets its
-// own short-lived context; audit failures only log and never fail the read.
-func (s *Server) recordFileEvent(a actor, entry labfiles.Entry, action string, size int64) {
+// response. It detaches the request cancellation (keeping its context values)
+// and bounds the background insert to three seconds; audit failures only log
+// and never fail the read.
+func (s *Server) recordFileEvent(reqCtx context.Context, a actor, entry labfiles.Entry, action string, size int64) {
 	if s.FileAudit == nil || a.Email == "" {
 		return
 	}
@@ -441,8 +471,9 @@ func (s *Server) recordFileEvent(a actor, entry labfiles.Entry, action string, s
 		UserID: a.Email, Source: entry.Source, Path: entry.Path, Name: entry.Name,
 		Action: action, Bytes: size, Status: 200,
 	}
+	base := context.WithoutCancel(reqCtx)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(base, 3*time.Second)
 		defer cancel()
 		if err := s.FileAudit.Record(ctx, ev); err != nil {
 			log.Printf("file audit: %v", err)
@@ -471,6 +502,8 @@ func fileError(w http.ResponseWriter, err error) {
 		// 否则界面只会显示一个裸状态码，谁也看不出是目录不可写。
 		log.Printf("file storage error: %v", err)
 		deny(w, 500, "storage rejected the write; check directory permissions")
+	case errors.Is(err, labfiles.ErrOverwriteForbidden):
+		deny(w, 403, "overwrite not permitted")
 	case errors.Is(err, labfiles.ErrForbidden):
 		deny(w, 403, "permission denied")
 	case errors.Is(err, labfiles.ErrExists):
@@ -493,6 +526,8 @@ func fileError(w http.ResponseWriter, err error) {
 // a per-id reason for the rejected ones.
 func fileErrorText(err error) string {
 	switch {
+	case errors.Is(err, labfiles.ErrOverwriteForbidden):
+		return "overwrite not permitted"
 	case errors.Is(err, labfiles.ErrForbidden):
 		return "permission denied"
 	case errors.Is(err, labfiles.ErrExists):
@@ -844,7 +879,7 @@ func (s *Server) downloadArchive(w http.ResponseWriter, r *http.Request, a actor
 			log.Printf("archive copy %s: %v", entry.Path, err)
 			return
 		}
-		s.recordFileEvent(a, entry, "download", n)
+		s.recordFileEvent(r.Context(), a, entry, "download", n)
 	}
 	if err := zw.Close(); err != nil {
 		log.Printf("archive close: %v", err)

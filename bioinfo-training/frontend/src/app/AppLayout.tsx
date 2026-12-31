@@ -158,11 +158,14 @@ export default function AppLayout() {
     const segments = location.pathname.split('/').filter(Boolean);
     const items: { title: string; href?: string }[] = [{ title: '首页', href: '/dashboard' }];
     let acc = '';
-    segments.forEach((seg) => {
+    segments.forEach((seg, index) => {
       acc += `/${seg}`;
+      const previous = segments[index - 1];
+      const isOpaqueId = /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(seg);
       const known =
         pathTitles[seg] ??
-        (segments[0] === 'teaching' ? segmentLabel(groupLabel(teacherNav, seg)) : segmentLabel(groupLabel(adminNav, seg)));
+        (segments[0] === 'teaching' ? segmentLabel(groupLabel(teacherNav, seg)) : segmentLabel(groupLabel(adminNav, seg))) ??
+        (isOpaqueId ? (previous === 'courses' ? '课程详情' : previous === 'labs' ? '实验详情' : '详情') : undefined);
       items.push({ title: known ?? seg });
     });
     return items;
@@ -208,6 +211,7 @@ export default function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider
+        className="bio-shell-sider"
         width={layoutTokens.siderWidth}
         collapsedWidth={layoutTokens.siderCollapsedWidth}
         collapsed={collapsed}
@@ -270,6 +274,7 @@ export default function AppLayout() {
 
       <Layout>
         <Header
+          className="bio-shell-header"
           style={{
             height: layoutTokens.headerHeight,
             padding: '0 20px',
@@ -331,7 +336,7 @@ export default function AppLayout() {
         </Header>
 
         <Content
-          style={{ padding: layoutTokens.contentPadding, overflowX: 'hidden' }}
+          style={{ padding: isNarrow ? 14 : layoutTokens.contentPadding, overflowX: 'hidden' }}
           className="bio-content"
         >
           {/* key 绑定路由，进入新页面时重新触发入场动效 */}

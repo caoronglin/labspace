@@ -5,6 +5,7 @@ import {
   Card,
   Col,
   Descriptions,
+  Dropdown,
   Flex,
   Form,
   Input,
@@ -29,6 +30,7 @@ import {
   CloudServerOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  MoreOutlined,
   ReloadOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -140,7 +142,7 @@ type AccountRow = AccountItem & {
 
 function AccountsAdmin() {
   const { isSuperAdmin } = useAuth();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<AccountItem | null>(null);
@@ -326,6 +328,11 @@ function AccountsAdmin() {
    * 列定义只有一份，排序/筛选/编辑入口全部沿用原来的代码。
    */
   const [grouped, setGrouped] = useState(true);
+  // 分组行默认折叠：先看 4 个组及人数，需要时再展开某个组，避免一进页面就是长表。
+  const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>([]);
+  useEffect(() => {
+    setExpandedRowKeys([]);
+  }, [grouped, statusFilter, q]);
   const GROUP_ORDER = [
     'lab-admin', 'lab-teacher', 'lab-postdoc', 'lab-phd', 'lab-master',
     'lab-student', 'lab-undergrad', 'lab-intern',
@@ -434,6 +441,9 @@ function AccountsAdmin() {
     }
     return rows;
   }, [withRoster, rosterOnlyRows, grouped]);
+
+  /** 账号真实总数：分组行只是视图，不能被当成分页条目。 */
+  const accountTotal = withRoster.length + rosterOnlyRows.length;
 
   const counts = useMemo(
     () => ({
@@ -583,32 +593,39 @@ function AccountsAdmin() {
           ]}
         />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          一个账号只归入权限最高的那一组，各组人数相加等于总数
+          共 {accountTotal} 个账号；一个账号只归入权限最高的那一组，各组人数相加等于总数
         </Typography.Text>
       </Flex>
       <Table<AccountRow>
         size="small"
         rowKey="name"
         loading={isLoading}
-        scroll={{ x: 1100 }}
+        scroll={{ x: 980 }}
         dataSource={accountRows}
-        expandable={{ defaultExpandAllRows: grouped }}
+        expandable={{
+          expandedRowKeys,
+          onExpandedRowsChange: (keys) => setExpandedRowKeys(keys.map(String)),
+        }}
         rowSelection={{
           selectedRowKeys: selected,
           onChange: (keys) => setSelected(keys.map(String)),
           getCheckboxProps: (r) => ({ disabled: r.isAdmin || Boolean(r.__group) }),
         }}
-        pagination={{
-          pageSize: 20,
-          showSizeChanger: true,
-          showTotal: (total) => `共 ${total} 个账号`,
-        }}
+        pagination={
+          grouped
+            ? false
+            : {
+                pageSize: 20,
+                showSizeChanger: true,
+                showTotal: (total) => `共 ${total} 个账号`,
+              }
+        }
         locale={{ emptyText: q ? '没有匹配的账号' : '暂无账号' }}
         columns={[
           {
-            title: '用户名',
+            title: '账号',
             dataIndex: 'name',
-            width: 170,
+            width: 190,
             render: (v: string, r) =>
               r.__group ? (
                 <Space size={8}>
@@ -616,76 +633,24 @@ function AccountsAdmin() {
                   <Tag>{r.__count} 人</Tag>
                 </Space>
               ) : (
-                <Space size={6}>
-                  <Typography.Text strong style={{ fontFamily: 'monospace' }}>
-                    {v}
-                  </Typography.Text>
-                  {r.isAdmin ? <Tag color="red" variant="filled">管理员</Tag> : null}
-                </Space>
-              ),
-          },
-          { title: '姓名', dataIndex: 'displayName', width: 130, render: (v: string) => v || '-' },
-          // —— 名册信息：直接长在账号行上，不必再翻另一张表 ——
-          {
-            title: '学号',
-            dataIndex: '__roster',
-            width: 90,
-            render: (_: unknown, r: AccountRow) =>
-              r.__roster?.code ? (
-                <Typography.Text style={{ fontFamily: 'monospace', fontSize: 12 }}>
-                  {r.__roster.code}
-                </Typography.Text>
-              ) : (
-                <Tag>未入名册</Tag>
-              ),
-          },
-          {
-            title: '身份',
-            dataIndex: '__roster',
-            width: 90,
-            render: (_: unknown, r: AccountRow) => r.__roster?.identity || '-',
-          },
-          {
-            title: '名册状态',
-            dataIndex: '__roster',
-            width: 100,
-            render: (_: unknown, r: AccountRow) =>
-              r.__roster ? (
-                <Tag color={r.__roster.status === '在研' ? 'green' : 'default'}>
-                  {r.__roster.status}
-                </Tag>
-              ) : (
-                '-'
-              ),
-          },
-          {
-            title: '共享目录',
-            dataIndex: '__roster',
-            width: 160,
-            render: (_: unknown, r: AccountRow) =>
-              r.__roster ? (
                 <Flex vertical gap={2}>
-                  <Typography.Text style={{ fontSize: 12 }}>
-                    {r.__roster.folder}
+                  <Space size={6} wrap>
+                    <Typography.Text strong style={{ fontFamily: 'monospace' }}>
+                      {v}
+                    </Typography.Text>
+                    {r.isAdmin ? <Tag color="red" variant="filled">管理员</Tag> : null}
+                  </Space>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {r.displayName || '-'}
                   </Typography.Text>
-                  {r.__roster.account ? (
-                    <Tag color="blue" variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
-                      已开通
-                    </Tag>
-                  ) : (
-                    <Tag color="orange" variant="filled" style={{ marginInlineEnd: 0, fontSize: 11 }}>
-                      待开通
-                    </Tag>
-                  )}
                 </Flex>
-              ) : (
-                '-'
               ),
           },
-          { title: '邮箱', dataIndex: 'email', ellipsis: true },
+          { title: '邮箱', dataIndex: 'email', width: 190, ellipsis: true },
           {
             title: '角色组',
             dataIndex: 'groups',
+            width: 220,
             render: (groups: string[]) => (
               <Space size={[4, 4]} wrap>
                 {(groups ?? []).map((g) => (
@@ -698,105 +663,110 @@ function AccountsAdmin() {
             ),
           },
           {
-            title: '文件权限',
-            dataIndex: 'fileGrants',
-            width: 280,
-            render: (grants: FileGrant[], account) => {
-              // 个人权限是真实生效的那一层；组授权单独标注，避免"看起来没配权限"
-              // 其实一直靠组在兜底。
-              const inherited = groupGrantsFor(account.groups);
-              return (
-                <Flex vertical gap={4}>
-                  <GrantList grants={grants ?? []} empty="无个人授权" />
-                  {inherited.length ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      来自用户组：
+            title: '名册 / 共享目录',
+            dataIndex: '__roster',
+            width: 210,
+            render: (_: unknown, r: AccountRow) =>
+              r.__roster ? (
+                <Flex vertical gap={2}>
+                  <Space size={4} wrap>
+                    <Typography.Text style={{ fontFamily: 'monospace', fontSize: 12 }}>
+                      {r.__roster.code || '-'}
                     </Typography.Text>
-                  ) : null}
-                  {inherited.length ? <GrantList grants={inherited} empty="" /> : null}
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {r.__roster.identity || '-'}
+                    </Typography.Text>
+                    <Tag color={r.__roster.status === '在研' ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+                      {r.__roster.status || '-'}
+                    </Tag>
+                  </Space>
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }} ellipsis>
+                    {r.__roster.folder} · {r.__roster.account ? '已开通' : '待开通'}
+                  </Typography.Text>
                 </Flex>
-              );
-            },
+              ) : (
+                <Typography.Text type="secondary">未入名册</Typography.Text>
+              ),
           },
           {
             title: '状态',
             dataIndex: 'isForbidden',
-            width: 90,
+            width: 84,
             render: (v: boolean) =>
               v ? <Tag color="error">已禁用</Tag> : <Tag color="success">正常</Tag>,
           },
           {
             title: '最近登录',
             dataIndex: 'lastSigninAt',
-            width: 170,
+            width: 160,
             render: (v: string) => formatAccountTime(v),
           },
           {
             title: '操作',
-            width: 260,
-            render: (_: unknown, r) => (
-              <Space size={4} wrap>
-                {r.__rosterOnly ? (
-                  // 名册里有这个人但还没建账号：账号侧操作暂时无从谈起，
-                  // 唯一该做的是把账号建出来（名字已从名册带过来）。
-                  <Button
-                    size="small"
-                    type="link"
-                    onClick={() => {
-                      createForm.setFieldsValue({
-                        name: r.__roster?.account || r.__roster?.code || '',
-                        displayName: r.__roster?.displayName || r.__roster?.name || '',
-                      });
-                      setCreating(true);
-                    }}
-                  >
-                    开通账号
-                  </Button>
-                ) : null}
-                <Button size="small" type="link" onClick={() => openEdit(r)}>
-                  编辑
-                </Button>
-                <Button size="small" type="link" onClick={() => setPreviewTarget(r)}>
-                  权限预演
-                </Button>
-                <Button size="small" type="link" onClick={() => setPwTarget(r)}>
-                  重置口令
-                </Button>
-                {r.isForbidden ? (
-                  <Button
-                    size="small"
-                    type="link"
-                    loading={update.isPending}
-                    onClick={() => update.mutate({ name: r.name, body: { isForbidden: false } })}
-                  >
-                    启用
-                  </Button>
-                ) : (
-                  <Popconfirm
-                    title="禁用该账号？"
-                    description="禁用后无法登录门户与所有已接入服务，已登录的会话立即失效，可随时恢复。"
-                    okText="禁用"
-                    cancelText="取消"
-                    onConfirm={() => update.mutate({ name: r.name, body: { isForbidden: true } })}
-                  >
-                    <Button size="small" type="link" danger>
-                      禁用
-                    </Button>
-                  </Popconfirm>
-                )}
+            width: 190,
+            render: (_: unknown, r) =>
+              r.__rosterOnly ? (
                 <Button
                   size="small"
                   type="link"
-                  danger
                   onClick={() => {
-                    setDeleting(r);
-                    setDeleteConfirm('');
+                    createForm.setFieldsValue({
+                      name: r.__roster?.account || r.__roster?.code || '',
+                      displayName: r.__roster?.displayName || r.__roster?.name || '',
+                    });
+                    setCreating(true);
                   }}
                 >
-                  删除
+                  开通账号
                 </Button>
-              </Space>
-            ),
+              ) : (
+                <Space size={2} wrap>
+                  <Button size="small" type="link" onClick={() => openEdit(r)}>
+                    编辑
+                  </Button>
+                  <Button size="small" type="link" onClick={() => setPreviewTarget(r)}>
+                    权限预演
+                  </Button>
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        { key: 'pw', label: '重置口令' },
+                        {
+                          key: 'toggle',
+                          label: r.isForbidden ? '启用账号' : '禁用账号',
+                          danger: !r.isForbidden,
+                        },
+                        { type: 'divider' },
+                        { key: 'delete', label: '删除账号', danger: true },
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === 'pw') setPwTarget(r);
+                        if (key === 'toggle') {
+                          if (r.isForbidden) {
+                            update.mutate({ name: r.name, body: { isForbidden: false } });
+                          } else {
+                            modal.confirm({
+                              title: '禁用该账号？',
+                              content: '禁用后无法登录门户与所有已接入服务，已登录的会话立即失效，可随时恢复。',
+                              okText: '禁用',
+                              okButtonProps: { danger: true },
+                              cancelText: '取消',
+                              onOk: () => update.mutate({ name: r.name, body: { isForbidden: true } }),
+                            });
+                          }
+                        }
+                        if (key === 'delete') {
+                          setDeleting(r);
+                          setDeleteConfirm('');
+                        }
+                      },
+                    }}
+                  >
+                    <Button size="small" type="text" icon={<MoreOutlined />} aria-label="更多操作" />
+                  </Dropdown>
+                </Space>
+              ),
           },
         ]}
       />
@@ -821,7 +791,7 @@ function AccountsAdmin() {
               },
               grants: data?.fileAccessAvailable ? editGrants : undefined,
             }),
-          )
+          ).catch(() => undefined)
         }
       >
         <Alert
@@ -829,11 +799,6 @@ function AccountsAdmin() {
           showIcon
           style={{ marginBottom: 16 }}
           title={editing?.homeReady ? '个人文件空间已就绪' : '个人文件空间尚未初始化'}
-          description={
-            editing?.homeReady
-              ? '个人目录仅本人可见，管理员也无法浏览。'
-              : '未初始化时该用户无法保存个人文件。'
-          }
           action={
             editing && !editing.homeReady ? (
               <Button
@@ -854,7 +819,6 @@ function AccountsAdmin() {
               { required: true, message: '请输入账号标识' },
               { pattern: /^[a-z][a-z0-9._-]{2,31}$/, message: '字母开头，仅小写字母/数字/._-，3–32 位' },
             ]}
-            extra="改名后需用新登录名登录，旧登录名的令牌会失效；邮箱和个人文件保持不变。"
           >
             <Input maxLength={32} placeholder="例如：student03" autoComplete="off" />
           </Form.Item>
@@ -868,9 +832,8 @@ function AccountsAdmin() {
             name="groups"
             label="角色组"
             rules={[{ required: true, message: '请至少选择一个角色组' }]}
-            extra="角色组决定门户与各服务中的权限，至少保留一个角色。"
           >
-            <Select mode="multiple" options={groupOptions} placeholder="选择角色组" />
+            <Select mode="multiple" aria-label="选择角色组" options={groupOptions} placeholder="选择角色组" />
           </Form.Item>
           <Form.Item
             label="文件目录权限"
@@ -895,7 +858,7 @@ function AccountsAdmin() {
               onChange={setEditGrants}
             />
           </Form.Item>
-          <Form.Item name="isForbidden" label="禁用账号" valuePropName="checked" extra="禁用后该账号无法登录，已登录的会话立即失效，数据与工作区保留。">
+          <Form.Item name="isForbidden" label="禁用账号" valuePropName="checked">
             <Switch checkedChildren="已禁用" unCheckedChildren="正常" />
           </Form.Item>
         </Form>
@@ -925,8 +888,11 @@ function AccountsAdmin() {
         okText="创建"
         cancelText="取消"
         confirmLoading={create.isPending}
-        onCancel={() => setCreating(false)}
-        onOk={() => createForm.validateFields().then((v) => create.mutate(v))}
+        onCancel={() => {
+          setCreating(false);
+          createForm.resetFields();
+        }}
+        onOk={() => createForm.validateFields().then((v) => create.mutate(v)).catch(() => undefined)}
       >
         <Form
           form={createForm}
@@ -946,7 +912,6 @@ function AccountsAdmin() {
               { required: true, message: '请输入用户名' },
               { pattern: /^[a-z][a-z0-9._-]{2,31}$/, message: '字母开头，仅小写字母/数字/._-，3–32 位' },
             ]}
-            extra="自动转为小写；用于门户、文件空间与生信实训平台统一登录。"
           >
             <Input placeholder="例如：student03" autoComplete="off" />
           </Form.Item>
@@ -976,7 +941,7 @@ function AccountsAdmin() {
               </Space>
             }
           >
-            <Select mode="multiple" options={groupOptions} placeholder="选择角色组" />
+            <Select mode="multiple" aria-label="选择角色组" options={groupOptions} placeholder="选择角色组" />
           </Form.Item>
           {/* 初始口令由服务端随机生成，创建成功后仅显示一次。 */}
           <Form.Item label="初始口令">
@@ -1031,11 +996,14 @@ function AccountsAdmin() {
         okText="重置"
         cancelText="取消"
         confirmLoading={resetPassword.isPending}
-        onCancel={() => setPwTarget(null)}
+        onCancel={() => {
+          setPwTarget(null);
+          pwForm.resetFields();
+        }}
         onOk={() =>
           pwForm.validateFields().then((v) =>
             resetPassword.mutate({ name: pwTarget?.name ?? '', password: v.password }),
-          )
+          ).catch(() => undefined)
         }
       >
         <Form form={pwForm} layout="vertical">
@@ -1220,6 +1188,7 @@ function AnnouncementAdmin() {
         size="small"
         rowKey="id"
         pagination={false}
+        scroll={{ x: 720 }}
         dataSource={data?.announcements ?? []}
         locale={{ emptyText: '暂无公告，点击右上角发布' }}
         columns={[
@@ -1246,7 +1215,7 @@ function AnnouncementAdmin() {
         okText="发布"
         cancelText="取消"
         confirmLoading={save.isPending}
-        onOk={() => form.validateFields().then((v) => save.mutate(v))}
+        onOk={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}
         onCancel={() => setOpen(false)}
       >
         <Form form={form} layout="vertical" initialValues={{ level: 'info' }}>
@@ -1254,7 +1223,7 @@ function AnnouncementAdmin() {
             <Input placeholder="例如：本周六生信实操安排" maxLength={120} />
           </Form.Item>
           <Form.Item name="level" label="级别">
-            <Select options={[{ value: 'info', label: '普通' }, { value: 'warning', label: '提醒' }, { value: 'success', label: '通知' }]} />
+            <Select aria-label="公告级别" options={[{ value: 'info', label: '普通' }, { value: 'warning', label: '提醒' }, { value: 'success', label: '通知' }]} />
           </Form.Item>
           <Form.Item name="content" label="内容" rules={[{ required: true, message: '请输入内容' }]}>
             <Input.TextArea rows={4} maxLength={4000} showCount />
@@ -1320,13 +1289,6 @@ function WeComAdmin() {
         </Button>
       }
     >
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        title="使用企业微信群机器人 Webhook"
-        description="只推送公告与每日任务摘要，不读取通讯录、聊天或文件；Webhook 密钥保存后仅脱敏显示。"
-      />
       <Form
         form={form}
         layout="vertical"
@@ -1341,7 +1303,6 @@ function WeComAdmin() {
         <Form.Item
           name="webhookUrl"
           label="Webhook 地址"
-          extra="在企业微信群 → 添加群机器人 → 复制 Webhook 地址；留空保存可清除。"
         >
           <Input
             maxLength={500}
@@ -1367,7 +1328,7 @@ function WeComAdmin() {
             <Input style={{ width: 120 }} placeholder="08:30" />
           </Form.Item>
         </Flex>
-        <Button type="primary" loading={save.isPending} onClick={() => form.validateFields().then((v) => save.mutate(v))}>
+        <Button type="primary" loading={save.isPending} onClick={() => form.validateFields().then((v) => save.mutate(v)).catch(() => undefined)}>
           保存配置
         </Button>
       </Form>
@@ -1470,7 +1431,6 @@ function BackupAdmin() {
             type="info"
             showIcon
             title={gitArchive.data.detail ?? '尚无异地归档记录'}
-            description="每日维护会自动生成加密归档并推送到 Git 分支；这里只读状态，不接触归档口令。"
           />
         ) : gitArchive.isError ? (
           <Alert type="warning" showIcon title="读取异地归档状态失败" description={errText(gitArchive.error)} />
@@ -1536,6 +1496,7 @@ function BackupAdmin() {
                 style={{ marginTop: 12 }}
                 size="small"
                 rowKey="name"
+                scroll={{ x: 700 }}
                 dataSource={gitArchive.data?.archives ?? []}
                 pagination={false}
                 columns={[
@@ -1586,6 +1547,7 @@ function BackupAdmin() {
               size="small"
               rowKey="id"
               loading={isLoading}
+              scroll={{ x: 760 }}
               dataSource={snapshots}
               pagination={{ pageSize: 8, size: 'small' }}
               columns={[
@@ -1639,7 +1601,8 @@ export default function Admin() {
   }
 
   const disk = info?.disk ?? { total: 0, used: 0, free: 0 };
-  const segment = location.pathname.split('/')[2] ?? 'status';
+  const [, , rawSegment] = location.pathname.split('/');
+  const segment = rawSegment ?? 'status';
   const activeKey = (ADMIN_TABS as readonly string[]).includes(segment) ? segment : 'status';
   const services = (health?.services ?? []).filter((s: { health?: { status?: string } }) =>
     healthFilter === 'all' ? true : s.health?.status === healthFilter,
@@ -1648,7 +1611,6 @@ export default function Admin() {
   return (
     <PageShell
       title="系统管理"
-      description="服务健康、账号与权限、公告、Agent 配置和运行日志的集中控制台。"
       extra={
         <Button
           icon={<ReloadOutlined />}
@@ -1713,7 +1675,6 @@ export default function Admin() {
                     <Suspense fallback={<ChartFallback />}>
                       <ServiceHealthDonut
                         source="admin"
-                        description="按健康探测结果统计各状态的服务数量（管理员视角）"
                       />
                     </Suspense>
                   </LazyMount>
@@ -1722,7 +1683,6 @@ export default function Admin() {
 
               <ProTableCard
                 title="服务健康检查"
-                description="每分钟自动探测一次，可搜索服务名或按状态筛选。"
                 searchable
                 searchPlaceholder="搜索服务 / 分类 / 详情"
                 searchText={(row: any) =>
@@ -1753,7 +1713,7 @@ export default function Admin() {
                     dataIndex: 'health',
                     render: (h: any) => (
                       <Tag color={h?.status === 'up' ? 'green' : h?.status === 'down' ? 'red' : 'default'} variant="filled">
-                        {h?.status ?? 'unknown'}
+                        {h?.status === 'up' ? '正常' : h?.status === 'down' ? '异常' : '未知'}
                       </Tag>
                     ),
                   },
@@ -1788,7 +1748,7 @@ export default function Admin() {
                     { key: 't', label: '导师', children: (info?.roles?.teacher ?? []).join('、') },
                     { key: 's', label: '学生', children: 'lab-student' },
                     { key: 'p', label: '项目组', children: 'project-*' },
-                    { key: 'b', label: '生信平台', children: 'bioinfo-admin / bioinfo-instructor / bioinfo-ta / bioinfo-student' },
+                    { key: 'b', label: '生信平台', children: '生信管理员 / 生信教师 / 生信助教 / 生信学生' },
                   ]}
                 />
               </Card>
@@ -1842,7 +1802,7 @@ export default function Admin() {
               <Card
                 size="small"
                 title={
-                  <Space size={8}>
+                  <Space size={8} wrap>
                     <span>运行容器</span>
                     {info?.containersMeta?.runtime ? <Tag>{info.containersMeta.runtime}</Tag> : null}
                     {info?.containersMeta?.stale ? <Tag color="warning">快照已过期</Tag> : null}

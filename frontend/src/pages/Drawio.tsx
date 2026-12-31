@@ -373,6 +373,7 @@ export default function Drawio() {
         style={{ width: 168 }}
         value={drawingId}
         placeholder="打开我的图形"
+        aria-label="打开我的图形"
         allowClear
         loading={isFetching}
         onChange={(v) => void openDrawing(v)}
@@ -398,11 +399,12 @@ export default function Drawio() {
         <Button icon={<SyncOutlined />}>导入</Button>
       </Upload>
       <Tooltip title={fullscreen ? '退出全屏' : '全屏'}>
-        <Button icon={<FullscreenOutlined />} onClick={toggleFullscreen} />
+        <Button icon={<FullscreenOutlined />} aria-label={fullscreen ? '退出全屏' : '全屏'} onClick={toggleFullscreen} />
       </Tooltip>
       <Tooltip title="新窗口打开">
         <Button
           icon={<ExportOutlined />}
+          aria-label="在新窗口打开 draw.io"
           href={'/apps/drawio/?lang=zh'}
           target="_blank"
           rel="noreferrer"
@@ -505,7 +507,7 @@ export default function Drawio() {
                   />
                 </Tooltip>
                 <Tooltip title="下载 .drawio">
-                  <Button size="small" icon={<ExportOutlined />} href={`/api/drawings/${d.id}/download`} />
+                  <Button size="small" icon={<ExportOutlined />} aria-label={`下载 ${d.name}`} href={`/api/drawings/${d.id}/download`} />
                 </Tooltip>
                 <Popconfirm title="删除该图形？" onConfirm={() => deleteM.mutate(d.id)}>
                   <Button size="small" danger type="text" icon={<DeleteOutlined />} />
@@ -526,8 +528,7 @@ export default function Drawio() {
     <>
       <PageShell
         title="流程图设计"
-        description="内嵌 draw.io 画布：绘图、保存、预览与导出都在门户内完成。"
-        extra={toolbar}
+          extra={toolbar}
       >
         <Flex vertical gap={10}>
           {templates}
@@ -536,7 +537,7 @@ export default function Drawio() {
       </PageShell>
       {drawingListPanel}
       <Modal
-        open={!!renaming}
+        open={Boolean(renaming)}
         title="重命名图形"
         okText="保存"
         cancelText="取消"
@@ -551,7 +552,7 @@ export default function Drawio() {
         />
       </Modal>
       <Modal
-        open={!!preview}
+        open={Boolean(preview)}
         title={name}
         footer={null}
         width={900}

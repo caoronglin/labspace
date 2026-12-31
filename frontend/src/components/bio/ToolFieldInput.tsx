@@ -53,6 +53,7 @@ export default function ToolFieldInput({
         value={value as number | undefined}
         min={field.min}
         max={field.max}
+        aria-label={field.label ?? field.name}
         placeholder={field.placeholder}
         onChange={(v) => onChange(v ?? undefined)}
         style={{ width: 200 }}
@@ -66,6 +67,7 @@ export default function ToolFieldInput({
         options={field.options}
         onChange={(v) => onChange(v)}
         style={{ width: 240 }}
+        aria-label={field.label ?? field.name}
       />
     );
   }

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert,
   App,
   Button,
   Card,
@@ -160,8 +159,7 @@ export default function TeachingDatasetsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">数据集管理</h2>
-          <p className="bio-page-subtitle">登记实训使用的公共数据集与参考资源</p>
+          <h1 className="bio-page-title">数据集管理</h1>
         </div>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
@@ -169,13 +167,6 @@ export default function TeachingDatasetsPage() {
           </Button>
         </Space>
       </div>
-
-      <Alert
-        type="info"
-        showIcon
-        title="共享数据目录为只读"
-        description="数据集登记后仅记录元数据与访问路径；平台共享数据目录由服务器统一维护，学生与教师均不可在其中写入或修改文件内容。新增文件需由管理员在服务器侧完成。"
-      />
 
       <Card size="small">
         <Table<DatasetRow>

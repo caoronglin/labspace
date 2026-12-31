@@ -1,7 +1,7 @@
 /**
  * Bioinformatics (3123214) — 西北农林科技大学 2026 秋季全英文生物信息学课程全套结构化数据。
  *
- * 完整收录第 1–8 章（共 743 页原版英文课件）的课程大纲、双语核心精讲、关键公式、
+ * 完整收录第 1–8 章（共 746 页原版英文课件）的课程大纲、双语核心精讲、关键公式、
  * 对比矩阵、经典科研案例、随堂思考题、自测题库与 LabSpace 工作台联动入口。
  */
 
@@ -108,7 +108,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
   id: 'bioinformatics-3123214',
   code: '3123214',
   titleEn: 'Bioinformatics',
-  titleZh: '生物信息学（全英文核心课程）',
+  titleZh: '生物信息学（3123214）',
   institution: '西北农林科技大学 · NWAFU',
   term: '2026 秋季学期（Week 1–13）',
   instructor: '庞红侠',
@@ -120,7 +120,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
     name: '课堂派（Ketangpai）',
     url: 'https://www.ketangpai.com/',
   },
-  totalSlides: 743,
+  totalSlides: 746,
   grading: {
     regularTotal: 40,
     finalTotal: 60,
@@ -163,7 +163,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Introduction to Bioinformatics & NCBI',
       titleZh: '生物信息学导论与 NCBI 数据库检索',
       pdfFileName: '01 Bioinformatics (3123214).pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch01-intro.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch01-intro.pdf',
       slideCount: 74,
       estimatedMinutes: 55,
       tags: ['导论', '多组学', '诺奖案例', 'NCBI', 'RefSeq', 'GenBank', 'FASTA', 'Entrez'],
@@ -321,7 +321,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Pairwise Sequence Alignment (PSA)',
       titleZh: '双序列比对、动态规划与打分矩阵',
       pdfFileName: '02 PSA.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch02-psa.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch02-psa.pdf',
       slideCount: 103,
       estimatedMinutes: 70,
       tags: ['同源性', 'Needleman-Wunsch', 'Smith-Waterman', 'PAM', 'BLOSUM62', '仿射空位', 'EVD'],
@@ -482,7 +482,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Database Similarity Search: BLAST',
       titleZh: '数据库相似性搜索与 BLAST 算法体系',
       pdfFileName: '03.BLAST.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch03-blast.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch03-blast.pdf',
       slideCount: 70,
       estimatedMinutes: 55,
       tags: ['BLAST', '种子扩展', 'Two-Hit', 'Bit Score', 'E-value', 'PSI-BLAST', 'DELTA-BLAST'],
@@ -620,7 +620,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Multiple Sequence Alignment & Protein Families',
       titleZh: '多序列比对（MSA）、马尔可夫模型与 Profile HMM',
       pdfFileName: '04.MSA.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch04-msa.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch04-msa.pdf',
       slideCount: 80,
       estimatedMinutes: 65,
       tags: ['MSA', 'Clustal', 'MAFFT', 'MUSCLE', 'PSSM', 'Markov Chain', 'CpG Island', 'Profile HMM', 'Pfam'],
@@ -761,7 +761,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Phylogenetic Inference',
       titleZh: '分子系统发生分析与进化树构建',
       pdfFileName: 'Chapter 5.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch05-phylogenetics.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch05-phylogenetics.pdf',
       slideCount: 141,
       estimatedMinutes: 85,
       tags: ['系统发育树', 'Newick', '分子钟', 'JC69', 'K2P', 'UPGMA', 'NJ', 'MP', 'ML', 'Bayesian', 'Bootstrap'],
@@ -913,7 +913,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Genome Data Analysis',
       titleZh: '三代测序技术、基因组组装与结构/功能注释',
       pdfFileName: '06 genome.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch06-genome.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch06-genome.pdf',
       slideCount: 97,
       estimatedMinutes: 70,
       tags: ['Sanger', 'Illumina', 'PacBio HiFi', 'Nanopore', 'Phred', 'OLC', 'De Bruijn', 'N50', 'BUSCO', 'GO/KEGG'],
@@ -1064,7 +1064,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Genome-Wide Association Studies (GWAS)',
       titleZh: '全基因组关联分析（GWAS）、连锁不平衡与混合线性模型',
       pdfFileName: '07.gwas.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch07-gwas.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch07-gwas.pdf',
       slideCount: 84,
       estimatedMinutes: 65,
       tags: ['GWAS', 'SNP', 'LD', 'D\'/r²', 'PLINK QC', 'Imputation', 'PCA/Kinship', 'LMM', 'Bonferroni', 'Manhattan/QQ'],
@@ -1207,7 +1207,7 @@ export const BIOINFORMATICS_3123214: BioinfoCourseMeta = {
       titleEn: 'Transcriptome Data Analysis (RNA-Seq & ncRNA)',
       titleZh: '转录组测序（RNA-Seq）、差异表达、富集分析与非编码 RNA',
       pdfFileName: '08 Transcriptome.pdf',
-      pdfUrl: '/courses/bioinformatics-3123214/ch08-transcriptome.pdf',
+      pdfUrl: '/apps/bioinfo/legacy-courses/bioinformatics-3123214/ch08-transcriptome.pdf',
       slideCount: 97,
       estimatedMinutes: 75,
       tags: ['RNA-Seq', 'BWT', 'HISAT2/STAR', 'TPM/FPKM', 'DESeq2/edgeR', 'Volcano', 'ORA', 'GSEA', 'miRNA/lncRNA'],

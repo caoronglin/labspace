@@ -49,7 +49,8 @@ export const PRIORITY_COLOR: Record<string, string> = {
 
 export const kindCn = (k?: string) => (k && KIND_CN[k]) || '条目';
 export const priorityCn = (p?: string) => (p && PRIORITY_CN[p]) || '中';
-export const WORKBENCH_GRADIENT = `linear-gradient(135deg, ${tokens.colorPrimary}, ${tokens.colorAccent})`;
+// 白字渐变：青绿端点用 #0B7F74（4.88:1）而非亮青 #12A594（3.07:1）
+export const WORKBENCH_GRADIENT = `linear-gradient(135deg, ${tokens.colorPrimary}, #0B7F74)`;
 
 export type TaskDraft = {
   title?: string;
@@ -85,6 +86,32 @@ export function WorkbenchPanel({
     >
       {children}
     </Card>
+  );
+}
+
+/** 统计条：各面板统一的「指标 + 主操作」顶栏。 */
+export function WorkbenchStatStrip({
+  items,
+  action,
+}: {
+  items: { label: string; value: React.ReactNode; suffix?: string; tone?: 'primary' | 'success' | 'warning' | 'danger' }[];
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="wb-stat-strip">
+      <div className="wb-stat-grid">
+        {items.map((it) => (
+          <div key={it.label} className={`wb-stat${it.tone ? ` is-${it.tone}` : ''}`}>
+            <span className="wb-stat-label">{it.label}</span>
+            <span className="wb-stat-value">
+              {it.value}
+              {it.suffix ? <small>{it.suffix}</small> : null}
+            </span>
+          </div>
+        ))}
+      </div>
+      {action ? <div className="wb-stat-action">{action}</div> : null}
+    </div>
   );
 }
 

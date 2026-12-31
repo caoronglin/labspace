@@ -253,7 +253,7 @@ func (r *Registry) Trash(identity Identity, id string) (TrashItem, error) {
 	}
 	// 删除权可能被限定在时间窗内（如"学生只能删最近 48 小时上传的材料"）。
 	// 窗口外的条目即使有 delete 权限也拒绝。
-	if err := r.checkDeleteWindow(identity, e.Source, e.Path, e.Modified); err != nil {
+	if err := r.checkDeleteWindow(identity, e.Source, e.Path, e.deleteTime()); err != nil {
 		return TrashItem{}, err
 	}
 	full, err := r.diskPath(e.Source, e.Path)
@@ -300,7 +300,7 @@ func (r *Registry) Trash(identity Identity, id string) (TrashItem, error) {
 		Dir:       info.IsDir(),
 		Paths:     paths,
 		Size:      size,
-		Modified:  e.Modified,
+		Modified:  e.deleteTime(),
 		DeletedAt: now.Format(time.RFC3339),
 		ExpiresAt: now.AddDate(0, 0, TrashRetentionDays()).Format(time.RFC3339),
 		DeletedBy: identity.LocalPart(),
@@ -582,7 +582,7 @@ func (r *Registry) Destroy(identity Identity, id string) (TrashItem, error) {
 	// 直接从磁盘抹掉、绕过回收站与窗口 → 学生只要知道条目 id，
 	// 就能把导师三天前放进共享目录的材料永久删掉，且不可恢复。
 	// 永久删除比进回收站更危险，所以窗口判定必须在这条路上也生效。
-	if err := r.checkDeleteWindow(identity, e.Source, e.Path, e.Modified); err != nil {
+	if err := r.checkDeleteWindow(identity, e.Source, e.Path, e.deleteTime()); err != nil {
 		return TrashItem{}, err
 	}
 	full, err := r.diskPath(e.Source, e.Path)
@@ -610,7 +610,7 @@ func (r *Registry) Destroy(identity Identity, id string) (TrashItem, error) {
 		Dir:       info.IsDir(),
 		Paths:     paths,
 		Size:      size,
-		Modified:  e.Modified,
+		Modified:  e.deleteTime(),
 		DeletedAt: time.Now().UTC().Format(time.RFC3339),
 		DeletedBy: identity.LocalPart(),
 	}

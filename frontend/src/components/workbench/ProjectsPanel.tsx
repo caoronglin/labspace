@@ -37,7 +37,6 @@ import {
   Select,
   Skeleton,
   Slider,
-  Statistic,
   Tag,
   Tooltip,
   Typography,
@@ -60,6 +59,7 @@ import {
   type WorkbenchProject,
 } from '../../services/api';
 import { errText } from '../../utils/err';
+import { WorkbenchStatStrip } from './WorkbenchShared';
 
 /* ------------------------------------------------------------------ 词典 */
 
@@ -130,7 +130,12 @@ async function projectRequest<T>(path: string, init: RequestInit = {}): Promise<
     ...(init.headers as Record<string, string> | undefined),
     ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
   };
-  const res = await fetch(path, { credentials: 'include', ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: 'include', ...init, headers });
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : '网络异常，请稍后重试');
+  }
   if (!res.ok) {
     let detail = `${res.status}`;
     try {
@@ -575,9 +580,9 @@ export default function ProjectsPanel() {
         <Card
           size="small"
           variant="outlined"
-          className="d509-card"
+          className="d509-card wb-project-card"
           style={{ height: '100%' }}
-          styles={{ body: { padding: 12 } }}
+          styles={{ body: { padding: 14 } }}
         >
           <Flex vertical gap={8} style={{ height: '100%' }}>
             <Flex gap={8} align="center" wrap>
@@ -653,19 +658,21 @@ export default function ProjectsPanel() {
   };
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={14} className="wb-panel">
       {/* ------------------------------------------------ 头部：概览 + 新建 */}
-      <Flex gap={12} align="center" justify="space-between" wrap>
-        <Flex gap={24} align="center" wrap>
-          <Statistic title="项目总数" value={stats.total} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="进行中" value={stats.active} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="有风险" value={stats.risky} styles={{ content: { fontSize: 22 } }} />
-          <Statistic title="关联任务" value={stats.taskCount} styles={{ content: { fontSize: 22 } }} />
-        </Flex>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
-          新建项目
-        </Button>
-      </Flex>
+      <WorkbenchStatStrip
+        items={[
+          { label: '项目总数', value: stats.total },
+          { label: '进行中', value: stats.active, tone: 'primary' },
+          { label: '有风险', value: stats.risky, tone: stats.risky ? 'danger' : undefined },
+          { label: '关联任务', value: stats.taskCount },
+        ]}
+        action={(
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+            新建项目
+          </Button>
+        )}
+      />
 
       {/* ------------------------------------------------ 错误态 */}
       {error ? (
@@ -695,8 +702,8 @@ export default function ProjectsPanel() {
           ))}
         </Row>
       ) : projects.length === 0 ? (
-        <Card size="small" variant="outlined" className="d509-card">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有项目，先开一个">
+        <Card size="small" variant="outlined" className="d509-card wb-empty-card">
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有项目">
             {emptyAction}
           </Empty>
         </Card>

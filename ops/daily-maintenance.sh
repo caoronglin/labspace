@@ -220,43 +220,25 @@ log "  ── 基础组件 ──"
 check_http "draw.io" "http://127.0.0.1:8082/"
 check_http "命令速查" "http://127.0.0.1:8086/"
 check_http "Tika 解析" "http://127.0.0.1:9998/"
-# docling 的 5001 只开在 Docker 网络里、没映射到宿主机，宿主机 curl 不到。
-# 要查应用层健康只能进容器里查（容器在跑 ≠ 应用在服务）。
-if podman exec lab-docling curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:5001/health 2>/dev/null; then
-  log "  ✓ 文档解析(docling) (health 200)"
-else
-  log "  ✗ 文档解析(docling) health 不可达"
-  FAILED=$((FAILED + 1))
-fi
-
 # —— 生信实训平台 —— 后端 8100 / 门户 8102，两个都要在。
 log "  ── 生信实训平台 ──"
 check_http "生信后端" "http://127.0.0.1:8100/api/v1/health"
 check_http "生信门户" "http://127.0.0.1:8102/"
 
-# —— primer3（Apptainer）——
-#    迁到 Apptainer 后它的健康不再是"Docker 容器在跑"，而是
-#    systemd 单元 active + 端口可达 + SIF 文件存在。少查任何一项都会漏。
-log "  ── primer3 (Apptainer) ──"
-if systemctl is-active --quiet apptainer-primer; then
-  log "  ✓ apptainer-primer (active)"
+# —— primer3（Primer3 Workbench，systemd 常驻进程）——
+log "  ── primer3 (Primer3 Workbench) ──"
+if systemctl is-active --quiet primer-workbench; then
+  log "  ✓ primer-workbench (active)"
 else
-  log "  ✗ apptainer-primer 未运行"
+  log "  ✗ primer-workbench 未运行"
   FAILED=$((FAILED + 1))
 fi
-check_http "primer(:18097)" "http://127.0.0.1:18097/"
-SIF_FILE="${LAB_PRIMER_SIF:-/srv/labdata/apptainer/primer.sif}"
-if [ -s "$SIF_FILE" ]; then
-  log "  ✓ primer SIF ($SIF_FILE)"
-else
-  log "  ✗ primer SIF 缺失或为空：$SIF_FILE"
-  FAILED=$((FAILED + 1))
-fi
+check_http "primer(:18097)" "http://127.0.0.1:18097/api/v1/health"
 
 # —— 容器层 —— 基础组件的容器挂了，上面几个 URL 也会连着报错，
 #    这里单独列出来，日志里一眼能看出是容器问题还是应用问题。
 log "  ── 容器 ──"
-for c in lab-portal lab-postgres lab-qdrant lab-agentscope lab-docling lab-tika lab-drawio lab-pdf2zh; do
+for c in lab-portal lab-postgres lab-qdrant lab-agentscope lab-tika lab-drawio lab-pdf2zh; do
   if podman inspect -f '{{.State.Running}}' "$c" 2>/dev/null | grep -q true; then
     log "  ✓ $c"
   else

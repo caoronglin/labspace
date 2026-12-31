@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert,
   App,
   Button,
   Card,
@@ -70,8 +69,7 @@ export default function AdminSettingsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">系统设置</h2>
-          <p className="bio-page-subtitle">平台运行参数（只读）与通知管理</p>
+          <h1 className="bio-page-title">系统设置</h1>
         </div>
         <Button
           icon={<ReloadOutlined />}
@@ -85,22 +83,6 @@ export default function AdminSettingsPage() {
           刷新
         </Button>
       </div>
-
-      <Alert
-        type="warning"
-        showIcon
-        title="安全边界"
-        description={
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>
-              学生工作区仅按 UID 做目录隔离，<strong>不等于安全隔离</strong>；同 UID 下的进程之间仍可能互相影响。
-            </li>
-            <li>平台不暴露任意 systemd 操作入口，系统单元只能由管理员在服务器侧维护。</li>
-            <li>平台不暴露 Docker API，不提供容器编排或镜像管理能力。</li>
-            <li>学生账号无 sudo 权限，无法提权安装软件或修改系统配置。</li>
-          </ul>
-        }
-      />
 
       <Card size="small" title="平台参数（只读）">
         <Descriptions

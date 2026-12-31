@@ -321,8 +321,8 @@ export default function SeedStore() {
   // 撤销 = 用同一份字段值重建一行（Table 没有"恢复单行"接口）。
   // 只带**用户可见的业务字段**，避免把 id / order 之类的系统字段写回去。
   const undoDeleteMutation = useMutation({
-    mutationFn: async (row: TableRow) => {
-      if (!tableId) throw new Error("未就绪");
+    mutationFn: (row: TableRow) => {
+      if (!tableId) return Promise.reject(new Error("未就绪"));
       const values: Record<string, unknown> = {};
       for (const f of fields) {
         if (f.type === "file") continue; // 附件不能凭 id 重建，跳过
@@ -474,11 +474,6 @@ export default function SeedStore() {
           inStock={stats.inStock}
           lowVitality={stats.lowVitality}
           pendingBackup={stats.pendingBackup}
-          extra={
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              「种子总数」是台账全部记录；带「本页」的三项只统计当前页（服务端一次只给一页）
-            </Typography.Text>
-          }
         />
         <Card size="small" styles={{ body: { padding: 12 } }}>
           <Flex vertical gap={12}>
@@ -686,7 +681,6 @@ export default function SeedStore() {
   return (
     <PageShell
       title="种子管理"
-      description="种子入库、出库、存放与备份的台账，按字段类型自动渲染表格与表单。"
     >
       {body()}
       <SeedFormDrawer

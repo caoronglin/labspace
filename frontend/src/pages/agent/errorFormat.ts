@@ -14,7 +14,12 @@ const KNOWN_PATTERNS: Array<{ re: RegExp; title: string; detail: string }> = [
     re: /request to the model was rejected as invalid|invalid_request_error|invalid argument/i,
     title: '模型拒绝了本次请求（参数或上下文校验未通过）',
     detail:
-      '常见原因：输入内容过短或语义不完整、上一轮工具调用上下文不完整，或当前模型不支持该请求格式。建议补充具体问题后点击「重新生成」，或切换右上角模型后重试。',
+      '常见原因：输入内容过短或语义不完整、上一轮工具调用上下文不完整、当前模型不支持该请求格式，或上游模型账户余额不足（402）。建议补充具体问题后点击「重新生成」，或切换右上角模型后重试。',
+  },
+  {
+    re: /insufficient[_ ]balance|insufficient_balance_error|payment required|402|余额不足/i,
+    title: '模型账号余额不足（上游返回 402）',
+    detail: '平台当前使用的模型供应商账户余额不足，需要管理员充值或在管理端切换可用供应商；该问题不影响平台网关连通性。',
   },
   {
     re: /rate[_\s-]?limit|too many requests|429/i,

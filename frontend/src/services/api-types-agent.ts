@@ -35,6 +35,17 @@ export interface AgentModel {
   enabled?: boolean;
 }
 
+export interface AgentMyApi {
+  id: string;
+  model_id: string;
+  label: string;
+  base_url: string;
+  api_key_set: boolean;
+  model: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface AgentSession {
   id: string;
   title: string;
@@ -256,6 +267,8 @@ export interface TranslateStatus {
     reason?: string;
   };
   effective_available?: boolean;
+  index_translate?: { base_url: string; model: string; provider: string };
+  provider_preference?: string;
 }
 
 export interface TranslateResult {

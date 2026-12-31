@@ -115,10 +115,7 @@ export default function TeachingReviewsPage() {
     <div className="bio-page">
       <div className="bio-page-header">
         <div>
-          <h2 className="bio-page-title">作业批阅</h2>
-          <p className="bio-page-subtitle">
-            待批阅提交 {pendingList.length} 份，评分与反馈仅对教师可见
-          </p>
+          <h1 className="bio-page-title">作业批阅</h1>
         </div>
       </div>
 

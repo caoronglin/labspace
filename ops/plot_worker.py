@@ -12,11 +12,14 @@ chart type is an allow-listed template, data is plain CSV and parameters are
 clamped. That keeps the agent-callable API usable without handing arbitrary
 Python execution to a web request.
 """
+# 运行环境为独立 /opt/labplot-venv（matplotlib/scipy/biopython 等），
+# 主机系统 Python 静态检查看不到这些库；实际可由 --check 与 worker 运行验证。
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
 from __future__ import annotations
 
+import contextlib
 import json
 import math
-import os
 import sys
 import traceback
 from pathlib import Path
@@ -39,6 +42,20 @@ PALETTES = {
 }
 
 
+def _as_int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_float(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _ete3():
     """ete3 still imports the stdlib ``cgi`` module removed in Python 3.13."""
     try:
@@ -46,8 +63,9 @@ def _ete3():
     except ImportError:
         import html
         import types
+        from typing import Any
 
-        shim = types.ModuleType("cgi")
+        shim: Any = types.ModuleType("cgi")
         shim.escape = html.escape
         shim.parse_header = lambda value: (value, {})
         sys.modules["cgi"] = shim
@@ -56,28 +74,27 @@ def _ete3():
     return ete3
 
 
+def _module_available(name: str) -> bool:
+    """只查模块是否安装，不导入重型科学计算库。
+
+    以前 --check 会真实 import 所有库（ete3/pycircos/gseapy 等要 2 秒以上），
+    而 Go 核心的 /plot/meta 会同步调用它，导致绘图页首次加载数秒空白、模板
+    下拉框只显示原始 id。find_spec 能同时识别普通模块与包，且不执行副作用。
+    """
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def _check() -> dict:
-    libs = {}
-    probes = {
-        "matplotlib": lambda: __import__("matplotlib"),
-        "seaborn": lambda: __import__("seaborn"),
-        "pandas": lambda: __import__("pandas"),
-        "numpy": lambda: __import__("numpy"),
-        "scipy": lambda: __import__("scipy"),
-        "matplotlib_venn": lambda: __import__("matplotlib_venn"),
-        "ete3": _ete3,
-        "pycircos": lambda: __import__("pycircos"),
-        "gseapy": lambda: __import__("gseapy"),
-        "Bio": lambda: __import__("Bio"),
-        "jcvi": lambda: __import__("jcvi"),
-        "bioinfokit": lambda: __import__("bioinfokit"),
-    }
-    for name, probe in probes.items():
-        try:
-            probe()
-            libs[name] = True
-        except Exception:  # noqa: BLE001 - availability probe
-            libs[name] = False
+    names = (
+        "matplotlib", "seaborn", "pandas", "numpy", "scipy",
+        "matplotlib_venn", "ete3", "pycircos", "gseapy", "Bio", "jcvi", "bioinfokit",
+    )
+    libs = {name: _module_available(name) for name in names}
     return {"ok": libs.get("matplotlib", False), "python": sys.executable, "libs": libs}
 
 
@@ -120,7 +137,7 @@ def _pick(df, *names):
     return None
 
 
-def _require_column(df, name: str, label: str):
+def _require_column(df, name: str | None, label: str) -> None:
     if not name or name not in df.columns:
         raise ValueError(f"数据缺少列「{label}」，可用列：{', '.join(map(str, df.columns[:12]))}")
 
@@ -135,8 +152,8 @@ def _style(plt, params: dict):
         "axes.spines.right": False,
         "axes.titleweight": "bold",
     })
-    width = float(params.get("width") or 7.2)
-    height = float(params.get("height") or 4.8)
+    width = _as_float(params.get("width") or 7.2, 7.2)
+    height = _as_float(params.get("height") or 4.8, 4.8)
     return plt.subplots(figsize=(max(3.2, min(width, 20)), max(2.4, min(height, 20))))
 
 
@@ -202,7 +219,6 @@ def chart_scatter(plt, sns, df, params, outdir):
     x = _pick(df, params.get("x"), df.columns[0])
     y = _pick(df, params.get("y"), df.columns[1] if len(df.columns) > 1 else None)
     group = _pick(df, params.get("group"))
-    size = _pick(df, params.get("size"))
     _require_column(df, x, "x")
     _require_column(df, y, "y")
     fig, ax = _style(plt, params)
@@ -214,10 +230,8 @@ def chart_scatter(plt, sns, df, params, outdir):
     else:
         sns.scatterplot(color=_palette(params)[0], **kwargs)
     if params.get("trendline"):
-        try:
+        with contextlib.suppress(Exception):  # trendline is optional
             sns.regplot(data=df, x=x, y=y, scatter=False, ax=ax, color="#64748b", line_kws={"linewidth": 1})
-        except Exception:  # noqa: BLE001 - trendline is optional
-            pass
     ax.set_title(str(params.get("title") or "散点图"))
     fig.tight_layout()
     return _save(fig, outdir, "scatter", ("png", "svg", "pdf"))
@@ -262,7 +276,7 @@ def chart_heatmap(plt, sns, df, params, outdir):
     if bool(params.get("standardize")):
         matrix = matrix.sub(matrix.mean(axis=1), axis=0).div(matrix.std(axis=1).replace(0, 1), axis=0)
     fig, ax = _style(plt, params)
-    max_rows = int(params.get("max_rows") or 80)
+    max_rows = _as_int(params.get("max_rows") or 80, 80)
     if matrix.shape[0] > max_rows:
         matrix = matrix.iloc[:max_rows]
     cmap = str(params.get("cmap") or "RdBu_r")
@@ -288,18 +302,18 @@ def chart_volcano(plt, sns, df, params, outdir):
     d[padj] = pd.to_numeric(d[padj], errors="coerce").clip(lower=1e-300)
     d = d.dropna(subset=[lfc, padj])
     d["__score"] = -np.log10(d[padj])
-    fc_cut = float(params.get("fc_cut") or 1.0)
-    p_cut = float(params.get("p_cut") or 0.05)
+    fc_cut = _as_float(params.get("fc_cut") or 1.0, 1.0)
+    p_cut = _as_float(params.get("p_cut") or 0.05, 0.05)
     up = (d[lfc] >= fc_cut) & (d[padj] < p_cut)
     down = (d[lfc] <= -fc_cut) & (d[padj] < p_cut)
     fig, ax = _style(plt, params)
     ax.scatter(d.loc[~up & ~down, lfc], d.loc[~up & ~down, "__score"], s=16, c="#94a3b8", alpha=0.55, label="不显著", linewidths=0)
-    ax.scatter(d.loc[up, lfc], d.loc[up, "__score"], s=22, c=_palette(params)[0], alpha=0.85, label=f"上调 {int(up.sum())}", linewidths=0)
-    ax.scatter(d.loc[down, lfc], d.loc[down, "__score"], s=22, c="#2563eb", alpha=0.75, label=f"下调 {int(down.sum())}", linewidths=0)
+    ax.scatter(d.loc[up, lfc], d.loc[up, "__score"], s=22, c=_palette(params)[0], alpha=0.85, label=f"上调 {_as_int(up.sum())}", linewidths=0)
+    ax.scatter(d.loc[down, lfc], d.loc[down, "__score"], s=22, c="#2563eb", alpha=0.75, label=f"下调 {_as_int(down.sum())}", linewidths=0)
     ax.axhline(-math.log10(p_cut), ls="--", lw=0.8, c="#cbd5e1")
     ax.axvline(fc_cut, ls="--", lw=0.8, c="#cbd5e1")
     ax.axvline(-fc_cut, ls="--", lw=0.8, c="#cbd5e1")
-    labels = int(params.get("labels") or 8)
+    labels = _as_int(params.get("labels") or 8, 8)
     if gene and labels > 0:
         top = d.loc[up | down].nlargest(labels, "__score")
         for _, row in top.iterrows():
@@ -352,9 +366,10 @@ def chart_tree(plt, sns, df, params, outdir):
     except ValueError:
         raise
     except Exception:  # noqa: BLE001 - ete3 is an optional validator
-        pass
-    from Bio import Phylo
+        ete_tree = None
     import io
+
+    from Bio import Phylo
 
     tree = Phylo.read(io.StringIO(newick), "newick")
     fig, ax = _style(plt, params)
@@ -389,13 +404,11 @@ def chart_circos(plt, sns, df, params, outdir):
     d[end_col] = pd.to_numeric(d.get(end_col, d[start_col]), errors="coerce").fillna(d[start_col])
     d[val_col] = pd.to_numeric(d[val_col], errors="coerce").fillna(0)
     chroms = list(d[chr_col].astype(str).drop_duplicates())
-    chroms = chroms[: int(params.get("max_chroms") or 24)]
+    chroms = chroms[: _as_int(params.get("max_chroms") or 24, 24)]
     d = d[d[chr_col].astype(str).isin(chroms)]
     if bool(params.get("pycircos")):
-        try:
+        with contextlib.suppress(Exception):  # fall back to the polar renderer
             return _circos_pycircos(d, chr_col, start_col, end_col, val_col, chroms, params, outdir)
-        except Exception:  # noqa: BLE001 - fall back to the polar renderer
-            pass
     fig, ax = _style(plt, params)
     ax.remove()
     ax = fig.add_subplot(111, projection="polar")
@@ -403,7 +416,6 @@ def chart_circos(plt, sns, df, params, outdir):
     n = len(chroms)
     for i, chrom in enumerate(chroms):
         sub = d[d[chr_col].astype(str) == chrom]
-        length = max(float(sub[end_col].max()), 1.0)
         theta = np.linspace(2 * np.pi * i / n, 2 * np.pi * (i + 0.78) / n, max(12, min(120, len(sub))))
         vals = np.interp(np.linspace(0, 1, len(theta)), np.linspace(0, 1, len(sub)), sub[val_col].to_numpy())
         height = 0.35 + 0.55 * (vals - np.nanmin(vals)) / max(np.nanmax(vals) - np.nanmin(vals), 1e-9)
@@ -423,7 +435,7 @@ def _circos_pycircos(d, chr_col, start_col, end_col, val_col, chroms, params, ou
     import matplotlib.pyplot as plt
     from pycircos import Garc
 
-    lengths = {c: int(max(d[d[chr_col].astype(str) == c][end_col].max(), 1000)) for c in chroms}
+    lengths = {c: _as_int(max(d[d[chr_col].astype(str) == c][end_col].max(), 1000), 1000) for c in chroms}
     fig = plt.figure(figsize=(6.4, 6.4), dpi=300)
     ax = fig.add_subplot(111)
     gcircle = Garc(ax=ax, size=max(lengths.values()) * 1.05)
@@ -436,10 +448,10 @@ def _circos_pycircos(d, chr_col, start_col, end_col, val_col, chroms, params, ou
         sub = d[d[chr_col].astype(str) == chrom]
         vals = sub[val_col].to_numpy(dtype=float)
         mid = (sub[start_col].to_numpy(dtype=float) + sub[end_col].to_numpy(dtype=float)) / 2
-        for j, (pos, val) in enumerate(zip(mid, vals)):
+        for j, (pos, val) in enumerate(zip(mid, vals, strict=True)):
             if j % max(1, len(sub) // 60):
                 continue
-            gcircle.plot_arcdata(chrom, (str(int(pos)), str(int(pos) + 1)), [float(val)],
+            gcircle.plot_arcdata(chrom, (str(_as_int(pos)), str(_as_int(pos) + 1)), [_as_float(val)],
                                  arc_color=colors[i % len(colors)], width=0.9)
     gcircle.savefig = False
     out = outdir / "circos.png"
@@ -471,10 +483,10 @@ def chart_manhattan(plt, sns, df, params, outdir):
     for i, chrom in enumerate(chroms):
         sub = d[d[chr_col].astype(str) == chrom]
         ax.scatter(sub[pos_col] + offset, sub["__logp"], s=6, c=[colors[i % 2]], linewidths=0, alpha=0.8)
-        ticks.append(offset + float(sub[pos_col].median()))
+        ticks.append(offset + _as_float(sub[pos_col].median()))
         labels.append(chrom)
-        offset += float(sub[pos_col].max()) * 1.03
-    cutoff = float(params.get("p_cut") or 5e-8)
+        offset += _as_float(sub[pos_col].max()) * 1.03
+    cutoff = _as_float(params.get("p_cut") or 5e-8, 5e-8)
     ax.axhline(-math.log10(cutoff), ls="--", lw=0.8, c="#dc2626")
     ax.set_xticks(ticks)
     ax.set_xticklabels(labels, fontsize=7)
@@ -530,8 +542,8 @@ def chart_gsea(plt, sns, df, params, outdir):
     gmt_path.write_text(gmt, encoding="utf-8")
     rnk = df[[gene, score]].dropna()
     res = gseapy.prerank(rnk=rnk, gene_sets=str(gmt_path), outdir=str(outdir / "gsea"),
-                         permutation_num=int(params.get("permutations") or 100), min_size=5,
-                         max_size=int(params.get("max_size") or 500), seed=42, verbose=False)
+                         permutation_num=_as_int(params.get("permutations") or 100, 100), min_size=5,
+                         max_size=_as_int(params.get("max_size") or 500, 500), seed=42, verbose=False)
     data = res.res2d
     data.to_csv(outdir / "gsea_result.csv", index=False)
     top = data.head(12).iloc[::-1]
@@ -568,12 +580,20 @@ def main() -> int:
         print("usage: plot_worker.py <jobdir> | --check", file=sys.stderr)
         return 2
     jobdir = Path(sys.argv[1]).resolve()
-    job = json.loads((jobdir / "job.json").read_text(encoding="utf-8"))
+    try:
+        job = json.loads((jobdir / "job.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        _write_status(jobdir, "failed", f"无法读取任务配置：{exc}")
+        return 2
     chart = str(job.get("chart") or "")
     params = job.get("params") if isinstance(job.get("params"), dict) else {}
     outdir = jobdir / "out"
     _write_status(jobdir, "running", f"正在渲染 {chart}")
-    log = open(jobdir / "run.log", "a", encoding="utf-8")  # noqa: SIM115 - process lifetime
+    try:
+        log = open(jobdir / "run.log", "a", encoding="utf-8")  # noqa: SIM115 - process lifetime
+    except OSError as exc:
+        _write_status(jobdir, "failed", f"无法写入运行日志：{exc}")
+        return 2
 
     def emit(msg: str) -> None:
         log.write(msg + "\n")

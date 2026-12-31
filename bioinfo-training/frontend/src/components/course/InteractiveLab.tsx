@@ -1,5 +1,5 @@
 /**
- * 《Bioinformatics (3123214)》分章随堂交互演算实验台（第 1–8 章纯前端实时计算）。
+ * 《Bioinformatics (3123214)》《生物信息学实验》随堂交互演算实验台（纯前端实时计算）。
  *
  * 让学习者把每章核心数学模型与算法变成“可调参、可即时验证”的课堂微实验：
  * Ch1 Entrez 检索构建 · Ch2 NW/SW 动态规划 · Ch3 BLAST Bit/E-value · Ch4 PSSM 伪计数
@@ -460,8 +460,8 @@ export default function BioinfoInteractiveLab({ chapterNumber }: { chapterNumber
             marginBottom: 0,
             padding: '12px 14px',
             borderRadius: 10,
-            background: 'var(--d509-surface-subtle)',
-            border: '1px solid var(--d509-border-soft)',
+            background: 'var(--bio-code-bg)',
+            border: '1px solid var(--bio-border)',
             overflowX: 'auto',
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             fontSize: 13,

@@ -19,8 +19,8 @@ export function useFilesState() {
   const { isAdmin } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [urlParams] = useSearchParams();
-  const [source, setSource] = useState(() => urlParams.get('source') || 'public');
+  const [urlParams, setUrlParams] = useSearchParams();
+  const [source, setSource] = useState(() => urlParams.get('source') || 'users');
   const [dir, setDir] = useState(() => urlParams.get('dir') || '');
   const [q, setQ] = useState(() => urlParams.get('q') || '');
   const [sortKey, setSortKey] = useState<FileSortKey>(() => {
@@ -51,7 +51,9 @@ export function useFilesState() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditAction, setAuditAction] = useState<'all' | 'preview' | 'download'>('all');
-  const [personalScope, setPersonalScope] = useState<'mine' | 'shared'>('mine');
+  const [personalScope, setPersonalScope] = useState<'mine' | 'shared'>(() =>
+    urlParams.get('scope') === 'shared' ? 'shared' : 'mine',
+  );
   const [shareTarget, setShareTarget] = useState<FileEntry | null>(null);
   const [sharePicks, setSharePicks] = useState<string[]>([]);
   // 「允许对方编辑」：共享默认只读，只有 owner 显式勾选才带上写权限。
@@ -64,7 +66,7 @@ export function useFilesState() {
     const raw = urlParams.get('view');
     if (raw === 'grid' || raw === 'details' || raw === 'timeline') return raw;
     // 没有 URL 指定视图时，按存储用途给默认建议（见 recommendedView）。
-    return recommendedView(urlParams.get('source') || 'public');
+    return recommendedView(urlParams.get('source') || 'users');
   });
   // 用户手动切过视图后就不再自动跟随存储用途的推荐（URL 指定视图也算手动）。
   const [viewPinned, setViewPinned] = useState(() => Boolean(urlParams.get('view')));
@@ -81,6 +83,29 @@ export function useFilesState() {
   useEffect(() => {
     setSelectedKeys([]);
   }, [source, dir, q, personalScope]);
+
+  // 将当前文件源/目录/检索/视图写回 URL：刷新或分享链接后仍停在同一个位置，
+  // 不会出现“上传到个人文件后一刷新又回到公共资料、看起来文件丢了”的悖论。
+  useEffect(() => {
+    const next = new URLSearchParams(urlParams);
+    if (source && source !== 'public') next.set('source', source);
+    else next.delete('source');
+    if (dir) next.set('dir', dir);
+    else next.delete('dir');
+    if (q) next.set('q', q);
+    else next.delete('q');
+    if (sortKey !== 'name') next.set('sort', sortKey);
+    else next.delete('sort');
+    if (order !== 'asc') next.set('order', order);
+    else next.delete('order');
+    if (viewPinned) next.set('view', viewMode);
+    else next.delete('view');
+    if (personalScope === 'shared') next.set('scope', 'shared');
+    else next.delete('scope');
+    if (next.toString() !== urlParams.toString()) {
+      setUrlParams(next, { replace: true });
+    }
+  }, [source, dir, q, sortKey, order, viewMode, viewPinned, personalScope, urlParams, setUrlParams]);
 
   useEffect(() => {
     setNativePreview(false);
@@ -167,8 +192,16 @@ export function useFilesState() {
   const canMkdir = (path: string) =>
     sourceWritable &&
     mkdirPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  // 删除权按服务端 deletePaths 判定：个人共享（只读/可编辑）没有 delete 授权，
+  // 组员共享树则带有 48h 时间窗的 delete 授权（后端还会再核对时间窗）。
+  const deletePaths = activeSource?.deletePaths ?? [];
+  const canDelete = (path: string) =>
+    sourceWritable &&
+    deletePaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
+  const downloadPaths = activeSource?.downloadPaths ?? [];
+  const canDownload = (path: string) =>
+    downloadPaths.some((p) => p === '' || path === p || path.startsWith(`${p}/`));
   const isPersonal = source === 'users';
-  const isSharedView = isPersonal && personalScope === 'shared';
 
   // 共享名单：候选共享人与「我共享出去」的现状都从服务端取，避免前端猜。
   const shares = useQuery({
@@ -190,6 +223,14 @@ export function useFilesState() {
     sharedRoots
       .filter((r) => p === r || p.startsWith(`${r}/`))
       .sort((a, b) => b.length - a.length)[0] ?? '';
+  // 从工作台/外链直接打开别人共享目录时，URL 里只有 dir 没有 scope=shared。
+  // 若 dir 落在某条「共享给我」的子树里，就必须按共享视图处理，否则下面的
+  // viewEntries 会按本人主目录过滤，把整棵共享目录过滤成空列表。
+  const dirInSharedTree = Boolean(isPersonal && dir && sharedRootOf(dir));
+  const isSharedView = isPersonal && (personalScope === 'shared' || dirInSharedTree);
+  useEffect(() => {
+    if (dirInSharedTree && personalScope !== 'shared') setPersonalScope('shared');
+  }, [dirInSharedTree, personalScope]);
   // 共享子树里的写权限来自共享 scope，而不是自己的家目录：可写共享的条目
   // （含其子目录）才可以移动/改名/上传。
   const sharedWritableOf = (p: string) => {
@@ -223,6 +264,7 @@ export function useFilesState() {
     handleDrop,
   } = useFileUpload({
     target: () => ({ source, dir: isPersonal ? baseDir : dir }),
+    canMkdir: () => mkdirHere,
     onUploaded: () => refresh(),
     confirmOverwrite: (name) =>
       new Promise<boolean>((resolve) => {
@@ -305,7 +347,10 @@ export function useFilesState() {
     [rows, selectedKeys],
   );
   const selectedBytes = selectedEntries.reduce((sum, e) => sum + (e.size || 0), 0);
-  const removableSelection = selectedEntries.filter((e) => canWrite(e.path));
+  // 删除权只属于文件 owner：共享视图（即使勾选了“允许编辑”）不提供删除。
+  const removableSelection = selectedEntries.filter((e) => canDelete(e.path));
+  // 移动/改名/上传：共享视图看 owner 是否授予可编辑，自己空间看 writePaths。
+  const movableSelection = selectedEntries.filter((e) => canMoveEntry(e.path));
   const ingestibleSelection = selectedEntries.filter((e) => !e.dir);
 
   const toggleSelect = (id: string) =>
@@ -380,7 +425,8 @@ export function useFilesState() {
     setNewFileBusy(true);
     try {
       const file = new File([newFileBody], name, { type: 'text/plain;charset=utf-8' });
-      await uploadOne(file);
+      const uploaded = await uploadOne(file, undefined, { refresh: false });
+      if (!uploaded) return;
       message.success(`已新建「${name}」`);
       setNewFileOpen(false);
       setNewFileName('');
@@ -489,11 +535,11 @@ export function useFilesState() {
     activeSource, sourceWritable, peopleMap,
     isPersonal, isSharedView,
     homePath, sharedWith, personalShares, shareRecipients, sharedRoots, sharedWritableOf,
-    canWrite, canMoveEntry,
+    canWrite, canDelete, canDownload, canMoveEntry,
     baseDir, writable, writableHere, mkdirHere,
     uploading, uploadErrors, setUploadErrors, uploadOne, uploadTree, handleDrop,
     searching,
-    rows, selectedEntries, selectedBytes, removableSelection, ingestibleSelection, toggleSelect,
+    rows, selectedEntries, selectedBytes, removableSelection, movableSelection, ingestibleSelection, toggleSelect,
     stats, breadcrumb,
     refresh, submitNewFile, submitDialog, refreshAll,
     moveTargets, moveIds, setMoveIds, clipboard, setClipboard, moveTo, setMoveTo,

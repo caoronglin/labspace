@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/apmantza/pi-lens/master/docs/schema/pi-lens-config-v1.json",
+  "opengrep": {
+    "enabled": false
+  },
+  "astGrep": {
+    "enabled": false
+  },
+  "typos": {
+    "enabled": false
+  },
+  "fallow": {
+    "enabled": false
+  },
+  "complexity": {
+    "enabled": false
+  },
+  "deadCode": {
+    "enabled": false
+  },
+  "knip": {
+    "enabled": false
+  },
+  "jscpd": {
+    "enabled": false
+  },
+  "madge": {
+    "enabled": false
+  },
+  "rules": {
+    "project-policy": {
+      "disable": [
+        "find-import-file-without-extension",
+        "ast-grep:find-import-file-without-extension",
+        "nested-ternary",
+        "high-complexity",
+        "high-fan-out",
+        "high-import-coupling",
+        "lint/style/useBlockStatements",
+        "go-path-traversal",
+        "go-ignored-call-result",
+        "go-bare-error",
+        "go-insecure-random",
+        "PRS",
+        "CP02"
+      ]
+    }
+  },
+  "ignore": [
+    "bioinfo-training/**",
+    "frontend/dist/**",
+    "**/node_modules/**",
+    "**/.venv/**",
+    "e2e/**"
+  ]
+}

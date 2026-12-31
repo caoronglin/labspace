@@ -46,3 +46,19 @@ func TestLoadReadsDocument(t *testing.T) {
 		t.Fatalf("unexpected map %v", m)
 	}
 }
+
+func TestLoadReadsWrappedSyncDocument(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "endpoints.json")
+	doc := `{"endpoints":{"research-api":"10.89.0.5","tika":"10.89.0.6"},"generated_at":"2026-12-20T00:00:00Z","warnings":[]}`
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m["research-api"] != "10.89.0.5" || m["tika"] != "10.89.0.6" {
+		t.Fatalf("unexpected wrapped map %v", m)
+	}
+}

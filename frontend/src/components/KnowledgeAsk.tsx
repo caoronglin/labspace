@@ -94,7 +94,7 @@ export default function KnowledgeAsk({ bare = false, height = '58vh' }: Props) {
       const res = await api.knowledgeAsk(question, 6, askCategory, askSpace);
       const fallback =
         res.mode === 'retrieval'
-          ? '已检索到与问题相关的原文片段，请查看下方引用或点击右上角「AI 副驾」进一步追问。'
+          ? '已检索到与问题相关的原文片段，请查看下方引用或点击右上角「AI 助手」进一步追问。'
           : '知识库中暂未找到相关资料。';
       setMessages((prev) =>
         prev.map((m) =>
@@ -251,6 +251,7 @@ export default function KnowledgeAsk({ bare = false, height = '58vh' }: Props) {
         <Select
           size="small"
           style={{ minWidth: 160 }}
+          aria-label="检索范围：知识库"
           value={askSpace}
           onChange={(v) => {
             setAskSpace(v);
@@ -262,6 +263,7 @@ export default function KnowledgeAsk({ bare = false, height = '58vh' }: Props) {
           size="small"
           variant="borderless"
           style={{ minWidth: 150 }}
+          aria-label="检索范围：分类"
           value={askCategory}
           onChange={setAskCategory}
           options={[

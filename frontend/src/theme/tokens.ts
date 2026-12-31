@@ -104,7 +104,7 @@ export const typography = {
 } as const;
 
 /** 全站唯一一处品牌渐变：仅用于 Hero 与主按钮 */
-export const brandGradient = 'linear-gradient(135deg, #2B5CE6 0%, #12A594 100%)';
+export const brandGradient = 'linear-gradient(135deg, #2B5CE6 0%, #0B7F74 100%)';
 
 const baseToken = {
   colorPrimary: tokens.colorPrimary,

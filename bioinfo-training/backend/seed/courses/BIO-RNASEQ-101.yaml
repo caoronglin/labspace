@@ -6,57 +6,191 @@ schema_version: 1
 code: BIO-RNASEQ-101
 title: RNA-seq 分析基础实训
 category: rnaseq
-summary: 从 FASTQ 质控到参考基因组索引，建立 RNA-seq 分析的基本功。
+summary: 零基础入门（需会 Linux 终端）；先修：无。从 FASTQ 质控到参考基因组索引与实验设计，建立可复现的 RNA-seq 分析基本功。
 objectives:
-  - 掌握 FASTQ 结构与质量值的读取方法
-  - 能用 fastp 完成数据质控并解读报告
-  - 理解参考基因组索引的作用与建立方式
+  - 能解释 FASTQ 四行结构、Phred+33 质量值以及 Q20/Q30 的误差含义
+  - 能用 fastp 完成双端质控，并从 HTML/JSON 报告判断数据是否可进入比对
+  - 能说明 FASTA 随机访问原理、读懂 .fai 五列并建立/校验索引
+  - 能识别基因组版本、染色体命名与索引不一致导致的比对异常
+  - 能规划 RNA-seq 实验的重复数、测序深度、链特异性与项目目录
 is_public: true
 estimated_hours: 8
 instructor: teacher01
 modules:
   - position: 1
     title: 第一单元：测序数据与质量控制
-    description: FASTQ 格式、测序原理与常见质量指标
+    description: FASTQ 格式、Phred 质量值、fastp 质控与报告判读
     content: |
-      本单元从测序仪输出的原始数据讲起，介绍双端测序、
-      索引结构、phred 质量值与 Q30 的含义，并给出
-      「什么样的数据可以进入下一步」的判断标准。
+      本单元从测序仪输出的原始数据讲起：双端 reads 如何组织、质量串
+      如何编码错误率，以及 fastp 具体做了什么、哪些指标决定数据能否
+      进入下一步。重点不是“跑过命令”，而是能对一份报告做出放行/重做的判断。
     lessons:
       - position: 1
         title: 认识 FASTQ：四行结构与质量值
         content: |
-          逐行讲解 FASTQ 记录格式，用 zcat + head 现场查看
-          真实数据，并解释质量串与 Phred+33 编码的对应关系。
+          一条 FASTQ 记录固定四行：
+          @ 开头是 read 标识（仪器:run:flowcell:lane:tile:x:y 读段号 过滤标记），
+          第二行是碱基序列，第三行以 + 开头（可重复标识），第四行是与序列等长的
+          质量字符。Phred 质量值定义为 Q = −10·log10(p_error)，ASCII 字符 = Q + 33：
+            Q20 → 错误率 1%（99% 准确）
+            Q30 → 错误率 0.1%（99.9% 准确）
+            Q40 → 错误率 0.01%（99.99% 准确）
+          双端测序中 R1/R2 是同一片段的两端，文件行序一一对应，read 名去掉
+          末尾 /1、/2 后必须相同；打乱任一文件的顺序会让比对器配错对。
+
+          现场查看（不要解压整个文件）：
+            zcat sample_R1.fastq.gz | head -8
+            zcat sample_R1.fastq.gz | awk 'NR%4==2{n+=length($0)} END{print n" bases in first reads"}'
+          质量串通常从 5′ 到 3′ 逐步下降；末端大片低质量是 Illumina 的常见现象，
+          也是后续需要“质量修剪但不过度修剪”的原因。
+          检查点：给定 Q28 的碱基，能算出错误率约为 1.6×10⁻³，并说明为什么
+          常用 Q30 作为“干净数据”的门槛。
         lab: null
       - position: 2
         title: 实操：fastp 质控入门
         content: |
-          在工作区终端完成 fastp 双端质控，产出 HTML 与 JSON 报告。
+          在工作区终端对双端数据做质控：
+            fastp -i sample_R1.fastq.gz -I sample_R2.fastq.gz \
+                  -o clean_R1.fastq.gz -O clean_R2.fastq.gz \
+                  --detect_adapter_for_pe -q 20 -u 40 -n 5 -l 36 \
+                  --json fastp.json --html fastp.html --thread 4
+          参数含义：
+            -q 20   质量值低于 20 的碱基算“不合格碱基”
+            -u 40   一条 read 中不合格碱基超过 40% 则整条丢弃
+            -n 5    最多允许 5 个 N
+            -l 36   修剪后短于 36 bp 的 read 丢弃
+            --detect_adapter_for_pe  对双端数据自动识别接头
+          fastp 会做接头与低质量末端修剪、polyG/polyX 处理，并统计重复率；
+          去重需要显式开启 --dedup，不要误以为默认已去重。
+          HTML 报告重点看：过滤前后 reads/碱基、Q20/Q30 比例、GC 分布、
+          接头比例、重复率、插入片段长度分布、过度代表序列。
+          检查点：报告过滤后 Q30 仍低于 75%，或接头比例仍很高时，
+          先判断原因（原始质量差 / 接头未识别 / 污染），不要直接进入比对。
         lab: rnaseq-fastp-introduction
+      - position: 3
+        title: 质控判读与常见坑
+        content: |
+          一份质控报告要回答三个问题：数据够不够、干不干净、有没有异常。
+            • 够不够：有效 reads × 读长 vs 目标覆盖度；双端 2×150 bp、
+              20–30 M reads 对常规转录组是常见起点，重复样本越多越稳。
+            • 干不干净：Q30 比例、接头残留、N 比例、重复率。
+            • 有没有异常：GC 曲线双峰（污染）、rRNA 比例高（需去 rRNA）、
+              过度代表序列（接头二聚体/高表达基因）。
+          常见错误：
+            1) 过度修剪：把 -q 调到 30 以上、最短长度设得过长，导致大量 read 丢失；
+            2) 只看 HTML 的绿色对勾，不看过滤前后对比；
+            3) 不同样本用不同参数，失去可比性；
+            4) 忘记记录 fastp 版本与命令，无法复现。
+          建议把命令写入项目 README 或 run.sh，并保存 fastp.json、fastp.html。
+          检查点：能为一份报告写出“放行 / 重做 / 去污染后再做”的结论和理由。
+          小结：先判断数据是否够用、干净、无异常，再决定放行、重做或去污染；所有样本使用同一套参数并记录版本。
+        lab: null
   - position: 2
     title: 第二单元：参考基因组与索引
-    description: FASTA 格式、随机访问原理与 faidx 索引
+    description: FASTA 格式、随机访问原理、faidx 索引与版本一致性
     content: |
-      讲清 FASTA 的行宽约定、偏移索引的必要性，
-      以及 .fai 在下游工具链中的复用方式。
+      本单元讲清 FASTA 的行宽约定、偏移索引为什么存在，以及 .fai 如何
+      被 samtools、IGV、pysam 等下游工具复用；最后落到最容易出错的一点：
+      基因组版本、染色体命名和索引必须与测序数据匹配。
     lessons:
       - position: 1
         title: FASTA 与偏移索引
         content: |
-          对比顺序扫描与随机访问的代价，说明索引文件解决的
-          性能问题，并演示 .fai 的五列含义。
+          FASTA 由 “>标识 描述” 头行和折行序列组成，常见行宽 60 或 80。
+          顺序扫描要读到目标位置才能回答“第 100 万碱基是什么”；随机访问则
+          依靠 .fai 索引直接 seek：
+            第 1 列 序列名
+            第 2 列 序列长度
+            第 3 列 该序列第一个碱基在文件中的字节偏移
+            第 4 列 每行碱基数（linebases）
+            第 5 列 每行字节数（linewidth，含换行符）
+          给定 1-based 位置 pos，文件内偏移 ≈ offset + (pos−1)/linebases×linewidth
+          + (pos−1)%linebases。行宽不规则（最后一行短）不影响该公式，因为
+          索引记录的是固定行宽。
+          .fai 必须与 FASTA 内容一致：修改、截断或替换 FASTA 后要重建索引，
+          否则工具会读到错位序列甚至越界。
+          检查点：能手算某序列第 100 个碱基的文件偏移，并解释 linewidth−linebases
+          的含义（换行符字节数）。
         lab: null
       - position: 2
         title: 实操：samtools faidx 建立索引
         content: |
-          在只读共享数据之外复制参考序列到工作区，
-          建立索引并完成区间抽取自检。
+          在只读共享数据之外复制参考序列到工作区，再建立索引：
+            mkdir -p ref && cp $SHARED/reference/maize_chr1.fa ref/
+            cd ref && samtools faidx maize_chr1.fa
+            cat maize_chr1.fa.fai
+            samtools faidx maize_chr1.fa chr1:1000-2000 > region.fa
+            samtools faidx maize_chr1.fa chr1:1000-2000 | head -2
+            samtools faidx -n 60 maize_chr1.fa chr1:1-120
+          自检：
+            • .fai 行数 == FASTA 中的序列条数；
+            • 第二列长度 == 直接从文件统计的碱基数；
+            • 抽取区间长度 == end − start + 1（1-based 闭区间）；
+            • 修改参考文件后重新建索引，偏移才会更新。
+          检查点：能解释为什么“复制到工作区再建索引”，而不是在只读共享目录里写。
         lab: samtools-indexing-demo
+      - position: 3
+        title: 基因组版本、命名与索引一致性
+        content: |
+          比对前必须确认三件事：
+            1) 版本：B73 RefGen_v4 与 v5 的坐标不同，reads、GTF、参考必须同一版本；
+            2) 命名：chr1 / 1 / Chr1 混用会让大量 read 变成“未比对”；
+            3) 索引：BWA、minimap2、HISAT2、STAR 的索引各不相同，.fai 只是其中
+               最基础的一种，不能互相替代。
+          排查方法：
+            • 看 FASTA 头行与 .fai 第一列是否与 GTF 的 seqname 一致；
+            • 用 samtools faidx ref.fa chr1:1-10 验证能否取到序列；
+            • 对比参考文件 md5 与项目记录，避免“同名不同版”；
+            • 留意 alt/decoy 序列对比对率和定量的影响。
+          检查点：能列出一份“参考一致性检查清单”，并用命令验证其中两项。
+          小结：参考序列、注释、索引与 reads 必须同版本、同命名；修改 FASTA 后一定要重建索引。
+        lab: null
+  - position: 3
+    title: 第三单元：分析路线与实验设计
+    description: RNA-seq 全流程地图、重复与深度、链特异性与项目目录
+    content: |
+      最后一单元把质控与索引放回完整路线：实验设计决定后面所有统计的
+      可信度，项目目录与版本记录决定分析能否复现。
+    lessons:
+      - position: 1
+        title: RNA-seq 全流程与实验设计
+        content: |
+          典型路线：实验设计 → 建库测序 → 质控 → 比对/定量 → 表达矩阵 →
+          差异分析 → 富集分析 → 结果交付。
+          设计要点：
+            • 生物学重复 ≥ 3（每组），重复是估计组内变异的前提；
+            • 测序深度取决于目标（表达谱/可变剪接/低丰度转录本）；
+            • 明确链特异性（fr-unstranded / fr-firststrand / fr-secondstrand），
+              它影响定量工具的参数；
+            • 控制批次：同批建库、同批测序，或把批次写入设计公式；
+            • 预先想好比较组与排除标准，避免“先看结果再选检验”。
+          检查点：能为一组“处理 vs 对照、各 3 个重复”的实验写出
+          所需元数据表列名与设计公式。
+        lab: null
+      - position: 2
+        title: 环境自检与项目目录规范
+        content: |
+          动手前先固定工具与版本：
+            fastp --version; samtools --version; fastqc --version
+            python -c "import pandas; print(pandas.__version__)"
+          推荐目录：
+            project/
+              data/       原始数据（只读，保留 fastq.gz 与 checksum）
+              ref/        参考序列与索引
+              work/       中间文件（可重建）
+              results/    最终表格与图
+              scripts/    可执行脚本
+              README.md   版本、命令、样本表、结论
+          每个原始文件记录 sha256sum，样本表至少包含 sample、R1、R2、
+          group、batch、strandedness。
+          检查点：能用一条命令列出当前环境的关键工具版本，并说明
+          哪些中间文件可以安全删除、哪些必须保留。
+          小结：先固定工具版本与目录规范再开始分析；原始数据只读并保留校验和，中间文件要可重建。
+        lab: null
 assignments:
   - title: 作业一：fastp 质控报告
     lab: rnaseq-fastp-introduction
-    description: 提交 fastp 的 HTML 与 JSON 报告，回答过滤前后 reads 数变化。
+    description: 对应第一单元第 2–3 课时。提交 fastp 的 HTML 与 JSON 报告，并用 3–5 句话回答：过滤前后 reads 数如何变化、Q30 是否达标、是否建议进入比对。
     required_files:
       - fastp.html
       - fastp.json
@@ -64,7 +198,7 @@ assignments:
     due_at: 2026-11-30T23:59:00+00:00
   - title: 作业二：faidx 索引与区间抽取
     lab: samtools-indexing-demo
-    description: 提交自建 .fai 索引与区间抽取自检记录。
+    description: 对应第二单元第 2–3 课时。提交自建 .fai 索引、区间抽取自检记录，并说明 .fai 五列的含义。
     required_files:
       - maize_chr1.fa.fai
       - index-check.txt

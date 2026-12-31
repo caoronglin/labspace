@@ -56,7 +56,7 @@ import { labSharedApi } from '../services/labShared';
 import { errText } from '../utils/err';
 
 import { formatSize } from '../utils/format';
-const { Paragraph, Text } = Typography;
+const { Text } = Typography;
 
 // 大小格式化统一走 utils/format（见该文件顶部说明）
 const formatBytes = formatSize;
@@ -319,7 +319,6 @@ export default function MeetingReports() {
   return (
     <PageShell
       title="组会汇报"
-      description="按 ISO 周归档，每周一个目录；每个周目录单独授权，未授权的人看不到。"
       extra={
         <Space wrap>
           {/* 组会材料与「组员共享目录」是两处：
@@ -485,9 +484,6 @@ export default function MeetingReports() {
         size={screens.md ? 460 : '100%'}
         extra={<Text type="secondary">{current}</Text>}
       >
-        <Paragraph type="secondary">
-          组会目录不继承实验室组权限：只有在这里单独授权的人能看到这一周的材料。
-        </Paragraph>
         <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Select
             style={{ width: '100%' }}
@@ -567,10 +563,6 @@ export default function MeetingReports() {
         onOk={() => compressMutation.mutate(keepWeeks)}
         destroyOnHidden
       >
-        <Paragraph>
-          把最近 <Text strong>{keepWeeks}</Text> 周以外的目录打包成 tar.gz，
-          省空间但不再能直接浏览里面的文件。
-        </Paragraph>
         <Space.Compact style={{ width: 160 }}>
           <InputNumber
             min={1}

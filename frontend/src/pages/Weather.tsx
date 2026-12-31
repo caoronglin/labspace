@@ -62,7 +62,7 @@ export default function Weather() {
   return (
     <Flex vertical gap={16}>
       <Flex align="center" justify="space-between" wrap gap={8}>
-        <Typography.Title level={3} style={{ margin: 0, fontSize: 22 }}>
+        <Typography.Title level={1} style={{ margin: 0, fontSize: 22 }}>
           <Space>
             <CloudOutlined style={{ color: tokens.colorAccent }} />
             天气

@@ -24,7 +24,7 @@ const record = (name, ok, detail = '') => {
 const startedAt = () => {
   const out = {};
   for (const c of CONTAINERS) {
-    out[c] = execSync(`docker inspect -f '{{.State.StartedAt}}' ${c}`, { encoding: 'utf-8' }).trim();
+    out[c] = execSync(`podman inspect -f '{{.State.StartedAt}}' ${c}`, { encoding: 'utf-8' }).trim();
   }
   return out;
 };

@@ -264,11 +264,10 @@ try {
     if (localForm === 2) pass('登录页', '本地账号口令表单存在');
     else fail('登录页', '缺少本地账号口令表单');
 
-    // 登录页已切到自建统一认证：默认显示口令表单与「实验室统一身份登录」说明；
-    // 断言当前本地认证说明文案。
-    const status = await page.getByText(/实验室统一身份登录|正在跳转到统一身份认证|统一身份认证登录/).count();
-    if (status) pass('登录页', '登录状态/说明文案存在');
-    else fail('登录页', '缺少跳转状态说明');
+    // 登录页使用本地账号口令表单：不展示冗长说明，只断言标题与提交按钮存在。
+    const status = await page.getByText(/欢迎回来/).count() + await page.getByRole('button', { name: /登录工作台/ }).count();
+    if (status >= 2) pass('登录页', '登录标题与提交按钮存在');
+    else fail('登录页', '缺少登录标题或提交按钮');
 
     for (const link of ['回到首页', '服务状态']) {
       const c = await page.getByText(link, { exact: true }).count();

@@ -165,9 +165,83 @@ biotools / latex（`podman-compose` 转义 bug 会让它恒为 unhealthy），
 5. **写操作必须进审计**（`service._audit` → `labspace.account_audit`）。
 6. **筛选/排序是纯函数**（`filters.py`），不碰数据库，可脱离数据库单测。
 
+## 6.1 宿主机运维代理与 Magpie（2026-12-21）
+
+- **后台任务 / 备份快照删除** 经宿主机 `lab-ops.service`（`ops/ops-agent.py`，root）
+  提供，监听 Podman 网桥网关 `10.89.0.1:8111`，`X-Ops-Token` 鉴权；令牌在
+  `/etc/labspace/ops-agent.env`（0600）。单元白名单硬编码，不接受任意 unit。
+  门户容器内的 `backend/app/admin_tasks.py` 与 `golink.py` 通过该服务访问 systemd/restic。
+- **Magpie 模型网关** 已加入 `/opt/labstack/compose/labstack.yaml`（服务 `magpie`，
+  容器 `lab-magpie`，网络别名 `magpie`），数据卷 `/srv/labdata/magpie`（uid 65532）。
+  上游供应商 `minimax-cn` 与 gateway key 已写入卷/`labstack.env` + DB `agent_config`；
+  `LABSPACE_MAGPIE_ENABLED=true`。管理端探测地址 `http://magpie:3425/v1`。
+  （注意：平台 MiniMax 账户余额为 0 时上游返回 402，属账户问题，网关连通性正常。）
+- **biotools / latex 的 compose healthcheck 已移除**：`podman-compose 1.3.0` 会把
+  test 数组引号转义坏并不断产生失败瞬态 unit；健康探测统一由 `lab-health` 直连容器内
+  `:8133/health`、`:8131/health` 完成。
+- **引物设计入口**：门户侧栏「科研工具 → 引物设计」、首页快捷入口与质粒工作台快捷操作
+  均指向 `/primer`，该路由跳转到同源 `/apps/primer/`（Primer3 Workbench）。
+
+- **Git 异地备份凭据**：`cnb.cool` 远端访问凭证已于 2026-12 过期，`lab-backup` 的 Git LFS 归档推送失败但本地归档保留在 `/var/lib/lab-backup-git/archives`；需重新配置 Git 凭据后才会恢复异地副本（`/admin/backups` 会显示凭据过期提示）。
+
+## 6.2 每日维护与孤儿容器恢复（2026-12-22）
+
+- **`lab-daily-maintenance.service` 必须 `KillMode=process`**：维护脚本会调用
+  `labstack.sh up` 创建/重建容器；oneshot 默认 `control-group` 会在脚本退出时
+  把 conmon 全部 SIGTERM/SIGKILL，曾导致 portal/postgres/agentscope 掉线、
+  Postgres 卡在 shutting down。已写入 `/etc/systemd/system/lab-daily-maintenance.service`。
+  若再次出现容器 `running` 但 PID 不存在、`podman rm -f` 报 `conmon exited prematurely`：
+  先向该 PID 的 cgroup 写 `cgroup.kill`（或 `kill -9` 容器 init），再 `podman rm -f`
+  清理全部 lab-* 容器，最后 `systemctl restart labstack.service` 重建。
+- **Stirling 重建必须保留 capabilities**：`labstack.yaml` 的 stirling 服务已补回
+  `cap_add: CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID` 与安全环境变量；
+  否则在 `cap_drop: ALL` 下 root 无法写卷 /tmp，容器会以 `Permission denied` 退出。
+- **LabGo 必须在 SnapOtter 就绪后启动**：LabGo 启动时拉取 SnapOtter 工具目录构建
+  统一语料；容器刚重建时若端口未起，会以空工具目录启动，导致「PDF 合并」等
+  corpus 搜索缺失。已在 `ops/labstack.sh up` 增加 `wait_for_snapotter`，并给
+  `labgo.service` 增加 drop-in `After/Wants=labstack.service`；若改了 Go 核心或
+  发现语料工具数为 0，`systemctl restart labgo` 即可重建。
+
+- **LaTeX 编译服务 DNS**：`labstack.yaml` 的 `latex` 服务网络别名包含
+  `latex-compile`，匹配门户默认 `LABSPACE_LATEX_WORKER=http://latex-compile:8131`；
+  重建 latex 容器时必须保留该别名，否则 LaTeX 写作点「编译 PDF」会报
+  「编译服务不可用，请稍后重试」。
+- **绘图工作台**：`ops/plot_worker.py --check` 用 `importlib.util.find_spec` 探测库，
+  不再真实 import（否则 `/plot/meta` 首次 2s+，页面先显示裸模板 id/空白预览）；
+  文件选择统一走居中的 `Modal`（顶部「选择文件」= 从文件空间选数据；左侧「数据」=
+  数据源弹窗：示例/粘贴/上传/从文件空间选择，选择时关闭数据源弹窗避免叠加）。
+
 ## 7. 已知限制
 
 - Docker Hub 直连超时；新镜像需 `docker save | podman load` 或配置 registry 镜像，
   再用 `ops/labstack.sh pull` 从本地 Docker 导入到 Podman。
 - `podman-compose` 不会自动读编排旁的 `.env`，必须显式 `--env-file`。
 - 沙箱执行器（`ops/sandbox-runner.py`）以 root 运行，通过 Podman socket 访问专用账号的镜像库。
+
+## 8. 运维补充（2026-12-20）
+
+- **AppArmor 与 crun hat**：Podman 5.4 / containers-common 0.62.2 生成的
+  `containers-default-0.62.2` profile 只允许向同名 profile 发信号，而 crun 1.21 把容器进程放入
+  `//&crun` hat，导致 PostgreSQL 恢复/checkpoint 信号被 AppArmor 拒绝（`could not signal for checkpoint: Permission denied`）。
+  `/etc/containers/containers.conf` 已固定 `[containers] apparmor_profile = "unconfined"`；
+  seccomp、`no-new-privileges`、`cap_drop` 仍生效。**修改后必须重建容器**才生效。
+- **podman-compose 1.3.0 的默认值展开 bug**：编排里的 `${VAR:-default}` 不会被展开，
+  而会作为字面量写进容器环境变量（曾使 `NCBI_API_KEY=${NCBI_API_KEY:-}` 导致 PubMed 返回 400）。
+  编排中请使用 `${VAR}` 并在 `labstack.env` 显式给值（如 `NCBI_API_KEY=`、`AGENTSCOPE_MEMORY=1`）。
+- **Primer3 已切换到 Primer3 Workbench v4**：`/opt/labstack/services/primer` 来自
+  `caoronglin/primer-workbench`（Go + 内嵌 Primer3 2.6.1 C + 前端），由 systemd
+  `primer-workbench.service` 以 `primer` 用户运行在 `127.0.0.1:18097`，数据目录 `/srv/labdata/primer-data`；
+  旧 Apptainer Python 服务、SIF 与配置已移除。门户 `/apps/primer/` 与 `:8097` 仍由 Nginx
+  `auth_request` 做会话/CSRF 鉴权；新前端已补 `labspace_csrf` 请求头与同源 Origin 放行。
+- 当前生产容器数按 `podman ps` 为 16 个（旧文档中的 17 个含已下线的 lab-docling）。
+
+## 8. 平台默认安全与工作台约定（2026-12）
+
+- **传输加密**：Nginx 同时监听 `80` 与 `443`（自签证书 `/etc/nginx/ssl/labspace.{crt,key}`），TLS 1.3 优先协商 `X25519MLKEM768` 后量子混合密钥交换。未强制 HTTP→HTTPS 跳转，以兼容内网 OIDC 回调与 e2e；CSRF Origin 白名单须在 `deploy/.env`、`/opt/labstack/compose/labstack.env`、`/etc/lab-go/labgo.env` 同步包含 http/https 与 loopback。
+- **文件去重与权限**：`users` 之外共享源的新上传按 SHA-256 在 `/srv/labdata/labgo/dedup` 建硬链接去重；个人文件不去重。`/api/files/sources` 返回 `writePaths` / `mkdirPaths` / `deletePaths` / `downloadPaths`，前端据此决定上传/新建文件夹/删除/下载；个人共享永不授予 delete，组员共享树学生可上传、48h 内可删、不可下载、不可建目录。
+- **跨页互动**：绘图配色、从文件空间选文件（PDF / 文件工坊 / 生信工具 / LaTeX / 绘图数据）均使用弹窗或抽屉，不再整页跳转。
+- **个人工作台**：已取消「团队协作 / 实习生绑定」分组，仅保留「日常执行 / 课题规划 / 沉淀复盘」。
+- **Plot Studio**：Python 渲染环境位于 `/opt/labplot-venv`（matplotlib/seaborn/pandas/numpy/scipy/matplotlib-venn/ete3/six/pycircos/gseapy/biopython）；`/apps/plot` 302 到 `/plot`。
+- **界面层（2026-12，Stellar 风格）**：门户 `frontend/src/styles.css` 与生信 `frontend/src/styles.css` 末尾均有 Stellar 视觉层（氛围底、玻璃顶栏/侧栏/浮层、16–22px 圆角、焦点环、`prefers-reduced-motion` / `prefers-reduced-transparency` 降级）；Primer 在 `shared/styles/theme.css` 同步卡片/背景/入场层。新增页面沿用现有 token 与类，不要另起视觉体系。
+- **生信入口**：`/bioinfo` 不再用 iframe 嵌入门户，而是整页跳同源 OIDC 登录入口并保留 `?course=theory|lab`、`?tab=terminal` 深链（`frontend/src/pages/Bioinfo.tsx`）；课程中心/详情/实验列表已改为 Stellar+OJ 式“Hero + 目录 + 模块 Tabs/卡片”，移动端工作区纵向堆叠，管理端系统概览用 `.bio-admin-stat-grid`。
+- **门户异步建议**：首页 Hero 搜索建议使用 `ahooks` 的 `useRequest`（250ms 防抖、manual/loading），完整检索仍走 `/search` 的 React Query；其他列表缓存数据保持 React Query，避免混用数据层。

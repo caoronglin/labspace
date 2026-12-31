@@ -13,8 +13,8 @@
  */
 import type { ReactNode } from 'react';
 import {
+  AimOutlined,
   BarChartOutlined,
-  BgColorsOutlined,
   BookOutlined,
   CloudOutlined,
   CodeOutlined,
@@ -31,7 +31,6 @@ import {
   PartitionOutlined,
   ProfileOutlined,
   QuestionCircleOutlined,
-  ReadOutlined,
   RobotOutlined,
   ScheduleOutlined,
   ShareAltOutlined,
@@ -114,13 +113,13 @@ export const NAV_SUBS: Record<string, NavSub> = {
 
 export const NAV_ITEMS: NavItem[] = [
   // ---------------------------------------------------------------- 工作台
-  { path: '/', label: '首页', icon: <HomeOutlined />, group: 'work', keywords: ['home', 'index', '首页'] },
+  { path: '/', label: '首页', icon: <HomeOutlined />, group: 'work', hint: '站点入口与总览', keywords: ['home', 'index', '首页'] },
   {
     path: '/workbench',
     label: '个人工作台',
     icon: <DashboardOutlined />,
     group: 'work',
-    hint: '记录、聚焦、推进',
+    hint: '待办 · 计划 · 实验记录',
     keywords: ['workbench', 'todo', '待办', '计划', '任务', 'eln', '实验记录', '实验'],
   },
   {
@@ -154,6 +153,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: '知识库',
     icon: <BookOutlined />,
     group: 'work',
+    hint: '已并入 AI 助手知识库',
     keywords: ['knowledge', 'kb', 'rag', '知识库'],
     hidden: true,
   },
@@ -247,6 +247,14 @@ export const NAV_ITEMS: NavItem[] = [
     keywords: ['plot', 'chart', '绘图', '画图', 'seaborn', 'antv', 'gsea', 'venn', 'circos', '火山图', '热图'],
   },
   {
+    path: '/primer',
+    label: '引物设计',
+    icon: <AimOutlined />,
+    group: 'tools',
+    hint: 'Primer3 Workbench · qPCR 与克隆引物设计',
+    keywords: ['primer', 'primer3', '引物', '引物设计', 'qpcr', 'pcr', '克隆', 'tm', '扩增'],
+  },
+  {
     path: '/bio-tools',
     label: '生信工具',
     icon: <ExperimentOutlined />,
@@ -286,15 +294,7 @@ export const NAV_ITEMS: NavItem[] = [
     hint: '已收口至基因组与 SNP-index 入口',
     keywords: ['genomes', 'genome', 'jbrowse', 'fasta', '基因组', '序列', 'orf', 'gc', 'rust-bio'],
   },
-  {
-    path: '/colors',
-    label: '配色搭配',
-    icon: <BgColorsOutlined />,
-    group: 'tools',
-    hint: '科研配色 / 取色匹配',
-    hidden: true,
-    keywords: ['colors', 'palette', '配色', '色板', '调色', 'ggsci', 'nature', 'science'],
-  },
+
   {
     path: '/translate',
     label: '翻译中心',
@@ -312,15 +312,7 @@ export const NAV_ITEMS: NavItem[] = [
     hint: '统一检索 · 每日论文 · 引用',
     keywords: ['literature', 'pubmed', '文献', '检索', 'openalex', 'arxiv', 'crossref'],
   },
-  {
-    path: '/papers',
-    label: '每日论文',
-    icon: <ReadOutlined />,
-    group: 'analysis',
-    hint: '按天抓取 OpenAlex / arXiv 文献',
-    hidden: true,
-    keywords: ['daily', '论文', 'arxiv', 'openalex'],
-  },
+
 
   // ------------------------------------------------------- 实用工具（子菜单）
   // 「实验工具」与「学习与小工具」合并成一个子菜单后，这里按**用途**排序：
@@ -350,6 +342,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: <ConsoleSqlOutlined />,
     group: 'tools',
     sub: 'utility',
+    hint: 'Linux 命令速查手册',
     keywords: ['command', 'linux', 'shell', '命令'],
   },
   {
@@ -385,19 +378,11 @@ export const NAV_ITEMS: NavItem[] = [
     icon: <CloudOutlined />,
     // 天气与工作台这种日常页面同类，不是科研资料；仍隐藏，只是归位。
     group: 'tools',
+    hint: '实验室所在地区天气',
     hidden: true,
     keywords: ['weather', '天气'],
   },
-  {
-    path: '/network',
-    label: '访问与诊断',
-    icon: <GlobalOutlined />,
-    // 连通性/别名诊断是运维视角的工具，归系统组；已隐藏，只是归位。
-    group: 'work',
-    hint: '网络别名与连通性',
-    keywords: ['network', 'dns', '网络', '诊断'],
-    hidden: true,
-  },
+
   {
     path: '/start',
     label: '起始页',
@@ -419,6 +404,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'admin',
     sub: 'admin',
     adminOnly: true,
+    hint: '服务健康与容器状态',
     keywords: ['admin', 'status', 'health', '状态'],
   },
   {
@@ -428,6 +414,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'admin',
     sub: 'admin',
     adminOnly: true,
+    hint: '账号 · 角色 · 权限配置',
     keywords: ['admin', 'users', '用户', '权限'],
   },
   {
@@ -437,6 +424,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'admin',
     sub: 'admin',
     adminOnly: true,
+    hint: '系统配置与运行日志',
     keywords: ['admin', 'settings', 'logs', '配置', '日志'],
   },
   {
@@ -446,6 +434,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: 'admin',
     sub: 'admin',
     adminOnly: true,
+    hint: '备份快照与恢复',
     keywords: ['admin', 'backup', 'restic', '备份', '恢复'],
   },
 ];

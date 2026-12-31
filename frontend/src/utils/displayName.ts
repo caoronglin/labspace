@@ -53,11 +53,13 @@ export function resolveDisplayName(
   fallback?: string | null,
 ): string {
   const key = (identity ?? '').trim();
-  const hit = key ? map.get(key) : undefined;
+  const fb = (fallback ?? '').trim();
+  // 调用方有时只知道路径首段/账号名（放在 fallback 里），有时只有 identity；
+  // 两者都拿去查目录，避免同一份共享列表里一处显示姓名、一处显示账号。
+  const hit = (key ? map.get(key) : undefined) ?? (fb ? map.get(fb) : undefined);
   if (hit?.displayName) return hit.displayName;
   // 目录里有这个人但没设姓名：显示用户名并说明没设姓名，别让人以为是系统故障。
   if (hit?.name) return `姓名未设置（${hit.name}）`;
-  const fb = (fallback ?? '').trim();
   if (fb) {
     // fallback 多半是 ownerName / creator_name，本身已经是姓名。
     return fb.includes('@') ? fb.split('@')[0] : fb;

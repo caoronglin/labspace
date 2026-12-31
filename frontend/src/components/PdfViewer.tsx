@@ -25,9 +25,13 @@ interface Props {
   name: string;
   /** 容器高度；传 '100%' 时由父容器决定。 */
   height?: number | string;
+  /** 是否展示下载按钮（无下载权限的只读共享预览传 false）。 */
+  canDownload?: boolean;
+  /** 下载按钮链接；默认与 src 相同。 */
+  downloadHref?: string;
 }
 
-export default function PdfViewer({ src, name, height = 720 }: Props) {
+export default function PdfViewer({ src, name, height = 720, canDownload = true, downloadHref }: Props) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [pageNum, setPageNum] = useState(1);
   const [numPages, setNumPages] = useState(0);
@@ -115,7 +119,11 @@ export default function PdfViewer({ src, name, height = 720 }: Props) {
         type="error"
         showIcon
         title="PDF 预览失败"
-        description={`${error}。可点「下载」用本地阅读器打开。`}
+        description={
+          canDownload
+            ? `${error}。可点「下载」用本地阅读器打开。`
+            : `${error}。当前目录仅支持在线查看，不能下载原文件。`
+        }
       />
     );
   }
@@ -188,9 +196,11 @@ export default function PdfViewer({ src, name, height = 720 }: Props) {
             disabled={!doc || scale >= 2.6}
             onClick={() => setScale((s) => Math.min(2.6, Number((s + 0.2).toFixed(2))))}
           />
-          <Button size="small" icon={<DownloadOutlined />} href={src} download={name}>
-            下载
-          </Button>
+          {canDownload ? (
+            <Button size="small" icon={<DownloadOutlined />} href={downloadHref || src} download={name}>
+              下载
+            </Button>
+          ) : null}
         </Space>
       </Flex>
 

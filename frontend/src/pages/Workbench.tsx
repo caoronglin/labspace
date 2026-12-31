@@ -3,7 +3,6 @@ import {
   Alert,
   App,
   Button,
-  Card,
   Col,
   DatePicker,
   Descriptions,
@@ -17,7 +16,6 @@ import {
   Select,
   Skeleton,
   Space,
-  Statistic,
   Tag,
   Tabs,
   Typography,
@@ -26,17 +24,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { labSharedApi } from '../services/labShared';
 import {
   BookOutlined,
+  CheckCircleOutlined,
   CheckOutlined,
+  ClockCircleOutlined,
   EditOutlined,
   FolderOpenOutlined,
   CloudUploadOutlined,
   ExperimentOutlined,
   FileTextOutlined,
   FlagOutlined,
-  InboxOutlined,
   PlusOutlined,
+  ProjectOutlined,
   RocketOutlined,
-  TeamOutlined,
   ThunderboltOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -60,7 +59,6 @@ import {
 } from '../components/workbench/WorkbenchShared';
 
 // 8 个领域子面板全部按需懒加载，显著降低工作台首屏 chunk 体积
-const InternsPanel = lazy(() => import('../components/workbench/InternsPanel'));
 const BriefPanel = lazy(() => import('../components/workbench/BriefPanel'));
 const DailyReadingPanel = lazy(() => import('../components/workbench/DailyReadingPanel'));
 const GrowthPanel = lazy(() => import('../components/workbench/GrowthPanel'));
@@ -73,7 +71,6 @@ const WORKSPACE_GROUPS: { key: string; label: string; tabs: string[] }[] = [
   { key: 'daily', label: '日常执行', tabs: ['tasks', 'reading', 'records'] },
   { key: 'planning', label: '课题规划', tabs: ['projects', 'plans'] },
   { key: 'review', label: '沉淀复盘', tabs: ['growth', 'brief'] },
-  { key: 'team', label: '团队协作', tabs: ['interns'] },
 ];
 import { useAuth } from '../app/AuthContext';
 import { useUrlState } from '../hooks/useTableState';
@@ -111,7 +108,8 @@ export default function Workbench() {
   const [filters, setFilters] = useUrlState(FILTER_DEFAULTS);
   const search = filters.q;
   const kindFilter = filters.kind;
-  const tab = filters.tab;
+  const rawTab = filters.tab;
+  const tab = WORKSPACE_GROUPS.some((g) => g.tabs.includes(rawTab)) ? rawTab : 'tasks';
   const setSearch = (v: string) => setFilters({ q: v });
   const setKindFilter = (v: string) => setFilters({ kind: v });
   const searchActive = Boolean(search.trim()) || kindFilter !== 'all';
@@ -203,7 +201,7 @@ export default function Workbench() {
   });
 
   const confirmCaptureMutation = useMutation({
-    mutationFn: async (data: WorkbenchCapture) => {
+    mutationFn: (data: WorkbenchCapture) => {
       const edited = captureForm.getFieldsValue();
       return api.workbenchUpdateItem(data.item.id, {
         kind: edited.kind || data.item.kind,
@@ -399,7 +397,6 @@ export default function Workbench() {
   const searchItems = searchQuery.data?.items ?? [];
   const searchTotal = searchQuery.data?.total ?? 0;
 
-  const loading = summaryQuery.isLoading && !summary;
   const error = summaryQuery.error as Error | null;
 
   /* ---------------------------------------------------------- 渲染 */
@@ -482,24 +479,24 @@ export default function Workbench() {
   };
 
   return (
-    <Flex vertical gap={16} className="d509-enter">
+    <Flex vertical gap={16} className="d509-enter d509-workbench">
       {/* ------------------------------------------------ 页面标题 + 全局检索 */}
-      <Flex align="center" justify="space-between" wrap gap={12}>
-        <div>
-          <Typography.Title level={3} style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
+      <Flex align="center" justify="space-between" wrap gap={12} className="wb-header">
+        <Flex align="center" gap={12}>
+          <span className="wb-header-mark" aria-hidden>
+            <UnorderedListOutlined />
+          </span>
+          <Typography.Title level={1} style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>
             个人工作台
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-            记录、聚焦、推进——任务、文献、实验记录与项目都在这里汇合
-          </Typography.Text>
-        </div>
+        </Flex>
         <Flex gap={8} align="center" wrap>
           <Input.Search
             allowClear
-            placeholder="全局检索工作台事项…"
+            className="wb-global-search"
+            placeholder="搜索任务、项目、记录…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 260 }}
           />
           {searchActive ? (
             <Select
@@ -624,112 +621,96 @@ export default function Workbench() {
         />
       ) : null}
 
-      {/* ------------------------------------------------ 顶部 Bento：AI 指挥中心 + 今日概览 */}
-      <Row gutter={[14, 14]} align="stretch">
-        <Col xs={24} xl={14}>
-          <Panel
-            title={
-              <Flex gap={8} align="center">
-                <ThunderboltOutlined style={{ color: 'var(--ant-color-primary)' }} />
-                AI 指挥中心
-              </Flex>
-            }
-            extra={
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                Enter 记录 · Shift+Enter 换行
-              </Typography.Text>
-            }
-          >
-            <Input.TextArea
-              rows={3}
-              value={captureText}
-              onChange={(e) => setCaptureText(e.target.value)}
-              onPressEnter={(e) => {
-                if (!e.shiftKey) {
-                  e.preventDefault();
-                  submitCapture();
-                }
-              }}
-              placeholder="例如：明天下午提交论文修改稿 / 想做一个每周复盘模板"
-            />
-            <Flex gap={8} align="center" justify="space-between" style={{ marginTop: 10 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                AI 自动识别类型、截止日期、标签与优先级
-              </Typography.Text>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                loading={captureMutation.isPending}
-                onClick={submitCapture}
-              >
+      {/* ------------------------------------------------ 快速记录 + 今日概览 */}
+      <div className="wb-hero">
+        <div className="wb-hero-main">
+          <Flex justify="space-between" align="center" gap={8} wrap>
+            <Flex align="center" gap={8}>
+              <span className="wb-hero-icon" aria-hidden>
+                <ThunderboltOutlined />
+              </span>
+              <Typography.Text strong style={{ fontSize: 14 }}>
                 快速记录
-              </Button>
+              </Typography.Text>
+              <Tag color="blue" variant="filled" style={{ margin: 0, fontSize: 11 }}>
+                AI 自动整理
+              </Tag>
             </Flex>
-          </Panel>
-        </Col>
-        <Col xs={24} xl={10}>
-          <Panel
-            title={
-              <Flex gap={8} align="center">
-                <InboxOutlined style={{ color: 'var(--ant-color-primary)' }} />
-                今日概览
-              </Flex>
-            }
-            extra={
-              <Flex gap={6} align="center">
-                <Tag variant="filled" style={{ margin: 0, fontSize: 11.5 }}>
-                  长期计划 {stats?.activeDirections ?? 0}
-                </Tag>
-                <Tag variant="filled" style={{ margin: 0, fontSize: 11.5 }}>
-                  收件箱 {stats?.inbox ?? 0}
-                </Tag>
-              </Flex>
-            }
-          >
-            {loading ? (
-              <Skeleton active paragraph={{ rows: 2 }} />
-            ) : (
-              <div className="d509-wb-kpi-grid">
-                <div className="d509-wb-kpi-tile">
-                  <Statistic title="进行中任务" value={stats?.activeTasks ?? 0} />
-                </div>
-                <div className="d509-wb-kpi-tile">
-                  <Statistic
-                    title="逾期 / 今日到期"
-                    value={summary?.today?.overdue?.length ?? 0}
-                    suffix={
-                      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                        / {summary?.today?.dueToday?.length ?? 0}
-                      </Typography.Text>
-                    }
-                    styles={{
-                      content:
-                        (summary?.today?.overdue?.length ?? 0) > 0
-                          ? { color: 'var(--ant-color-error)' }
-                          : undefined,
-                    }}
-                  />
-                </div>
-                <div className="d509-wb-kpi-tile">
-                  <Statistic title="进行中项目" value={stats?.activeProjects ?? 0} />
-                </div>
-                <div className="d509-wb-kpi-tile">
-                  <Statistic title="本周已完成" value={stats?.completedThisWeek ?? 0} />
-                </div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Enter 提交 · Shift+Enter 换行
+            </Typography.Text>
+          </Flex>
+          <Input.TextArea
+            variant="borderless"
+            className="wb-capture"
+            autoSize={{ minRows: 2, maxRows: 5 }}
+            value={captureText}
+            onChange={(e) => setCaptureText(e.target.value)}
+            onPressEnter={(e) => {
+              if (!e.shiftKey) {
+                e.preventDefault();
+                submitCapture();
+              }
+            }}
+            placeholder="例如：明天下午提交论文修改稿 / 想做一个每周复盘模板"
+          />
+          <Flex gap={8} align="center" justify="space-between" wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              自动识别类型、截止日期、标签与优先级
+            </Typography.Text>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              loading={captureMutation.isPending}
+              onClick={submitCapture}
+              style={{ borderRadius: 10 }}
+            >
+              快速记录
+            </Button>
+          </Flex>
+        </div>
+        <div className="wb-hero-side">
+          <div className="wb-kpi-grid">
+            <div className="wb-kpi-tile">
+              <div className="wb-kpi-head">
+                <span>进行中任务</span>
+                <span className="wb-kpi-icon"><UnorderedListOutlined /></span>
               </div>
-            )}
-          </Panel>
-        </Col>
-      </Row>
+              <div className="wb-kpi-value">{stats?.activeTasks ?? 0}</div>
+            </div>
+            <div className={`wb-kpi-tile${(summary?.today?.overdue?.length ?? 0) > 0 ? ' is-danger' : ''}`}>
+              <div className="wb-kpi-head">
+                <span>逾期 / 今日到期</span>
+                <span className="wb-kpi-icon"><ClockCircleOutlined /></span>
+              </div>
+              <div className="wb-kpi-value">
+                {summary?.today?.overdue?.length ?? 0}
+                <small>/ {summary?.today?.dueToday?.length ?? 0}</small>
+              </div>
+            </div>
+            <div className="wb-kpi-tile">
+              <div className="wb-kpi-head">
+                <span>进行中项目</span>
+                <span className="wb-kpi-icon"><ProjectOutlined /></span>
+              </div>
+              <div className="wb-kpi-value">{stats?.activeProjects ?? 0}</div>
+            </div>
+            <div className="wb-kpi-tile is-success">
+              <div className="wb-kpi-head">
+                <span>本周已完成</span>
+                <span className="wb-kpi-icon"><CheckCircleOutlined /></span>
+              </div>
+              <div className="wb-kpi-value">{stats?.completedThisWeek ?? 0}</div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* ------------------------------------------------ 主视图分页（4 大工作域 + 按需懒加载） */}
-      <Card
-        size="small"
-        className="d509-card"
-        style={{ borderRadius: 16 }}
-        title={
+      <div className="wb-board">
+        <div className="wb-board-top">
           <Segmented
-            size="small"
+            className="wb-group-seg"
             value={WORKSPACE_GROUPS.find((g) => g.tabs.includes(tab))?.key ?? 'daily'}
             onChange={(val) => {
               const target = WORKSPACE_GROUPS.find((g) => g.key === String(val));
@@ -739,102 +720,90 @@ export default function Workbench() {
             }}
             options={WORKSPACE_GROUPS.map((g) => ({ value: g.key, label: g.label }))}
           />
-        }
-      >
-        <Suspense fallback={<Skeleton active paragraph={{ rows: 5 }} style={{ padding: 12 }} />}>
-        <Tabs
-          activeKey={tab}
-          onChange={(k) => setFilters({ tab: k })}
-          items={[
-            {
-              key: 'tasks',
-              label: (
-                <Flex gap={6} align="center">
-                  <UnorderedListOutlined /> 任务
-                  <Tag style={{ margin: 0 }}>{actionItems.length}</Tag>
-                </Flex>
-              ),
-              children: <TasksPanel />,
-            },
-            {
-              key: 'reading',
-              label: (
-                <Flex gap={6} align="center">
-                  <BookOutlined /> 每日文献
-                </Flex>
-              ),
-              children: <DailyReadingPanel />,
-            },
-            {
-              key: 'records',
-              label: (
-                <Flex gap={6} align="center">
-                  <ExperimentOutlined /> 实验记录
-                </Flex>
-              ),
-              children: <RecordsPanel />,
-            },
-            {
-              key: 'plans',
-              label: (
-                <Flex gap={6} align="center">
-                  <FlagOutlined /> 计划与方向
-                </Flex>
-              ),
-              children: <PlanPanel owner={ownerName} />,
-            },
-            {
-              key: 'projects',
-              label: (
-                <Flex gap={6} align="center">
-                  <RocketOutlined /> 项目
-                  <Tag style={{ margin: 0 }}>{projects.length}</Tag>
-                </Flex>
-              ),
-              children: <ProjectsPanel />,
-            },
-            {
-              key: 'interns',
-              label: (
-                <Flex gap={6} align="center">
-                  <TeamOutlined /> 实习生绑定
-                </Flex>
-              ),
-              children: <InternsPanel />,
-            },
-            {
-              key: 'growth',
-              label: (
-                <Flex gap={6} align="center">
-                  <ExperimentOutlined /> 成长与知识
-                  <Tag style={{ margin: 0 }}>{growthAndKnowledgeCount}</Tag>
-                </Flex>
-              ),
-              children: <GrowthPanel />,
-            },
-            {
-              key: 'brief',
-              label: (
-                <Flex gap={6} align="center">
-                  <FileTextOutlined /> 简报与趋势
-                </Flex>
-              ),
-              children: <BriefPanel />,
-            },
-          ].filter((item) => {
-            const activeGroup = WORKSPACE_GROUPS.find((g) => g.tabs.includes(tab)) ?? WORKSPACE_GROUPS[0];
-            return activeGroup.tabs.includes(item.key);
-          })}
-        />
+        </div>
+        <Suspense fallback={<Skeleton active paragraph={{ rows: 5 }} style={{ padding: 18 }} />}>
+          <Tabs
+            className="wb-tabs"
+            activeKey={tab}
+            onChange={(k) => setFilters({ tab: k })}
+            items={[
+              {
+                key: 'tasks',
+                label: (
+                  <Flex gap={6} align="center">
+                    <UnorderedListOutlined /> 任务
+                    <Tag style={{ margin: 0 }}>{actionItems.length}</Tag>
+                  </Flex>
+                ),
+                children: <TasksPanel />,
+              },
+              {
+                key: 'reading',
+                label: (
+                  <Flex gap={6} align="center">
+                    <BookOutlined /> 每日文献
+                  </Flex>
+                ),
+                children: <DailyReadingPanel />,
+              },
+              {
+                key: 'records',
+                label: (
+                  <Flex gap={6} align="center">
+                    <ExperimentOutlined /> 实验记录
+                  </Flex>
+                ),
+                children: <RecordsPanel />,
+              },
+              {
+                key: 'plans',
+                label: (
+                  <Flex gap={6} align="center">
+                    <FlagOutlined /> 计划与方向
+                  </Flex>
+                ),
+                children: <PlanPanel owner={ownerName} />,
+              },
+              {
+                key: 'projects',
+                label: (
+                  <Flex gap={6} align="center">
+                    <RocketOutlined /> 项目
+                    <Tag style={{ margin: 0 }}>{projects.length}</Tag>
+                  </Flex>
+                ),
+                children: <ProjectsPanel />,
+              },
+              {
+                key: 'growth',
+                label: (
+                  <Flex gap={6} align="center">
+                    <ExperimentOutlined /> 成长与知识
+                    <Tag style={{ margin: 0 }}>{growthAndKnowledgeCount}</Tag>
+                  </Flex>
+                ),
+                children: <GrowthPanel />,
+              },
+              {
+                key: 'brief',
+                label: (
+                  <Flex gap={6} align="center">
+                    <FileTextOutlined /> 简报与趋势
+                  </Flex>
+                ),
+                children: <BriefPanel />,
+              },
+            ].filter((item) => {
+              const activeGroup = WORKSPACE_GROUPS.find((g) => g.tabs.includes(tab)) ?? WORKSPACE_GROUPS[0];
+              return activeGroup.tabs.includes(item.key);
+            })}
+          />
         </Suspense>
-      </Card>
-
-
-
+      </div>
 
       {/* ------------------------------------------------ 新建 / 编辑事项 Modal */}
       <Modal
-        open={!!editor}
+        open={Boolean(editor)}
         title={editor?.item ? '编辑事项' : '新建任务'}
         okText={editor?.item ? '保存' : '创建'}
         cancelText="取消"
@@ -904,7 +873,7 @@ export default function Workbench() {
 
       {/* ------------------------------------------------ 捕获确认 Modal */}
       <Modal
-        open={!!capture}
+        open={Boolean(capture)}
         title="AI 捕获结果"
         onCancel={() => setCapture(null)}
         footer={null}
