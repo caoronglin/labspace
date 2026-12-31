@@ -15,7 +15,7 @@ import {
   ThunderboltOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Avatar, Breadcrumb, Button, Descriptions, Drawer, Dropdown, Flex, Grid, Layout, Menu, Modal, Popover, Space, Spin, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Breadcrumb, Button, Descriptions, Drawer, Flex, Grid, Layout, Menu, Modal, Popover, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { api, loginUrl } from '../services/api';
 import { useAuth } from './AuthContext';
 import { useThemeMode } from '../theme/ThemeContext';
@@ -45,6 +45,7 @@ export default function AppLayout() {
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [appearanceOpen,setAppearanceOpen]=useState(false);
+  const [accountOpen,setAccountOpen]=useState(false);
   const siderShellRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
@@ -185,6 +186,7 @@ export default function AppLayout() {
       { key: 'logout', icon: <LogoutOutlined />, label: '退出登录' },
     ],
     onClick: async ({ key }: { key: string }) => {
+      setAccountOpen(false);
       if (key === 'profile') setProfileOpen(true);
       if (key === 'appearance') setAppearanceOpen(true);
       if (key === 'tour') requestTour();
@@ -392,18 +394,16 @@ export default function AppLayout() {
             </Tooltip>
           </Popover>
           {me?.authenticated ? (
-            <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
-              <Button type="text" aria-label="账户菜单" style={{height:40,paddingInline:4}}>
+            <Button type="text" aria-label="账户菜单" aria-haspopup="dialog" aria-expanded={accountOpen} onClick={()=>setAccountOpen(true)} style={{height:40,paddingInline:4,maxWidth:isMobile?48:180}}>
               <Space size={6}>
                 <Avatar size={30} icon={<UserOutlined />} style={{ background: 'var(--d509-brand)' }} />
                 {!isMobile && (
-                  <Text strong style={{ fontSize: 13 }}>
+                  <Text strong ellipsis style={{ fontSize: 13,maxWidth:115 }}>
                     {me.name || me.email}
                   </Text>
                 )}
               </Space>
-              </Button>
-            </Dropdown>
+            </Button>
           ) : (
             <Button type="primary" href={loginUrl}>
               登录
@@ -441,6 +441,9 @@ export default function AppLayout() {
       {/* 初始口令未改：全站不可关闭的改密框（服务端同时用 428 挡住其它接口） */}
       <ForcePasswordChange mustChange={mustChangePassword} onChanged={refetchMe} />
 
+      {accountOpen&&<Drawer title="账户菜单" open onClose={()=>setAccountOpen(false)} size={isMobile?'100%':320} styles={{body:{padding:8}}}>
+        <Menu mode="inline" selectable={false} items={userMenu.items} onClick={userMenu.onClick} style={{borderInlineEnd:0}}/>
+      </Drawer>}
       {appearanceOpen&&<Suspense fallback={null}><AppearanceDialog key={me?.id||me?.email} open={appearanceOpen} onClose={()=>setAppearanceOpen(false)}/></Suspense>}
       <Modal
         open={profileOpen}
