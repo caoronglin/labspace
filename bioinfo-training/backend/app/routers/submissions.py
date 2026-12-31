@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 import shutil
 import uuid
 from datetime import UTC, datetime
@@ -27,6 +28,7 @@ from ..models import (
     SUBMISSION_REVIEWED,
     SUBMISSION_SUBMITTED,
     Assignment,
+    Lab,
     Submission,
     SubmissionFile,
     SubmissionReview,
@@ -34,6 +36,7 @@ from ..models import (
 )
 from ..rbac import effective_roles
 from ..security import current_user, require_csrf
+from ..submission_rules import file_key, upload_rules
 
 
 MAX_FILE_UPLOAD = 256 * 1024 * 1024
@@ -94,6 +97,13 @@ def _auto_grade(db: Session, sub: Submission, assignment: Assignment) -> dict:
     )
     if result["score"] is None:
         return result
+    # A teacher can finalize a submission while format checks are running.
+    # Refresh under the row lock before changing recommendations or score,
+    # including when this Session already holds an older instance.
+    sub = db.scalar(select(Submission).where(Submission.id == sub.id).with_for_update()
+                    .execution_options(populate_existing=True))
+    if sub is None:
+        raise HTTPException(404, "提交不存在")
     for old in db.scalars(
         select(SubmissionReview).where(
             SubmissionReview.submission_id == sub.id,
@@ -159,6 +169,27 @@ def create_submission(
     assignment = db.scalar(stmt)
     if assignment is None:
         raise HTTPException(status_code=404, detail="作业不存在")
+    lab = db.get(Lab, assignment.lab_id) if assignment.lab_id else None
+    limits = upload_rules(lab, hard_file=MAX_FILE_UPLOAD, hard_total=MAX_SUBMISSION_UPLOAD)
+    if len(files) > limits.maxFiles:
+        raise HTTPException(422, f"单次最多提交 {limits.maxFiles} 个附件")
+    names = [(upload.filename or "").strip() for upload in files]
+    seen = set()
+    for name in names:
+        if (not name or name.startswith(".") or "/" in name or "\\" in name
+                or any(ord(c) < 32 for c in name) or len(name.encode()) > 255):
+            raise HTTPException(422, "附件名称无效，请选择有名称的普通文件")
+        if name.casefold() in seen:
+            raise HTTPException(422, "同次提交不能包含同名附件")
+        seen.add(name.casefold())
+        if not limits.accepts(name):
+            raise HTTPException(422, f"附件格式不符合本实验要求：{', '.join(limits.acceptedFormats)}")
+    submitted = {file_key(name) for name in names}
+    missing = [name for name in assignment.required_files or [] if file_key(name) not in submitted]
+    if missing:
+        raise HTTPException(422, f"缺少必交文件：{'、'.join(missing)}")
+    if not files and not notes.strip():
+        raise HTTPException(422, "请至少提交附件或填写作业说明")
     sub = Submission(
         assignment_id=assignment.id,
         user_id=user.id,
@@ -175,15 +206,7 @@ def create_submission(
         directory.mkdir(parents=True, exist_ok=False, mode=0o700)
         created_dir = directory
         total_bytes = 0
-        names = set()
-        for upload in files or []:
-            name = (upload.filename or "").strip()
-            if (not name or name.startswith(".") or "/" in name or "\\" in name
-                    or any(ord(c) < 32 for c in name) or len(name.encode()) > 255):
-                raise HTTPException(status_code=422, detail="附件名称无效，请选择有名称的普通文件")
-            if name.casefold() in names:
-                raise HTTPException(status_code=422, detail="同次提交不能包含同名附件")
-            names.add(name.casefold())
+        for upload, name in zip(files, names, strict=True):
             dest = directory / name
             size = 0
             digest = hashlib.sha256()
@@ -191,10 +214,12 @@ def create_submission(
                 while chunk := upload.file.read(1024 * 1024):
                     size += len(chunk)
                     total_bytes += len(chunk)
-                    if size > MAX_FILE_UPLOAD or total_bytes > MAX_SUBMISSION_UPLOAD:
-                        raise HTTPException(status_code=413, detail="附件过大：单文件上限 256 MB，单次提交上限 512 MB")
+                    if size > limits.maxFileBytes or total_bytes > limits.maxTotalBytes:
+                        raise HTTPException(413, f"附件过大：单文件上限 {limits.maxFileBytes / 1024**2:g} MB，单次上限 {limits.maxTotalBytes / 1024**2:g} MB")
                     fh.write(chunk)
                     digest.update(chunk)
+                fh.flush()
+                os.fsync(fh.fileno())
             db.add(SubmissionFile(submission_id=sub.id, filename=name, stored_path=str(dest),
                                   size_bytes=size, checksum=digest.hexdigest()))
         sub.storage_path = str(directory)
@@ -260,7 +285,8 @@ def review_submission(
     roles = effective_roles(db, user)
     if not (set(roles) & {ROLE_ADMIN, ROLE_INSTRUCTOR, ROLE_TA}):
         raise HTTPException(status_code=403, detail="权限不足")
-    sub = db.get(Submission, submission_id)
+    sub = db.scalar(select(Submission).where(Submission.id == submission_id).with_for_update()
+                    .execution_options(populate_existing=True))
     if sub is None:
         raise HTTPException(status_code=404, detail="提交不存在")
     status = str(payload.get("status", SUBMISSION_REVIEWED))
@@ -268,6 +294,8 @@ def review_submission(
         raise HTTPException(status_code=422, detail="请选择通过或退回")
     score = payload.get("score")
     if score is not None:
+        if isinstance(score, bool):
+            raise HTTPException(422, "分数必须为数值")
         assignment = db.get(Assignment, sub.assignment_id)
         maximum = assignment.max_score if assignment else None
         try:
@@ -276,12 +304,15 @@ def review_submission(
             raise HTTPException(status_code=422, detail="分数必须为数值") from exc
         if maximum is None or not math.isfinite(score) or not 0 <= score <= maximum:
             raise HTTPException(status_code=422, detail="分数须在零分与作业满分之间")
+    feedback = payload.get("feedback")
+    if feedback is not None and (not isinstance(feedback, str) or len(feedback) > 20000):
+        raise HTTPException(422, "反馈须为不超过 20000 字符的文本")
     review = SubmissionReview(
         submission_id=sub.id,
         reviewer_id=user.id,
         status=status,
         score=float(score) if score is not None else None,
-        feedback=payload.get("feedback"),
+        feedback=feedback,
     )
     db.add(review)
     sub.status = SUBMISSION_RETURNED if status == "returned" else SUBMISSION_REVIEWED

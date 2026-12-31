@@ -4,6 +4,7 @@ import { Alert, App, Button, Card, Flex, InputNumber, Progress, Radio, Space, Ta
 import { CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { ModulePractice } from '../../data/rnaseqPractice';
 import KnowledgeAnimation, { topicOfChapter } from './KnowledgeAnimation';
+import PracticeSyncBar, { allowedAnswers, practiceContentKey } from './PracticeSyncBar';
 
 interface PracticeState {
   answers: Record<string, number>;
@@ -402,12 +403,16 @@ function TableMini({ rows }: { rows: string[][] }) {
 
 export default function RnaseqPracticePanel({
   courseId,
+  moduleId,
+  enrolled,
   modulePosition,
   practice,
   courseCode,
   lessonsView,
 }: {
   courseId: string;
+  moduleId: string;
+  enrolled: boolean;
   modulePosition: number;
   practice: ModulePractice;
   courseCode: string;
@@ -456,6 +461,14 @@ export default function RnaseqPracticePanel({
 
   return (
     <div className="bio-rnaseq-practice">
+      {tab === 'quiz' && <PracticeSyncBar courseId={courseId} moduleId={moduleId} enabled={enrolled}
+        contentKey={practiceContentKey('practice', practice.quizzes)}
+        state={{answers: state.answers, submitted: state.submitted, checkedReviews: []}}
+        onRestore={(value) => {
+          const answers = allowedAnswers(value.answers, practice.quizzes);
+          setState({ answers, submitted: value.submitted,
+            score: value.submitted ? practice.quizzes.filter((q) => answers[q.id] === q.answerIndex).length : 0 });
+        }}/>}
       <div className="bio-rnaseq-tabs" role="tablist">
         {([
           ['lessons', '课时内容'],

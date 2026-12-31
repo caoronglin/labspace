@@ -20,6 +20,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { api } from '../../services/api';
+import { useAuth } from '../../app/AuthContext';
 
 interface AssignmentRow {
   id: string;
@@ -57,6 +58,8 @@ export default function TeachingAssignmentsPage() {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<AssignmentFormValues>();
   const [modalOpen, setModalOpen] = useState(false);
+  const { user, isAdmin, isTeacher } = useAuth();
+  const selectedCourse = Form.useWatch('courseId', form);
 
   const assignmentsQuery = useQuery({
     queryKey: ['teaching', 'assignments'],
@@ -70,6 +73,10 @@ export default function TeachingAssignmentsPage() {
     queryKey: ['labs'],
     queryFn: () => api.labs(),
   });
+  const managedCourses = (coursesQuery.data?.items ?? []).filter((course) => isAdmin || course.instructorId===user?.id);
+  const managedCourseIds = new Set(managedCourses.map((course) => course.id));
+  const managedLabs = (labsQuery.data?.items ?? []).filter((lab) =>
+    (!lab.courseId || managedCourseIds.has(lab.courseId)) && (!selectedCourse || !lab.courseId || lab.courseId === selectedCourse));
 
   const createMutation = useMutation({
     mutationFn: (values: AssignmentFormValues) =>
@@ -168,9 +175,9 @@ export default function TeachingAssignmentsPage() {
           <h1 className="bio-page-title">作业管理</h1>
         </div>
         <Space>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
+          {(isAdmin || isTeacher) && <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
             新建作业
-          </Button>
+          </Button>}
         </Space>
       </div>
 
@@ -217,7 +224,8 @@ export default function TeachingAssignmentsPage() {
             <Select
               allowClear
               placeholder="选择关联课程（可选）"
-              options={(coursesQuery.data?.items ?? []).map((c) => ({
+              onChange={() => form.setFieldValue('labId', undefined)}
+              options={managedCourses.map((c) => ({
                 value: c.id,
                 label: `${c.code} ${c.title}`,
               }))}
@@ -227,7 +235,7 @@ export default function TeachingAssignmentsPage() {
             <Select
               allowClear
               placeholder="选择关联实验（可选）"
-              options={(labsQuery.data?.items ?? []).map((l) => ({
+              options={managedLabs.map((l) => ({
                 value: l.id,
                 label: l.title,
               }))}
@@ -248,7 +256,7 @@ export default function TeachingAssignmentsPage() {
             <Select mode="tags" placeholder="输入文件名后回车添加" tokenSeparators={[',', ' ']} />
           </Form.Item>
           <Form.Item name="maxScore" label="满分">
-            <InputNumber min={0} max={1000} style={{ width: '100%' }} />
+            <InputNumber min={1} max={1000} precision={0} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

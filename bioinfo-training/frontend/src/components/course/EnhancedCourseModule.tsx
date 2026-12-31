@@ -33,6 +33,7 @@ import {
   RobotOutlined,
 } from '@ant-design/icons';
 import InteractiveLab from './InteractiveLab';
+import PracticeSyncBar, { allowedAnswers, practiceContentKey } from './PracticeSyncBar';
 import KnowledgeAnimation, { topicOfChapter } from './KnowledgeAnimation';
 import type { CourseChapter } from '../../data/enhancedCourses';
 import { isLabCourse } from '../../data/enhancedCourses';
@@ -434,6 +435,15 @@ export default function EnhancedCourseModule({
 
   const quizContent = (
     <Flex vertical gap={14} className="bio-enhanced-module">
+      <PracticeSyncBar courseId={courseId} moduleId={module.id} enabled={enrolled}
+        contentKey={practiceContentKey('enhanced', [chapter.quizzes, chapter.reviewQuestions])}
+        state={{answers: quizState.answers, submitted: quizState.submitted, checkedReviews: quizState.checkedReviews}}
+        onRestore={(value) => {
+          const answers = allowedAnswers(value.answers, chapter.quizzes);
+          setQuizState({ answers, submitted: value.submitted,
+            score: value.submitted ? chapter.quizzes.filter((q) => answers[q.id] === q.answerIndex).length : 0,
+            checkedReviews: value.checkedReviews.filter((question) => chapter.reviewQuestions.includes(question)) });
+        }}/>
       <Card
         size="small"
         title={`${labCourse ? `实验 ${chapter.number}` : `第 ${chapter.number} 章`}随堂自测（共 ${chapter.quizzes.length} 题）`}

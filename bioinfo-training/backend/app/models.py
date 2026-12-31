@@ -302,6 +302,18 @@ class LearningProgress(Base, TimestampMixin):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class CoursePracticeRecord(Base, TimestampMixin):
+    """Private formative-study snapshot, never a Submission or official score."""
+
+    __tablename__ = "course_practice_records"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    module_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("course_modules.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    content_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    state: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
 # ---------------------------------------------------------------- 数据集
 
 class Dataset(Base, TimestampMixin):

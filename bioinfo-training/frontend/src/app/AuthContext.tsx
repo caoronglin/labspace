@@ -72,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       roles,
       isAdmin: roles.includes('administrator'),
       isTeacher: roles.includes('instructor'),
-      isReviewer: roles.includes('instructor') || roles.includes('teaching_assistant'),
+      isReviewer: roles.includes('administrator') || roles.includes('instructor') || roles.includes('teaching_assistant'),
       isStudent: roles.includes('student'),
       refresh,
       logout,
