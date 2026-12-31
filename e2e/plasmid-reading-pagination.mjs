@@ -35,6 +35,13 @@ try {
     await page.locator('.bio-wb-seq [data-pos="2"].is-selected').waitFor();
     await page.keyboard.press('End');
     await page.locator('.bio-wb-seq [data-pos="125004"].is-selected').waitFor();
+    await search.fill('AAAA'); await search.press('Enter');
+    await page.locator('.bio-wb-seq [data-pos="1"].is-selected').waitFor();
+    await page.getByRole('button',{name:'下一个匹配'}).click();
+    await page.locator('.bio-wb-seq [data-pos="5"].is-selected').waitFor();
+    assert.equal(await page.locator('.bio-wb-seq [data-pos="1"].is-selected').count(),0);
+    await page.getByRole('button',{name:'上一个匹配'}).click();
+    await page.locator('.bio-wb-seq [data-pos="1"].is-selected').waitFor();
     const browserWidths=await page.evaluate(()=>({doc:document.documentElement.scrollWidth,view:innerWidth}));
     assert.ok(browserWidths.doc<=browserWidths.view, JSON.stringify(browserWidths));
     assert.deepEqual(errors, []);

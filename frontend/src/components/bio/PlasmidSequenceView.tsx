@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { App, Button, Flex, Input, Pagination, Space, Tag, Typography } from 'antd';
-import { AimOutlined } from '@ant-design/icons';
+import { AimOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import type { GJSONFeature, GJSONRecord } from './BioToolsVisualizers';
 import { featureColor, gcPercent, splitSequenceLines } from './plasmidUtils';
 import type { SelectionRange } from './PlasmidMapViewer';
@@ -25,6 +25,9 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
   const anchorRef = useRef<number | null>(null);
   const sequence = gjson.sequence || '';
   const len = sequence.length;
+  const searchableSequence = useMemo(() => sequence.toUpperCase(), [sequence]);
+  const lastSearch = useRef<{query: string; index: number} | null>(null);
+  useEffect(() => { lastSearch.current = null; }, [sequence]);
   const [target, setTarget] = useState({ pos: 1 });
   const activePos = Math.max(1, Math.min(len, target.pos));
   const page = Math.floor((activePos - 1) / PAGE_BP) + 1;
@@ -99,15 +102,27 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
     onSelectRange(Math.min(anchor, pos), Math.max(anchor, pos));
   };
 
-  const findInSequence = (value: string) => {
+  const findInSequence = (value: string, direction: 1 | -1 = 1) => {
     const q = value.trim().toUpperCase();
     if (!q) return;
-    const haystack = sequence.toUpperCase();
-    const idx = haystack.indexOf(q);
+    const prior = lastSearch.current?.query === q ? lastSearch.current.index : null;
+    // Search directly instead of storing a potentially huge list of all
+    // matching positions. Overlapping matches and wrap-around stay navigable.
+    let idx: number;
+    if (direction === -1) {
+      idx = prior === null ? searchableSequence.lastIndexOf(q) :
+        (prior > 0 ? searchableSequence.lastIndexOf(q, prior-1) : -1);
+      if (idx === -1) idx = searchableSequence.lastIndexOf(q);
+    } else {
+      idx = searchableSequence.indexOf(q, prior === null ? 0 : prior+1);
+      if (idx === -1 && prior !== null) idx = searchableSequence.indexOf(q);
+    }
     if (idx < 0) {
+      lastSearch.current = null;
       message.warning('未在序列中找到该片段');
       return;
     }
+    lastSearch.current = { query: q, index: idx };
     const start = idx + 1;
     const end = idx + q.length;
     onSelectRange(start, end);
@@ -133,9 +148,16 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
             placeholder="查找碱基序列（如 GAATTC）"
             style={{ width: 230, maxWidth: '100%' }}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onSearch={findInSequence}
+            onChange={(e) => {
+              if (lastSearch.current?.query !== e.target.value.trim().toUpperCase()) lastSearch.current = null;
+              setQuery(e.target.value);
+            }}
+            onSearch={(value) => findInSequence(value)}
           />
+          <Button size="small" icon={<LeftOutlined />} aria-label="上一个匹配" title="上一个匹配"
+            disabled={!query.trim()} onClick={() => findInSequence(query,-1)} />
+          <Button size="small" icon={<RightOutlined />} aria-label="下一个匹配" title="下一个匹配"
+            disabled={!query.trim()} onClick={() => findInSequence(query,1)} />
           <Button
             size="small"
             icon={<AimOutlined />}

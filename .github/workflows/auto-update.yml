@@ -51,19 +51,23 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'pnpm'
 
       - name: Update frontend & JS module dependencies (minor/patch)
         if: ${{ inputs.update_scope == '' || inputs.update_scope == 'all' || inputs.update_scope == 'frontend' }}
         run: |
-          pnpm --filter labspace-frontend update
+          pnpm --filter labspace-frontend update --ignore-scripts
+          (cd bioinfo-training/frontend && pnpm update --ignore-scripts)
           if [ -d modules/bio-svg-kit ]; then
-            (cd modules/bio-svg-kit && pnpm update || true)
+            (cd modules/bio-svg-kit && pnpm update --ignore-scripts)
           fi
           if [ -d modules/mvu-runtime ]; then
-            (cd modules/mvu-runtime && pnpm update || true)
+            (cd modules/mvu-runtime && pnpm update --ignore-scripts)
           fi
+
+      - name: Install locked frontend dependencies for all update scopes
+        run: pnpm --filter labspace-frontend --filter labspace-e2e install --frozen-lockfile --ignore-scripts
 
       - name: Verify Go zero-dependency invariant & run race tests
         working-directory: go-core
@@ -100,7 +104,15 @@ jobs:
         working-directory: frontend
         run: |
           npx --no-install antd lint ./src
+          node --test tests/*.test.ts
           pnpm --config.verify-deps-before-run=false build
+
+      - name: Verify training frontend and isolated API
+        run: |
+          (cd bioinfo-training/frontend && pnpm install --frozen-lockfile --ignore-scripts && node --test tests/*.test.ts && ../../frontend/node_modules/.bin/antd lint ./src && pnpm --config.verify-deps-before-run=false build)
+          python -m venv /tmp/labspace-training-update-test
+          /tmp/labspace-training-update-test/bin/pip install -r bioinfo-training/backend/requirements.txt
+          (cd bioinfo-training/backend && /tmp/labspace-training-update-test/bin/python -m pytest -q)
 
       - name: Open automated update Pull Request
         uses: peter-evans/create-pull-request@v7
@@ -121,3 +133,4 @@ jobs:
             - Standalone modules (`modules/biotools-engine`, `modules/magpie-privacy-gateway`)
             - Python backend `pytest` suite
             - Frontend `npx antd lint ./src` (0 issues) + Vite production build
+            - Training API suite, locked frontend build and unit tests (the PR CI adds real PostgreSQL and browser checks)

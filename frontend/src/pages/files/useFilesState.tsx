@@ -64,12 +64,12 @@ export function useFilesState() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'grid' | 'details' | 'timeline'>(() => {
     const raw = urlParams.get('view');
-    if (raw === 'grid' || raw === 'details' || raw === 'timeline') return raw;
+    if (raw === 'list' || raw === 'grid' || raw === 'details' || raw === 'timeline') return raw;
     // 没有 URL 指定视图时，按存储用途给默认建议（见 recommendedView）。
     return recommendedView(urlParams.get('source') || 'users');
   });
   // 用户手动切过视图后就不再自动跟随存储用途的推荐（URL 指定视图也算手动）。
-  const [viewPinned, setViewPinned] = useState(() => Boolean(urlParams.get('view')));
+  const [viewPinned, setViewPinned] = useState(() => ['list','grid','details','timeline'].includes(urlParams.get('view') ?? ''));
   // 在线编辑（纯文本）：行菜单点「在线编辑」打开。
   const [textEditTarget, setTextEditTarget] = useState<FileEntry | null>(null);
   /**

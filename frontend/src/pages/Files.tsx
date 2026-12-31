@@ -1,4 +1,4 @@
-import { Flex } from 'antd';
+import { Flex, Grid } from 'antd';
 import PageShell from '../components/PageShell';
 import OfficeWorkspace from '../components/office/OfficeWorkspace';
 import TextEditorModal from '../components/files/TextEditorModal';
@@ -35,13 +35,14 @@ import {
  * - 各弹窗：./files/modals
  */
 export default function Files() {
+  const compact = !Grid.useBreakpoint().lg;
   const state = useFilesState();
   const { message, refreshAll, officeTarget, setOfficeTarget, textEditTarget, setTextEditTarget } = state;
   const shareFns = shareActions(state);
   const deleteFns = deleteActions(state);
   const selectionFns = selectionActions(state);
   const deps = { ...state, ...shareFns, ...deleteFns, ...selectionFns };
-  const { rowMenu, rowActions } = rowMenus(deps);
+  const { rowMenu, rowActions } = rowMenus(deps, compact);
   const ui: FilesDeps = { ...deps, rowMenu, rowActions };
   return (
     <PageShell
@@ -54,7 +55,7 @@ export default function Files() {
     >
       {renderFilterCard(ui)}
       {renderUploadAlerts(ui)}
-      {renderListCard(ui)}
+      {renderListCard(ui, compact)}
       {renderMoveModal(ui)}
       {renderPreviewModal(ui)}
       <OfficeWorkspace

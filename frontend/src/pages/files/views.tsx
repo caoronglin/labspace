@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Checkbox,
-  Dropdown,
   Flex,
   Space,
   Spin,
@@ -19,7 +18,6 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
-  EllipsisOutlined,
   EyeOutlined,
   FolderOpenOutlined,
   PlayCircleOutlined,
@@ -34,10 +32,11 @@ import { extOf, fileVisual, formatSize, formatTime } from '../../components/file
 import { hasPresentation } from '../../components/office/registry';
 import { ExtTag, FileThumb, SORT_KEYS, TIMELINE_FIRST_SOURCES, type FileRow } from './presenters';
 import type { FilesDeps } from './actions';
+import FileActionMenu from './FileActionMenu';
 
 /** Files 页的列表主卡：拖拽上传区 + 批量操作条 + 列表/网格/详情/时间线视图
  *  （从 pages/Files.tsx 原样搬出，JSX 逐字未改）。 */
-export function renderListCard(deps: FilesDeps) {
+export function renderListCard(deps: FilesDeps, compact = false) {
   const {
     writable, setDragging, writableHere, handleDrop, dragging,
     list, activeSource,
@@ -167,7 +166,7 @@ export function renderListCard(deps: FilesDeps) {
                 onChange: (keys) => setSelectedKeys(keys),
                 columnWidth: 44,
               }}
-              scroll={{ x: 720 }}
+              scroll={{ x: compact ? 620 : 720 }}
             onChange={(_pagination, _filters, sorter) => {
               const active = Array.isArray(sorter) ? sorter[0] : sorter;
               const field = active?.field as FileSortKey | undefined;
@@ -265,9 +264,9 @@ export function renderListCard(deps: FilesDeps) {
                   <Typography.Text
                     type={r.dir && !r.dirSize ? 'secondary' : undefined}
                     style={{ fontVariantNumeric: 'tabular-nums' }}
-                    title={r.dir ? '目录内所有文件的字节数之和' : undefined}
+                    title={r.dir ? '按当前权限可见的目录内文件大小之和' : undefined}
                   >
-                    {r.dir ? (r.dirSize ? formatSize(r.dirSize) : '空') : formatSize(n)}
+                    {r.dir ? (r.dirSize ? formatSize(r.dirSize) : '0 B（可见）') : formatSize(n)}
                   </Typography.Text>
                 ),
               },
@@ -300,9 +299,10 @@ export function renderListCard(deps: FilesDeps) {
               {
                 title: '',
                 key: 'actions',
-                width: 148,
+                width: compact ? 56 : 148,
+                fixed: compact ? 'right' : undefined,
                 align: 'right',
-                render: (_: unknown, r) => (
+                render: (_: unknown, r) => compact ? <FileActionMenu items={rowMenu(r)} compact/> : (
                   <Space size={2}>
                     {r.dir ? (
                       <Button size="small" type="text" icon={<FolderOpenOutlined />} onClick={() => openEntry(r)}>
@@ -354,9 +354,7 @@ export function renderListCard(deps: FilesDeps) {
                         />
                       </Tooltip>
                     ) : null}
-                    <Dropdown trigger={['click']} menu={{ items: rowMenu(r) }}>
-                      <Button size="small" type="text" icon={<EllipsisOutlined />} aria-label="更多操作" />
-                    </Dropdown>
+                    <FileActionMenu items={rowMenu(r)} compact={compact}/>
                   </Space>
                 ),
               },
@@ -459,9 +457,7 @@ export function renderListCard(deps: FilesDeps) {
                               </>
                             )}
                           </Space>
-                          <Dropdown trigger={['click']} menu={{ items: rowMenu(r) }}>
-                            <Button size="small" type="text" icon={<EllipsisOutlined />} aria-label="更多操作" />
-                          </Dropdown>
+                          <FileActionMenu items={rowMenu(r)} compact={compact}/>
                         </Flex>
                       </Card>
                     );
@@ -551,9 +547,7 @@ export function renderListCard(deps: FilesDeps) {
                 emptyText={emptyDescription}
                 onOpen={(entry) => openRow(entry)}
                 renderActions={(entry) => (
-                  <Dropdown trigger={['click']} menu={{ items: rowMenu(entry) }}>
-                    <Button size="small" type="text" icon={<EllipsisOutlined />} aria-label="更多操作" />
-                  </Dropdown>
+                  <FileActionMenu items={rowMenu(entry)} compact={compact}/>
                 )}
               />
             )}

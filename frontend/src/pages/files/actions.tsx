@@ -1,4 +1,4 @@
-import { Button, Dropdown, Flex, Space, Typography } from 'antd';
+import { Button, Flex, Space, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   BookOutlined,
@@ -6,7 +6,6 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
-  EllipsisOutlined,
   ExperimentOutlined,
   EyeOutlined,
   DownloadOutlined,
@@ -23,6 +22,7 @@ import { formatSize, isGenomeFile, isTextEditable } from '../../components/files
 import { hasPresentation, isOfficeEditable } from '../../components/office/registry';
 import { fileErrorText, shortDate, type FileRow } from './presenters';
 import type { FilesState } from './useFilesState';
+import FileActionMenu from './FileActionMenu';
 
 /**
  * Files 页的操作闭包（从 pages/Files.tsx 原样搬出，函数体逐字未改）。
@@ -468,7 +468,7 @@ export function selectionActions(state: FilesState) {
   };
 }
 
-export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns) {
+export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns, compact = false) {
   const {
     isPersonal, isSharedView, homePath, shareOf, openShare, revokeShare,
     ingestToKnowledge, createTodoFromEntry, source, navigate,
@@ -479,6 +479,16 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
 
   const rowMenu = (entry: FileEntry): MenuProps['items'] => {
     const items: NonNullable<MenuProps['items']> = [];
+    items.push(entry.dir ? {
+      key:'open-entry', icon:<EyeOutlined/>, label:'打开目录', onClick:()=>openEntry(entry),
+    } : {
+      key:'preview-entry', icon:<EyeOutlined/>, label:'预览文件', onClick:()=>openPreview(entry.id),
+    });
+    if (!entry.dir && canDownload(entry.path)) {
+      items.push({key:'download-entry',icon:<DownloadOutlined/>,
+        label:<a href={`/api/files/${encodeURIComponent(entry.id)}/download`}>下载文件</a>});
+    }
+    items.push({type:'divider'});
     if (isPersonal && !isSharedView && entry.path && entry.path !== homePath) {
       const existing = shareOf(entry.path);
       items.push({
@@ -664,9 +674,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
           ) : null}
         </>
       )}
-      <Dropdown trigger={['click']} menu={{ items: rowMenu(r) }}>
-        <Button size="small" type="link" icon={<EllipsisOutlined />} aria-label="更多操作" />
-      </Dropdown>
+      <FileActionMenu items={rowMenu(r)} compact={compact} link/>
     </Space>
   );
 
