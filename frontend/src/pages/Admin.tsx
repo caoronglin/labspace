@@ -1412,6 +1412,15 @@ function BackupAdmin() {
           />
         </Col>
       </Row>
+      {data?.snapshots_available===false&&<Alert type="warning" showIcon title="快照清单暂不可读" description="不能据此判断快照数量或可恢复性。请检查备份仓库状态。"/>}
+      {data?.latest_backup&&<Card size="small" title="最近一次备份的增量与去重">
+        <Row gutter={[12,12]}>
+          <Col xs={24} sm={8}><ProStat icon={<DatabaseOutlined/>} title="逻辑数据量" value={data.latest_backup.total_bytes_processed==null?'—':formatBytes(data.latest_backup.total_bytes_processed)} hint="本次处理的数据总量"/></Col>
+          <Col xs={24} sm={8}><ProStat icon={<CloudServerOutlined/>} title="新增数据块" value={data.latest_backup.data_added==null?'—':formatBytes(data.latest_backup.data_added)} hint="去重后、压缩前"/></Col>
+          <Col xs={24} sm={8}><ProStat icon={<SafetyCertificateOutlined/>} title="实际新增存储" value={data.latest_backup.data_added_packed==null?'—':formatBytes(data.latest_backup.data_added_packed)} hint="restic 报告的压缩后新增数据量"/></Col>
+        </Row>
+        {data.outcome!=='ok'&&<Alert type="warning" showIcon title="最近一次任务未完成完整性验证" description="新增数据不等于成功恢复点；保留历史快照。"/>}
+      </Card>}
       <Card
         size="small"
         title="异地归档（Git LFS）"

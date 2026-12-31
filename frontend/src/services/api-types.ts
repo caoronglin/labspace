@@ -396,6 +396,8 @@ export interface BackupStatus {
   keep_within?: string;
   generated_at?: string;
   disk?: { total: number; used: number; free: number; mount: string };
+  snapshots_available?: boolean;
+  latest_backup?: { total_bytes_processed?: number; data_added?: number; data_added_packed?: number; files_new?: number; files_changed?: number; files_unmodified?: number; snapshot_id?: string; total_duration?: number };
   snapshots: BackupSnapshot[];
   detail?: string;
 }

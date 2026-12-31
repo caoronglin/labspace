@@ -4,8 +4,7 @@
 
 "谁能看见某周目录"由门户侧的授权名单决定（``labspace.meeting_week_grants``），
 "放行谁的读写"由文件核心的 ACL 决定（``PUT /v1/admin/file-access/{name}``）。
-两处都要写：名单管界面可见性，ACL 管文件实际读写。老师与管理员默认拥有
-全部周目录。
+两处都要写：名单管界面可见性，ACL 管文件实际读写。仅教师默认拥有全部周目录。
 
 Go 核心那一侧（meeting 源、ISO 周目录创建、压缩）是并行实现的，本模块
 通过 ``admin_research`` 里的薄封装调用它；Go 侧未就绪时明确报错，不静默成功。
@@ -17,6 +16,8 @@ import logging
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+from uuid import uuid4
+from collections import Counter
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -72,8 +73,10 @@ def parse_year_week(value: str) -> str:
     if not match:
         raise HTTPException(status_code=400, detail="周目录名格式应为 2026-W48")
     year, week = int(match.group(1)), int(match.group(2))
-    if not 1 <= week <= 53:
-        raise HTTPException(status_code=400, detail="周序号超出范围（1-53）")
+    try:
+        date.fromisocalendar(year, week, 1)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="该 ISO 年不存在此周") from exc
     return f"{year}-W{week:02d}"
 
 
@@ -160,14 +163,14 @@ def _actor(user: dict[str, Any]) -> str:
 
 
 async def _visible_weeks(user: dict[str, Any]) -> set[str] | None:
-    """调用者可见的周目录；None 表示不限（老师 / 管理员）。"""
+    """调用者可见的周目录；None 表示不限（教师）。"""
     if _is_teacher(user):
         return None
     return await asyncio.to_thread(_db_granted_weeks, str(user.get("sub") or ""))
 
 
 async def _require_week_access(user: dict[str, Any], week: str) -> str:
-    """访问某周目录：老师 / 管理员，或该周的授权人。返回周目录名。"""
+    """访问某周目录：教师，或该周的授权人。返回周目录名。"""
     if _is_teacher(user):
         return week
     granted = await asyncio.to_thread(_db_granted_weeks, str(user.get("sub") or ""))
@@ -177,13 +180,19 @@ async def _require_week_access(user: dict[str, Any], week: str) -> str:
 
 
 async def _require_week_manager(user: dict[str, Any], week: str) -> str:
-    """管理某周目录：老师 / 管理员，或该周的授权人。返回周目录名。"""
+    """管理某周目录：教师，或该周的授权人。返回周目录名。"""
     if _is_teacher(user):
         return week
     granted = await asyncio.to_thread(_db_granted_weeks, str(user.get("sub") or ""))
     if week in granted:
         return week
     raise HTTPException(status_code=403, detail="没有该周目录的管理权限")
+
+
+def _require_grant_manager(user: dict[str, Any]) -> None:
+    """周访问权可以由教师授予，普通授权不包含转授权权限。"""
+    if not _is_teacher(user):
+        raise HTTPException(status_code=403, detail="只有教师可变更组会周目录授权")
 
 
 # ------------------------------------------------------------------ ACL 同步
@@ -258,7 +267,7 @@ async def _ensure_meeting_folder(request: Request, week: str) -> tuple[bool, str
 def _upload_name(display_name: str, fallback: str, moment: datetime) -> str:
     """归档文件名：``{上传人姓名}_{时间戳}``（便于按人按周汇总）。"""
     who = str(display_name or fallback or "未署名").strip() or "未署名"
-    who = re.sub(r"[/\\]+", "_", who)
+    who = _safe_filename_part(who, 60)
     return f"{who}_{moment.strftime('%Y%m%d-%H%M%S')}"
 
 
@@ -277,6 +286,34 @@ def _split_name(filename: str) -> tuple[str, str]:
         return base, ""
     stem, ext = base.rsplit(".", 1)
     return stem, f".{ext}"
+
+
+# 分类是文件树的派生视图；不迁移、复制或重命名现有的材料。
+_CATEGORY_EXTENSIONS = {
+    "presentation": {".ppt", ".pptx", ".odp", ".key"},
+    "document": {".pdf", ".doc", ".docx", ".odt", ".md", ".txt", ".rtf"},
+    "data": {".csv", ".tsv", ".xls", ".xlsx", ".ods", ".json", ".fasta", ".fa", ".gff", ".gtf", ".vcf"},
+    "media": {".png", ".jpg", ".jpeg", ".webp", ".svg", ".mp4", ".mov", ".mp3", ".wav"},
+    "archive": {".zip", ".tar", ".gz", ".bz2", ".xz", ".7z"},
+}
+
+
+def meeting_category(filename: str) -> str:
+    ext = _split_name(filename)[1].lower()
+    return next((key for key, extensions in _CATEGORY_EXTENSIONS.items() if ext in extensions), "other")
+
+
+def _safe_filename_part(value: str, limit: int) -> str:
+    value = re.sub(r'[/\\<>:"|?*\x00-\x1f\x7f]+', "_", value).strip(" .")
+    return value.encode("utf-8")[:limit].decode("utf-8", errors="ignore").strip(" .") or "未署名"
+
+
+def archived_filename(display: str, fallback: str, filename: str, moment: datetime) -> str:
+    # 保留文件主题；同一上传者同一秒上传多份同名材料时不会覆盖。
+    basename = str(filename).replace(chr(92), "/").rsplit("/", 1)[-1]
+    stem, ext = _split_name(basename)
+    clean_ext = ext if re.fullmatch(r"\.[A-Za-z0-9]{1,12}", ext) else ""
+    return f"{_upload_name(display, fallback, moment)}_{_safe_filename_part(stem, 120)}_{uuid4().hex[:12]}{clean_ext}"
 
 
 # ------------------------------------------------------------------ 接口
@@ -305,15 +342,22 @@ async def list_weeks(
     visible = await _visible_weeks(user)
     entries = await source_entries(request, SOURCE)
     dirs, sizes = source_dirs(entries)
-    weeks = set(dirs) | set(await asyncio.to_thread(_db_all_weeks))
+    known = visible if visible is not None else set(await asyncio.to_thread(_db_all_weeks))
+    weeks = set(dirs) | known
     if visible is not None:
         weeks &= visible
+    weeks = {week for week in weeks if _WEEK_RE.fullmatch(week)}
+    counts = Counter(str(e.get("path") or "").split("/", 1)[0] for e in entries or [] if not e.get("dir"))
+    accounts: dict[str, dict[str, Any] | None] = {}
 
     out: list[dict[str, Any]] = []
-    for week in sorted(weeks):
+    for week in sorted(weeks, reverse=True):
         grants = []
         for row in await asyncio.to_thread(_db_grants, week):
-            account = casdoor_user_by_id(str(row.get("user_id") or ""))
+            uid = str(row.get("user_id") or "")
+            if uid not in accounts:
+                accounts[uid] = await asyncio.to_thread(casdoor_user_by_id, uid)
+            account = accounts[uid]
             grants.append(
                 {
                     "userId": str(row.get("user_id") or ""),
@@ -323,17 +367,12 @@ async def list_weeks(
                     "createdAt": str(row.get("created_at") or ""),
                 }
             )
-        files = [
-            e
-            for e in (entries or [])
-            if not e.get("dir") and str(e.get("path") or "").startswith(f"{week}/")
-        ]
         state = await asyncio.to_thread(_db_week_state, week)
         out.append(
             {
                 "yearWeek": week,
                 "grants": grants,
-                "fileCount": len(files),
+                "fileCount": counts[week],
                 "sizeBytes": sizes.get(week, 0),
                 "compressed": bool(state.get("compressed")),
                 "compressedAt": str(state.get("compressed_at") or ""),
@@ -357,7 +396,7 @@ async def grant_week(
 ) -> dict[str, Any]:
     """给某个账号开通某个周目录的访问权（名单 + ACL 同时写）。"""
     week = parse_year_week(year_week)
-    week = await _require_week_manager(user, week)
+    _require_grant_manager(user)
     account = await asyncio.to_thread(_resolve_account, body.userId)
     if not account:
         raise HTTPException(status_code=404, detail="账号不存在")
@@ -417,7 +456,8 @@ async def copy_previous_grants(
     只做**加法**：本周已有的授权保持不动，不会因为上周没有某人就把他撤掉
     （撤权是破坏性操作，必须由人显式决定）。
     """
-    week = await _require_week_manager(user, parse_year_week(year_week))
+    _require_grant_manager(user)
+    week = parse_year_week(year_week)
     prev = _previous_week_label(week)
 
     source = await asyncio.to_thread(_db_grants, prev)
@@ -475,7 +515,7 @@ async def revoke_week(
 ) -> dict[str, Any]:
     """收回某个账号在某个周目录上的访问权（名单 + ACL 同时删）。"""
     week = parse_year_week(year_week)
-    week = await _require_week_manager(user, week)
+    _require_grant_manager(user)
     account = await asyncio.to_thread(_resolve_account, user_id)
     target_id = str((account or {}).get("id") or user_id)
 
@@ -483,6 +523,7 @@ async def revoke_week(
     if not ok:
         raise HTTPException(status_code=502, detail=f"组会目录授权收回失败：{detail}")
     await asyncio.to_thread(_db_remove_grant, week, target_id)
+    audit.record(_actor(user), "meeting.revoke", f"week:{week}/user:{target_id}", {})
     return {"ok": True, "yearWeek": week, "userId": target_id}
 
 
@@ -505,6 +546,8 @@ async def list_week_files(
             {
                 "name": str(entry.get("name") or path.rsplit("/", 1)[-1]),
                 "path": path,
+                "category": meeting_category(str(entry.get("name") or path)),
+                "access": entry.get("access"),
                 "size": int(entry.get("size") or 0),
                 "modified": str(entry.get("modified") or ""),
             }
@@ -513,6 +556,7 @@ async def list_week_files(
     return {
         "yearWeek": week,
         "files": files,
+        "categories": dict(Counter(f["category"] for f in files)),
         "total": len(files),
         "sizeBytes": sum(f["size"] for f in files),
         "storageAvailable": entries is not None,
@@ -545,7 +589,7 @@ async def delete_week_file(
     week = parse_year_week(year_week)
     week = await _require_week_manager(user, week)
     raw = str(body.path or "").strip().replace("\\", "/")
-    if ".." in raw or raw.startswith("/"):
+    if raw.startswith("/") or ".." in raw.split("/") or "." in raw.split("/"):
         raise HTTPException(status_code=400, detail="路径不合法")
     prefix = f"{week}/"
     if not raw.startswith(prefix):
@@ -613,12 +657,12 @@ async def upload_meeting_file(
     if not ok:
         raise HTTPException(status_code=502, detail=f"组会目录准备失败：{detail}")
     if folder_path != week:
-        # 文件核心是文件树命名的主人：它给的目录名与本地算的不一致时以它为准。
-        log.warning("组会周目录名不一致：本地 %s，文件核心 %s", week, folder_path)
+        # 拒绝跨到未授权或不同周的目录。
+        raise HTTPException(status_code=502, detail="文件核心返回的周目录不一致，未写入材料")
 
     account = await asyncio.to_thread(_casdoor_display_name, str(user.get("sub") or ""))
-    stem, ext = _split_name(str(file.filename or ""))
-    name = _upload_name(account, str(user.get("name") or ""), datetime.now()) + ext
+    original = str(file.filename or "").replace(chr(92), "/").rsplit("/", 1)[-1]
+    name = archived_filename(account, str(user.get("name") or ""), original, datetime.now())
     mime = str(file.content_type or "application/octet-stream")
     status, payload = await _store_meeting_file(request, folder_path, name, raw, mime)
     if status != 200:
@@ -636,7 +680,8 @@ async def upload_meeting_file(
             "name": str(entry.get("name") or name),
             "size": int(entry.get("size") or len(raw)),
             "modified": str(entry.get("modified") or ""),
-            "originalName": stem + ext,
+            "originalName": original,
+            "category": meeting_category(name),
         },
         "uploadedBy": account or str(user.get("name") or ""),
     }
@@ -651,7 +696,7 @@ async def compress_meetings(
 ) -> dict[str, Any]:
     """压缩历史周目录（由文件核心执行，门户只转发并记录结果）。"""
     if not _is_teacher(user):
-        raise HTTPException(status_code=403, detail="需要教师或管理员权限")
+        raise HTTPException(status_code=403, detail="需要教师权限")
 
     status, payload = await labgo_user_request(
         "POST",

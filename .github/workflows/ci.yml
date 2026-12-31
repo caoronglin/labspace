@@ -32,6 +32,11 @@ jobs:
         run: python3 ops/check-mvu-isolation.py
       - name: Check documentation links & image digests
         run: python3 ops/check-docs-links.py
+      - name: Real encrypted backup deduplication and restore (temporary data only)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y restic
+          bash ops/test-backup-dedup.sh
       - name: Guard against legacy Docker bridge / docker.sock regressions
         run: |
           if grep -rn "172\.28\.0\.1\|/var/run/docker\.sock" backend/app/ ; then
@@ -176,6 +181,7 @@ jobs:
           node e2e/portal-shell-regression.mjs
           node e2e/scientific-workspaces.mjs
           node e2e/data-views-and-appearance.mjs
+          node e2e/meeting-materials.mjs
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$TRAINING_PREVIEW_BASE" -o /dev/null
           node e2e/training-guided-learning.mjs
           node e2e/training-practice-and-upload.mjs

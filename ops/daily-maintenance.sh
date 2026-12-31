@@ -104,18 +104,9 @@ for db in labspace casdoor; do
   fi
 done
 
-# 备份仓库：按保留策略裁剪（与 backup.sh 同一套策略）。
-if [ -x "$LAB_ROOT/ops/backup-forget.sh" ] || [ -f /etc/labspace/backup.key ]; then
-  if [ -r /etc/labspace/backup.key ] && [ -d /srv/labbackup/restic ]; then
-    export RESTIC_PASSWORD_FILE=/etc/labspace/backup.key RESTIC_REPOSITORY=/srv/labbackup/restic
-    run "备份仓库保留策略裁剪" restic forget --group-by '' --tag labspace-core \
-      --keep-within 2d --keep-daily 3 --keep-hourly 8 --prune
-    run "备份仓库保留策略裁剪(daily)" restic forget --group-by '' --tag labspace-daily \
-      --keep-within 3d --keep-daily 7 --keep-weekly 4 --keep-monthly 3 --prune
-  else
-    log "  - 跳过备份裁剪（口令或仓库不可用）"
-  fi
-fi
+# 保留策略由 backup.sh 在成功备份和完整性检查后、持有共享锁时执行。
+# 不在维护任务再独立裁剪：否则一次失败的备份可能仍然删除旧恢复点。
+log "  - 备份保留策略由成功的备份任务统一维护"
 
 # 主机层面
 run "回收 journal（保留 ${KEEP_JOURNAL}）" journalctl --vacuum-time="$KEEP_JOURNAL"
