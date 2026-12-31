@@ -97,6 +97,20 @@ jobs:
         working-directory: backend
         run: pytest -q
 
+  training-python:
+    name: Training API, storage and lesson regressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated training dependencies and test
+        working-directory: bioinfo-training/backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+
   frontend:
     name: Frontend (Ant Design CLI Lint, Typecheck & Build)
     runs-on: ubuntu-latest
@@ -107,10 +121,10 @@ jobs:
           version: 12.16.1
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'pnpm'
       - name: Install frontend dependencies
-        run: pnpm --filter labspace-frontend install --no-frozen-lockfile --ignore-scripts
+        run: pnpm --filter labspace-frontend --filter labspace-e2e install --no-frozen-lockfile --ignore-scripts
       - name: Ant Design CLI Doctor & Lint
         working-directory: frontend
         run: |
@@ -119,6 +133,20 @@ jobs:
       - name: Typecheck & Production Build
         working-directory: frontend
         run: pnpm --config.verify-deps-before-run=false build
+      - name: Run frontend unit tests
+        working-directory: frontend
+        run: node --test tests/*.test.ts
+      - name: Browser regression on built local portal (no credentials)
+        env:
+          LAB_PREVIEW_BASE: http://127.0.0.1:4487
+        run: |
+          pnpm --dir e2e exec playwright install --with-deps chromium
+          frontend/node_modules/.bin/vite preview frontend --host 127.0.0.1 --port 4487 --strictPort &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$LAB_PREVIEW_BASE/" -o /dev/null
+          node e2e/plasmid-reading-pagination.mjs
+          node e2e/file-editor-state.mjs
       - name: Upload frontend dist artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
