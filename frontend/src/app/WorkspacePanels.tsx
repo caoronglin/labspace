@@ -6,52 +6,78 @@ import {navLabel} from './navigation';
 import {updateWorkspaceTabs,workspaceHref,workspaceKey,type WorkspaceTab} from './workspaceTabs';
 
 const MAX_TABS=14;
+// BrowserRouter updates window.history synchronously but commits its React
+// location in a transition. Capture the actual URL before leaving a workspace
+// so a quick click cannot reopen the previous query/filter.
+function browserLocation():Location{
+  const {pathname,search,hash}=window.location;
+  const state=window.history.state;
+  return {pathname,search,hash,key:state?.key??'default',state:state?.usr??null};
+}
 export function useWorkspacePanels(){
   const location=useLocation(),navigate=useNavigate(),{modal}=App.useApp();
-  const [tabs,setTabs]=useState<WorkspaceTab[]>(()=>[{key:workspaceKey(location),location}]);
-  const activeKey=workspaceKey(location);
-  const navigationType=useNavigationType();
-  const previous=useRef(activeKey);
-  const stored=tabs.find(t=>t.key===activeKey);
-  // A plain link from the home/task directory should reopen a workspace at
-  // its last location, not reset a user's directory/filter. Explicit query
-  // targets and browser history are intentional navigation and still win.
+  const activeKey=workspaceKey(location),navigationType=useNavigationType();
+  const [tabs,setTabs]=useState<WorkspaceTab[]>(()=>[{key:activeKey,location}]);
+  const registry=useRef(tabs),previous=useRef(activeKey),closing=useRef(false);
+  const commit=useCallback((next:WorkspaceTab[])=>{
+    if(next===registry.current)return;
+    registry.current=next;setTabs(next);
+  },[]);
+  const capture=useCallback(()=>{
+    const live=browserLocation(),key=workspaceKey(live);
+    if(registry.current.some(t=>t.key===key)){
+      commit(updateWorkspaceTabs(registry.current,live));
+    }
+    return registry.current;
+  },[commit]);
+  const stored=registry.current.find(t=>t.key===activeKey);
   const restore=navigationType==='PUSH'&&previous.current!==activeKey&&!location.search&&!location.hash&&stored?.location.pathname===location.pathname&&Boolean(stored.location.search||stored.location.hash)?stored.location:undefined;
-  const closing=useRef(false);
   useLayoutEffect(()=>{
-    if(restore){navigate(workspaceHref(restore),{replace:true});return;}
-    const found=tabs.some(t=>t.key===activeKey);
-    if(!found&&tabs.length>=MAX_TABS){
-      const target=workspaceHref(location);
-      const prior=tabs.find(t=>t.key===previous.current)??tabs.at(-1)!;
-      const oldest=tabs.find(t=>t.key!=='/'&&t.key!==prior.key)??tabs[0];
-      navigate(workspaceHref(prior.location),{replace:true});
+    const live=browserLocation();
+    // An intermediate transition may commit after history has moved again.
+    // Never allow it to replace the more recent route saved by capture().
+    if(workspaceHref(live)!==workspaceHref(location)||live.key!==location.key)return;
+    if(restore){navigate(workspaceHref(restore),{replace:true,state:restore.state});return;}
+    const saved=registry.current,found=saved.some(t=>t.key===activeKey);
+    if(!found&&saved.length>=MAX_TABS){
+      const target=workspaceHref(location),prior=saved.find(t=>t.key===previous.current)??saved.at(-1)!;
+      const oldest=saved.find(t=>t.key!=='/'&&t.key!==prior.key)??saved[0];
+      navigate(workspaceHref(prior.location),{replace:true,state:prior.location.state});
       if(!closing.current){
         closing.current=true;
-        modal.confirm({title:`已打开 ${MAX_TABS} 个工作区`,content:`关闭「${workspaceTitle(oldest.key,oldest.location)}」再打开新工作区？未保存内容可能丢失。`,okText:'关闭并打开',cancelText:'保留当前',onOk:()=>{setTabs(v=>v.filter(t=>t.key!==oldest.key));navigate(target)},afterClose:()=>{closing.current=false}});
+        modal.confirm({title:`已打开 ${MAX_TABS} 个工作区`,content:`关闭「${workspaceTitle(oldest.key,oldest.location)}」再打开新工作区？未保存内容可能丢失。`,okText:'关闭并打开',cancelText:'保留当前',onOk:()=>{commit(registry.current.filter(t=>t.key!==oldest.key));navigate(target)},afterClose:()=>{closing.current=false}});
       }
       return;
     }
     previous.current=activeKey;
-    setTabs(v=>updateWorkspaceTabs(v,location));
-  },[location,activeKey,tabs.length,navigate,modal,restore]);
+    commit(updateWorkspaceTabs(saved,location));
+  },[location,activeKey,navigate,modal,restore,commit]);
+  // Normal in-page links and buttons can also navigate before a transition
+  // commits. Only read the current in-app URL, not other browser history.
+  useLayoutEffect(()=>{
+    document.addEventListener('click',capture,true);
+    return()=>document.removeEventListener('click',capture,true);
+  },[capture]);
   const current=updateWorkspaceTabs(tabs,restore??location);
-  const currentRef=useRef(current);
-  currentRef.current=current;
   const open=useCallback((href:string)=>{
-    const found=currentRef.current.find(t=>t.key===href);
-    navigate(found&&!href.includes('?')?workspaceHref(found.location):href);
-  },[navigate]);
+    const saved=capture(),found=saved.find(t=>t.key===href);
+    if(found&&!href.includes('?'))navigate(workspaceHref(found.location),{state:found.location.state});
+    else navigate(href);
+  },[capture,navigate]);
+  const activate=useCallback((key:string)=>{
+    const found=capture().find(t=>t.key===key);
+    if(found)navigate(workspaceHref(found.location),{state:found.location.state});
+  },[capture,navigate]);
   const close=(key:string)=>{
-    const tab=current.find(t=>t.key===key);
+    const saved=capture(),tab=saved.find(t=>t.key===key);
     if(!tab)return;
     modal.confirm({title:`关闭「${workspaceTitle(key,tab.location)}」？`,content:'关闭工作区会释放页面资源。未保存的输入或修改可能丢失。',okText:'关闭工作区',cancelText:'继续保留',onOk:()=>{
-      const rest=current.filter(t=>t.key!==key);
-      setTabs(rest);
-      if(activeKey===key)navigate(rest.length?workspaceHref(rest[Math.max(0,current.findIndex(t=>t.key===key)-1)]?.location??rest[0].location):'/',{replace:true});
+      const latest=capture(),rest=latest.filter(t=>t.key!==key),wasActive=workspaceKey(browserLocation())===key;
+      commit(rest);
+      if(wasActive){const target=rest[Math.max(0,latest.findIndex(t=>t.key===key)-1)]??rest[0];navigate(target?workspaceHref(target.location):'/',{replace:true,state:target?.location.state});}
     }});
   };
-  return {tabs:current,activeKey,open,close};
+  return {tabs:current,activeKey,open,activate,close};
 }
 
 function workspaceTitle(key:string,location:Location):string{
@@ -66,14 +92,14 @@ function workspaceTitle(key:string,location:Location):string{
 }
 
 export function WorkspaceTabBar({workspace,onNew}:{workspace:ReturnType<typeof useWorkspacePanels>;onNew:()=>void}){
-  const {tabs,activeKey,open,close}=workspace;
+  const {tabs,activeKey,open,activate,close}=workspace;
   const strip=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});},[activeKey]);
   return <Flex align="center" className="d509-workspace-bar" gap={8}>
     <Tooltip title="打开首页"><Button type="text" aria-label="工作区首页" icon={<HomeOutlined/>} onClick={()=>open('/')}/></Tooltip>
     <div role="tablist" aria-label="已打开的工作区" className="d509-workspace-tabstrip" ref={strip}>
       {tabs.map(tab=><div key={tab.key} className={'d509-workspace-tab'+(tab.key===activeKey?' is-active':'')}>
-        <button type="button" role="tab" aria-selected={tab.key===activeKey} onClick={()=>open(workspaceHref(tab.location))}>{workspaceTitle(tab.key,tab.location)}</button>
+        <button type="button" role="tab" aria-selected={tab.key===activeKey} onClick={()=>activate(tab.key)}>{workspaceTitle(tab.key,tab.location)}</button>
         {tab.key!=='/'&&<button type="button" className="d509-workspace-close" aria-label={'关闭 '+workspaceTitle(tab.key,tab.location)} onClick={()=>close(tab.key)}><CloseOutlined/></button>}
       </div>)}
     </div>

@@ -20,6 +20,6 @@ export type WorkspaceTab={key:string;location:Location};
 export function updateWorkspaceTabs(tabs:WorkspaceTab[],location:Location):WorkspaceTab[]{
   const key=workspaceKey(location),next={key,location};
   const found=tabs.find(t=>t.key===key);
-  if(found?.location.key===location.key)return tabs;
+  if(found?.location.key===location.key&&workspaceHref(found.location)===workspaceHref(location))return tabs;
   return found?tabs.map(t=>t.key===key?next:t):[...tabs,next];
 }
