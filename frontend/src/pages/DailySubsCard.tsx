@@ -120,7 +120,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
       render: (_v, row) =>
         row.lastError ? (
           <Tooltip title={row.lastError}>
-            <Tag color="red">失败</Tag>
+              <Flex vertical gap={3}><Tag color="red">抓取失败</Tag><Text type="secondary" style={{fontSize:12}}>{row.lastError}</Text></Flex>
           </Tooltip>
         ) : row.lastRun ? (
           <Text type="secondary" style={{ fontSize: 12 }}>
@@ -162,7 +162,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
               size="small"
               icon={<PlayCircleOutlined />}
               loading={run.isPending}
-              disabled={!rows.length}
+          disabled={!rows.some(r=>r.enabled)}
               onClick={() => run.mutate()}
             >
               立即抓取
@@ -217,6 +217,7 @@ export default function DailySubsCard({ onRan }: { onRan?: () => void }) {
           dataSource={rows}
           loading={subs.isLoading}
           pagination={false}
+          scroll={{x:560}}
           locale={{
             emptyText: (
               <Empty

@@ -10,7 +10,7 @@ import importlib
 import json
 import re
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -30,7 +30,8 @@ OPENALEX_OK = {
         {
             "title": "Maize drought response",
             "doi": "https://doi.org/10.1000/ABC",
-            "publication_year": 2024,
+            "publication_year": 2026,
+            "publication_date": "2026-11-09",
             "cited_by_count": 12,
             "authorships": [{"author": {"display_name": "Li Wei"}}],
             "primary_location": {
@@ -65,17 +66,28 @@ class FakeDb:
 
     def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
+        self.fetches: list[dict[str,Any]]=[]
         self.calls: list[tuple[str, tuple]] = []
 
     # -- db.query / db.execute 的替身 ------------------------------------------------
     def query(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
         flat = " ".join(sql.split())
         self.calls.append((flat, tuple(params)))
+        if "FROM labspace.daily_paper_fetches" in flat:
+            bind=_where_bind(flat,params)
+            return [r for r in self.fetches if all(r[k]==v for k,v in bind.items())]
+        if "SELECT DISTINCT paper_key" in flat:
+            owner,topic,end,start=params
+            return [{"paper_key":r["paper_key"]} for r in self.rows if r["owner"]==owner and r["topic"]==topic and start<=r["day"]<end and r.get("paper_key")]
         bind = _where_bind(flat, params)
         matched = self._match(bind)
-        if "count(*)" in flat:
-            return [{"n": len(matched)}]
-        matched.sort(key=lambda r: (0 if r.get("score") is not None else 1, -(r.get("score") or 0.0), r.get("title") or ""))
+        if "paper_key IS NOT NULL" in flat:
+            matched=[r for r in matched if r.get("paper_key") and r.get("publication_date") and r["day"]-timedelta(days=6)<=r["publication_date"]<=r["day"]]
+        if "count(DISTINCT paper_key)" in flat:
+            return [{"n": len({r["paper_key"] for r in matched})}]
+        if "SELECT DISTINCT ON" in flat:
+            matched=list({r["paper_key"]:r for r in matched}.values())
+        matched.sort(key=lambda r: (-(r.get("publication_date") or date.min).toordinal(),r.get("title") or ""))
         if "LIMIT %s OFFSET %s" in flat:
             limit, offset = int(params[-2]), int(params[-1])
             return matched[offset : offset + limit]
@@ -84,6 +96,17 @@ class FakeDb:
     def execute(self, sql: str, params: tuple = ()) -> None:
         flat = " ".join(sql.split())
         self.calls.append((flat, tuple(params)))
+        if flat.startswith("UPDATE labspace.daily_papers AS old"):
+            pub,key,day,owner,topic,doi,title,_=params
+            for row in self.rows:
+                if (row["day"],row["owner"],row["topic"],row["doi"],row["title"])==(day,owner,topic,doi,title) and not row.get("paper_key"):
+                    row.update(publication_date=pub,paper_key=key)
+            return
+        if flat.startswith("INSERT INTO labspace.daily_paper_fetches"):
+            day,owner,topic,status,limit,attempts=params
+            self.fetches=[r for r in self.fetches if (r["day"],r["owner"],r["topic"])!=(day,owner,topic)]
+            self.fetches.append(dict(day=day,owner=owner,topic=topic,status=status,requested_limit=limit,attempts=attempts,fetched_at=datetime.now(UTC)))
+            return
         match = _INSERT_COLS.search(flat)
         assert match, f"只应执行 daily_papers 的 INSERT：{flat}"
         cols = [c.strip() for c in match.group(1).split(",")]
@@ -92,10 +115,14 @@ class FakeDb:
         key = (row["day"], row["owner"], row["topic"], row["doi"], row["title"])
         for existing in self.rows:
             if (existing["day"], existing["owner"], existing["topic"], existing["doi"], existing["title"]) == key:
-                existing.update(row)
+                return
+            if row.get("paper_key") and (existing["day"],existing["owner"],existing["topic"],existing.get("paper_key"))==(row["day"],row["owner"],row["topic"],row["paper_key"]):
                 return
         row["created_at"] = datetime(2026, 11, 10, tzinfo=UTC)
         self.rows.append(row)
+
+    def execute_many(self,batch):
+        for sql,params in batch:self.execute(sql,params)
 
     # -- 内部 ------------------------------------------------------------------------
     def _match(self, bind: dict[str, Any]) -> list[dict[str, Any]]:
@@ -116,6 +143,7 @@ def fake_db(monkeypatch: pytest.MonkeyPatch) -> FakeDb:
     fake = FakeDb()
     monkeypatch.setattr(db, "query", fake.query)
     monkeypatch.setattr(db, "execute", fake.execute)
+    monkeypatch.setattr(db, "execute_many", fake.execute_many)
     return fake
 
 
@@ -144,7 +172,8 @@ async def test_first_build_fetches_and_stores_rows(fake_db: FakeDb) -> None:
     assert paper["doi"] == "10.1000/abc"
     assert paper["authors"] == ["Li Wei"]
     assert paper["venue"] == "Plant Cell"
-    assert paper["year"] == 2024
+    assert paper["year"] == 2026
+    assert paper["publishedDate"]=="2026-11-09"
     assert paper["source"] == "openalex"
     assert paper["snippet"] == "Drought reduces yield"
 
@@ -238,10 +267,10 @@ async def test_list_daily_paginates(fake_db: FakeDb) -> None:
     for idx, title in enumerate(["A paper", "B paper", "C paper"]):
         fake_db.execute(
             "INSERT INTO labspace.daily_papers (day, owner, topic, doi, title, authors, venue, year,"
-            " abstract, url, pdf_url, citations, source, score)"
-            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (DAY, "u1", "植物抗旱", f"10.1/{idx}", title, "Li Wei", "Plant Cell", 2024,
-             "abstract", "https://example.org/x", "", 3, "openalex", 10.0 - idx),
+            " abstract, url, pdf_url, citations, source, score, publication_date, paper_key)"
+            " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (DAY, "u1", "植物抗旱", f"10.1/{idx}", title, "Li Wei", "Plant Cell", 2026,
+             "abstract", "https://example.org/x", "", 3, "openalex", 10.0 - idx, DAY-timedelta(days=idx),f"doi:10.1/{idx}"),
         )
 
     page1 = await dailypapers.list_daily("u1", DAY, page=1, page_size=2)
@@ -268,11 +297,58 @@ async def test_build_daily_rejects_empty_topic(fake_db: FakeDb) -> None:
     assert result["attempts"][0]["status"] == "empty topic"
 
 
-def test_cli_prints_json_summary(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.asyncio
+async def test_recent_feed_rejects_unverified_old_and_future_records_and_deduplicates(fake_db:FakeDb):
+    records=[
+        {"title":"High-citation history","publication_date":"2009-01-01","publication_year":2009,"cited_by_count":99999},
+        {"title":"Date unknown","publication_year":2026},
+        {"title":"Future","publication_date":"2026-11-20","publication_year":2026},
+        {"title":"At lower boundary","publication_date":"2026-11-04","publication_year":2026,"doi":"10.1/old"},
+        {"title":"Latest","publication_date":"2026-11-10","publication_year":2026,"doi":"10.1/new"},
+        {"title":"Duplicate title variant","publication_date":"2026-11-10","publication_year":2026,"doi":"https://doi.org/10.1/NEW"},
+    ]
+    def handler(request):
+        if request.url.host=="api.openalex.org":
+            assert request.url.params["filter"].startswith("from_publication_date:")
+            assert request.url.params["sort"]=="publication_date:desc"
+            return httpx.Response(200,json={"results":records})
+        if request.url.host=="api.crossref.org":
+            assert "from-pub-date:" in request.url.params["filter"]
+            assert request.url.params["sort"]=="published"
+            return httpx.Response(200,json={"message":{"items":[]}})
+        return httpx.Response(503)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        first=await dailypapers.build_daily("u1","RNA-seq",DAY,5,client=client)
+        assert [p["title"] for p in first["papers"]]==["Latest","At lower boundary"]
+        assert first["windowStart"]=="2026-11-04"
+        another=await dailypapers.build_daily("u1","plant",DAY,5,client=client)
+        assert another["count"]==2
+        all_topics=await dailypapers.list_daily("u1",DAY)
+        assert all_topics["total"]==2
+        empty=await dailypapers.build_daily("u1","RNA-seq",DAY+timedelta(days=1),5,client=client)
+        assert empty["status"]=="empty" and not empty["papers"]
+        cached=await dailypapers.build_daily("u1","RNA-seq",DAY+timedelta(days=1),5,client=client)
+        assert cached["cached"] is True
+    failed=await dailypapers.list_daily("u2",DAY)
+    assert failed["status"]=="not_fetched"
+
+
+@pytest.mark.asyncio
+async def test_refresh_failure_keeps_previous_verified_data(fake_db:FakeDb):
+    async with _openalex_client([]) as client:
+        await dailypapers.build_daily("u1","RNA-seq",DAY,5,client=client)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request:httpx.Response(503))) as client:
+        result=await dailypapers.build_daily("u1","RNA-seq",DAY,5,client=client,force=True)
+    assert result["status"]=="partial" and result["count"]==1
+    stored=await dailypapers.list_daily("u1",DAY,"RNA-seq")
+    assert stored["status"]=="partial" and stored["papers"][0]["publishedDate"]=="2026-11-09"
+
+
+def test_cli_prints_json_summary(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],fake_db:FakeDb) -> None:
     """CLI：参数齐全时打印 JSON 摘要，全源失败时退出码为 1。"""
     calls: list[str] = []
 
-    async def fake_search(query: str, limit: int = 20, **kwargs: Any) -> SearchResult:
+    async def fake_search(query: str, limit: int = 20, *args, **kwargs: Any) -> SearchResult:
         calls.append(query)
         return SearchResult(
             papers=[
@@ -281,7 +357,7 @@ def test_cli_prints_json_summary(monkeypatch: pytest.MonkeyPatch, capsys: pytest
                     source="openalex",
                     authors=["Li Wei"],
                     doi="10.1000/abc",
-                    year=2024,
+                    year=2026,publication_date=DAY,
                     venue="Plant Cell",
                     abstract="Drought reduces yield",
                     landing_url="https://example.org/paper",
@@ -291,9 +367,7 @@ def test_cli_prints_json_summary(monkeypatch: pytest.MonkeyPatch, capsys: pytest
             attempts=[{"source": "openalex", "status": "ok: 1"}],
         )
 
-    monkeypatch.setattr(dailypapers, "search", fake_search)
-    monkeypatch.setattr(db, "query", lambda sql, params=(): [])
-    monkeypatch.setattr(db, "execute", lambda sql, params=(): None)
+    monkeypatch.setattr(dailypapers, "search_recent", fake_search)
 
     code = dailypapers.main(["--day", "2026-11-10", "--topic", "植物抗旱", "--owner", "u1"])
     assert code == 0
@@ -304,11 +378,11 @@ def test_cli_prints_json_summary(monkeypatch: pytest.MonkeyPatch, capsys: pytest
     assert payload["day"] == "2026-11-10"
     assert payload["papers"][0]["title"] == "Maize drought response"
 
-    async def failing_search(query: str, limit: int = 20, **kwargs: Any) -> SearchResult:
+    async def failing_search(query: str, limit: int = 20, *args, **kwargs: Any) -> SearchResult:
         return SearchResult(papers=[], source="none", attempts=[{"source": "openalex", "status": "error: Timeout"}])
 
-    monkeypatch.setattr(dailypapers, "search", failing_search)
-    code = dailypapers.main(["--day", "2026-11-10", "--topic", "植物抗旱", "--owner", "u1"])
+    monkeypatch.setattr(dailypapers, "search_recent", failing_search)
+    code = dailypapers.main(["--day", "2026-11-10", "--topic", "其他主题", "--owner", "u1"])
     assert code == 1
     payload = json.loads(capsys.readouterr().out)
     assert payload["source"] == "none"
@@ -339,7 +413,7 @@ def _csrf_headers() -> dict[str, str]:
 
 def test_daily_papers_route_is_isolated_between_users(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """HTTP 层：u1 抓到的论文，u2 读不到。"""
-    async def fake_search(query: str, limit: int = 20, **kwargs: Any) -> SearchResult:
+    async def fake_search(query: str, limit: int = 20, *args, **kwargs: Any) -> SearchResult:
         return SearchResult(
             papers=[
                 Paper(
@@ -347,7 +421,7 @@ def test_daily_papers_route_is_isolated_between_users(api: TestClient, monkeypat
                     source="openalex",
                     authors=["Li Wei"],
                     doi="10.1000/abc",
-                    year=2024,
+                    year=2026,publication_date=DAY,
                     venue="Plant Cell",
                     abstract="Drought reduces yield",
                     landing_url="https://example.org/paper",
@@ -357,7 +431,7 @@ def test_daily_papers_route_is_isolated_between_users(api: TestClient, monkeypat
             attempts=[{"source": "openalex", "status": "ok: 1"}],
         )
 
-    monkeypatch.setattr(dailypapers, "search", fake_search)
+    monkeypatch.setattr(dailypapers, "search_recent", fake_search)
 
     refreshed = api.post(
         "/api/daily-papers/refresh",

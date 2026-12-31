@@ -22,9 +22,11 @@ HTTP 依赖只用 httpx（项目已有），不引入新包。
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import httpx
@@ -59,6 +61,7 @@ class Paper:
     # 上游给出的相关度（OpenAlex relevance_score / Crossref score）；没有就留空。
     score: float | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
+    publication_date: date | None = None
 
     def key(self) -> str:
         """去重键：DOI 优先（归一化），否则标题+年份。"""
@@ -81,6 +84,7 @@ class Paper:
             "openAccess": self.open_access,
             "score": self.score,
             "externalIds": self.external_ids,
+            "publishedDate": self.publication_date.isoformat() if self.publication_date else None,
         }
 
 
@@ -134,6 +138,29 @@ def _float_or_none(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _exact_date(value: Any) -> date | None:
+    """Do not turn a year-only or month-only date into a false day."""
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _crossref_date(row: dict[str, Any]) -> date | None:
+    dates: list[date] = []
+    for field in ("published-online", "published-print", "published", "issued", "posted"):
+        parts = (row.get(field) or {}).get("date-parts") or [[]]
+        if isinstance(parts[0], list) and len(parts[0]) >= 3:
+            try:
+                dates.append(date(*parts[0][:3]))
+            except (TypeError, ValueError):
+                pass
+    # A print reissue must not turn an older online paper into a new discovery.
+    return min(dates) if dates else None
 
 
 def dedupe(papers: Iterable[Paper]) -> list[Paper]:
@@ -190,6 +217,7 @@ def _parse_openalex(payload: dict[str, Any], limit: int) -> list[Paper]:
                 open_access=bool(open_access.get("is_oa")),
                 score=_float_or_none(work.get("relevance_score")),
                 external_ids={"openalex": str(work.get("id") or "").rsplit("/", 1)[-1]},
+                publication_date=_exact_date(work.get("publication_date")),
             )
         )
     return out
@@ -227,6 +255,7 @@ def _parse_semantic_scholar(payload: dict[str, Any], limit: int) -> list[Paper]:
                 pdf_url=pdf,
                 open_access=bool(pdf),
                 external_ids={k: str(v) for k, v in ext.items() if v},
+                publication_date=_exact_date(row.get("publicationDate")),
             )
         )
     return out
@@ -262,6 +291,7 @@ def _parse_crossref(payload: dict[str, Any], limit: int) -> list[Paper]:
                 open_access=bool(row.get("license")),
                 score=_float_or_none(row.get("score")),
                 external_ids={"crossref": str(row.get("DOI") or "")},
+                publication_date=_crossref_date(row),
             )
         )
     return out
@@ -312,6 +342,7 @@ def _parse_arxiv(xml: str, limit: int) -> list[Paper]:
                 pdf_url=grab("pdf"),
                 open_access=True,
                 external_ids={"arxiv": grab("id").rsplit("/", 1)[-1]},
+                publication_date=_exact_date(published[:10]),
             )
         )
     return out
@@ -321,7 +352,10 @@ def _parse_arxiv(xml: str, limit: int) -> list[Paper]:
 
 
 async def _get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> dict[str, Any]:
-    resp = await client.get(url, params=params, headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT}
+    if url == OPENALEX_URL and os.getenv("OPENALEX_API_KEY"):
+        headers["Authorization"] = f"Bearer {os.environ['OPENALEX_API_KEY']}"
+    resp = await client.get(url, params=params, headers=headers)
     resp.raise_for_status()
     return resp.json()
 
@@ -370,6 +404,64 @@ async def search_arxiv(client: httpx.AsyncClient, query: str, limit: int) -> lis
     )
     resp.raise_for_status()
     return _parse_arxiv(resp.text, limit)
+
+
+async def search_recent(
+    query: str, limit: int, start: date, end: date, *,
+    client: httpx.AsyncClient | None = None,
+) -> SearchResult:
+    """Publication-date feed, separate from relevance-based general search.
+
+    Every source is date-filtered upstream and checked again locally; unknown
+    publication dates are excluded rather than guessed. A healthy empty result
+    is not a source failure. Query limits bound the work even when indexes lag.
+    """
+    owned = client is None
+    client = client or httpx.AsyncClient(timeout=12.0, follow_redirects=False)
+    attempts: list[dict[str, str]] = []
+    collected: list[Paper] = []
+    fetch_n = min(100, max(30, limit * 3))
+    async def openalex() -> list[Paper]:
+        payload = await _get(client, OPENALEX_URL, {
+            "search": query, "per-page": fetch_n,
+            "filter": f"from_publication_date:{start},to_publication_date:{end}",
+            "sort": "publication_date:desc",
+        })
+        return _parse_openalex(payload, fetch_n)
+    async def crossref() -> list[Paper]:
+        payload = await _get(client, CROSSREF_URL, {
+            "query.bibliographic": query, "rows": fetch_n,
+            "filter": f"from-pub-date:{start},until-pub-date:{end}",
+            "sort": "published", "order": "desc",
+            "select": "DOI,title,author,issued,published,published-online,published-print,posted,container-title,abstract,is-referenced-by-count,URL,license",
+        })
+        return _parse_crossref(payload, fetch_n)
+    async def semantic() -> list[Paper]:
+        payload = await _get(client, S2_URL + "/bulk", {
+            "query": query, "publicationDateOrYear": f"{start}:{end}",
+            "sort": "publicationDate:desc",
+            "fields": "title,abstract,year,publicationDate,venue,authors,externalIds,citationCount,openAccessPdf",
+        })
+        return _parse_semantic_scholar(payload, fetch_n)
+    try:
+        for name, call in (("openalex", openalex), ("crossref", crossref), ("semanticscholar", semantic)):
+            try:
+                papers = await call()
+                verified = [p for p in papers if p.publication_date and start <= p.publication_date <= end and p.title]
+                collected.extend(verified)
+                attempts.append({"source": name, "status": f"ok: {len(verified)}" if verified else "empty"})
+            except Exception as exc:
+                code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+                attempts.append({"source": name, "status": f"error: {code}"})
+            if len(dedupe(collected)) >= limit:
+                break
+    finally:
+        if owned:
+            await client.aclose()
+    unique = dedupe(collected)
+    unique.sort(key=lambda p: (p.publication_date or date.min, p.key()), reverse=True)
+    sources = {p.source for p in unique}
+    return SearchResult(unique[:limit], next(iter(sources)) if len(sources) == 1 else "mixed" if sources else "none", attempts)
 
 
 async def search(

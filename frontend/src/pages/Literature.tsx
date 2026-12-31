@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Card, Empty, Flex, Input, Listy, Select, Spin, Tabs, Tag, Typography } from 'antd';
 import { BookOutlined, ExportOutlined, RobotOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -192,9 +192,12 @@ function agentPromptFor(it: any, sourceLabel: string): string {
 }
 
 export default function Literature() {
+  const [params,setParams]=useSearchParams();
+  const active=['search','library','daily'].includes(params.get('tab')||'')?params.get('tab')!:'search';
   return (
     <Tabs
-      defaultActiveKey="search"
+      activeKey={active}
+      onChange={tab=>{const next=new URLSearchParams(params);next.set('tab',tab);setParams(next,{replace:true})}}
       items={[
         {
           key: 'search',
