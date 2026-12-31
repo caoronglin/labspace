@@ -215,6 +215,15 @@ export const NAV_ITEMS: NavItem[] = [
     keywords: ['meeting', 'meetings', '组会', '汇报', '周报', '周目录', 'presentation'],
   },
   {
+    path: '/lab-management',
+    label: '实验室运营',
+    icon: <ScheduleOutlined />,
+    group: 'files',
+    sub: 'data',
+    hint: '预约 · 物资 · 经费 · 日历',
+    keywords: ['lab management','仪器','预约','耗材','经费','事务','日历'],
+  },
+  {
     path: '/lab',
     label: '多维表格空间',
     icon: <TableOutlined />,

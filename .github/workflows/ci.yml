@@ -238,6 +238,7 @@ jobs:
           node e2e/meeting-materials.mjs
           node e2e/search-workspace-contracts.mjs
           node e2e/research-hub-live.mjs
+          node e2e/lab-management-live.mjs
           node e2e/daily-paper-flow.mjs
           node e2e/agent-personal-models.mjs
           node e2e/native-diagrams.mjs

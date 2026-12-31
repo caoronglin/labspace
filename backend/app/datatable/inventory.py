@@ -33,6 +33,10 @@ ITEM_FIELDS: tuple[tuple[str, str], ...] = (
     ("存放位置", "text"),
     ("负责人", "text"),
     ("备注", "long_text"),
+    ("来源ID", "text"),
+    ("正式编号", "text"),
+    ("批次", "text"),
+    ("有效期", "text"),
 )
 
 #: 表「出入库流水」的字段定义。
@@ -43,6 +47,7 @@ TX_FIELDS: tuple[tuple[str, str], ...] = (
     ("经办人", "text"),
     ("时间", "text"),
     ("备注", "long_text"),
+    ("流水ID", "text"),
 )
 
 KIND_LABELS = {"sample": "样品", "plasmid": "质粒", "strain": "菌株", "consumable": "耗材"}
@@ -85,7 +90,7 @@ async def _read_items() -> list[dict[str, Any]]:
     rows = await asyncio.to_thread(
         db.query,
         "SELECT id, owner, kind, name, code, location, quantity::float8 AS quantity, unit, "
-        "low_threshold::float8 AS low_threshold, metadata, notes "
+        "low_threshold::float8 AS low_threshold, metadata, notes, batch, expires_on "
         "FROM labspace.labops_inventory_items ORDER BY created_at",
     )
     return [dict(r) for r in rows]
@@ -109,6 +114,10 @@ def _item_values(row: dict[str, Any]) -> dict[str, Any]:
     code = _text(row.get("code")).strip()
     spec = _text(metadata.get("spec")).strip() or code
     return {
+        "来源ID": _text(row.get("id")).strip(),
+        "正式编号": code,
+        "批次": _text(row.get("batch")).strip(),
+        "有效期": _text(row.get("expires_on")).strip(),
         "名称": _text(row.get("name")).strip(),
         "类别": KIND_LABELS.get(_text(row.get("kind")).strip(), _text(row.get("kind")).strip()),
         "规格": spec,
@@ -124,6 +133,7 @@ def _item_values(row: dict[str, Any]) -> dict[str, Any]:
 def _tx_values(row: dict[str, Any]) -> dict[str, Any]:
     item_name = _text(row.get("item_name")).strip() or _text(row.get("item_id")).strip()
     return {
+        "流水ID": _text(row.get("id")).strip(),
         "物品": item_name,
         "类型": TX_KIND_LABELS.get(_text(row.get("kind")).strip(), _text(row.get("kind")).strip()),
         "数量": _num(row.get("delta")),
@@ -134,20 +144,10 @@ def _tx_values(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _item_key(values: dict[str, Any]) -> str:
-    """物品台账去重键：名称 + 规格（规格存的是编号，避免同名条目互相覆盖）。"""
-    return f"{_text(values.get('名称')).strip()}{_FIELD_SEP}{_text(values.get('规格')).strip()}"
+    return _text(values.get("来源ID")).strip()
 
-
-def _tx_key(values: dict[str, Any]) -> str:
-    """出入库流水去重键：物品 + 时间 + 类型 + 数量（同一物品的多笔流水都要保留）。"""
-    return _FIELD_SEP.join(
-        [
-            _text(values.get("物品")).strip(),
-            _text(values.get("时间")).strip(),
-            _text(values.get("类型")).strip(),
-            f"{_num(values.get('数量'))}",
-        ]
-    )
+def _tx_key(values: dict[str,Any])->str:
+    return _text(values.get("流水ID")).strip()
 
 
 def _ensure_fields(table_id: int, spec: tuple[tuple[str, str], ...]) -> bool:
@@ -175,7 +175,7 @@ def _sync_table(
     key_fn,
     user_id: str,
 ) -> dict[str, Any]:
-    """按去重键做增量同步：新增 / 更新 / 删除多出来的行。
+    """按来源 ID 增量刷新快照；保留用户自定义行和列。
 
     返回 ``{inserted, updated, removed}``。
     """
@@ -189,15 +189,14 @@ def _sync_table(
     for row in store.list_rows(table_id):
         values = row.get("data") or {}
         key = key_fn({str(f["name"]): values.get(str(f["id"])) for f in fields})
-        existing[key] = row
+        if key:
+            existing[key] = row
 
     inserted = 0
     updated = 0
-    seen: set[str] = set()
     for source in source_rows:
         values = values_fn(source)
         key = key_fn(values)
-        seen.add(key)
         data: dict[str, Any] = {}
         for name, value in values.items():
             field = by_name.get(name)
@@ -209,18 +208,14 @@ def _sync_table(
             store.create_row(table_id, data, user_id, store.next_row_position(table_id))
             inserted += 1
             continue
-        if row.get("data") != data:
-            store.update_row(_as_id(row.get("id")), data, user_id)
+        merged={**(row.get("data") or {}),**data}
+        if row.get("data") != merged:
+            store.update_row(_as_id(row.get("id")), merged, user_id)
             updated += 1
 
-    removed = 0
-    for key, row in existing.items():
-        if key in seen:
-            continue
-        store.delete_row(_as_id(row.get("id")))
-        removed += 1
-
-    return {"inserted": inserted, "updated": updated, "removed": removed}
+    # Historical and manually added rows belong to the table user. A snapshot
+    # refresh updates only rows carrying an authoritative source identifier.
+    return {"inserted": inserted, "updated": updated, "removed": 0}
 
 
 async def publish(user: dict[str, Any]) -> dict[str, Any]:

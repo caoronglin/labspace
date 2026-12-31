@@ -1666,6 +1666,11 @@
    "keywords": "知识库 文档 rag 笔记 检索"
   },
   {
+   "id": "/lab-management",
+   "name": "实验室运营",
+   "keywords": "仪器 预约 培训 维护 试剂 耗材 库存 经费 采购 日历 通知"
+  },
+  {
    "id": "/research-hub",
    "name": "科研课题",
    "keywords": "共享课题 项目 LIMS ELN 样本 数据集 SOP 培训 研究成果"

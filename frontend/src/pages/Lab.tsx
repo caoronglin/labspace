@@ -1,3 +1,4 @@
+import {Link} from 'react-router-dom';
 import { useState } from 'react';
 import { Alert, App, Button, Space, Tooltip } from 'antd';
 import { SyncOutlined } from '@ant-design/icons';
@@ -50,15 +51,15 @@ export default function Lab() {
     <PageShell
       title="多维表格空间"
       extra={
-        <Space size={8} wrap>
+        <Space size={8} wrap><Link to="/lab-management?tab=inventory"><Button>正式物资台账</Button></Link>
           {isAdmin ? (
-          <Tooltip title="把本地库存台账发布为多维表格里的工作区「实验室物资」（重复点击不会重复写入）">
+          <Tooltip title="导出供分析的物资快照；正式出入库请使用实验室运营，旧行和自定义列保留">
             <Button
               icon={<SyncOutlined />}
               loading={publish.isPending}
               onClick={() => publish.mutate()}
             >
-              把库存同步到多维表格
+              刷新物资快照
             </Button>
           </Tooltip>
           ) : null}
@@ -72,7 +73,7 @@ export default function Lab() {
             showIcon
             closable={{ onClose: () => setMergedNotice(false) }}
             title="库存台账"
-            description="库存台账不再单独作为页签，请在多维表格里打开工作区「实验室物资」。"
+            description="多维表格中的「实验室物资」是导出快照。正式库存、批次、领用和出入库请打开实验室运营。"
           />
         ) : null}
         {/* 不用 iframe 嵌 Table：这里是我们自己调 Table API 渲染的原生页面
