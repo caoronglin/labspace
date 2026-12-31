@@ -315,8 +315,9 @@ type Registry struct {
 	acl     ACL
 	mu      sync.RWMutex
 	// Full scans publish in order, preventing an older snapshot from winning.
-	scanMu  sync.Mutex
-	entries map[string]Entry
+	scanMu      sync.Mutex
+	entries     map[string]Entry
+	searchIndex map[string][]searchKey
 	// trMu 只保护回收站清单的读改写；顺序必须是 trMu -> mu，见 trash.go。
 	trMu sync.Mutex
 	// Serializes the ETag compare-and-replace of online editors in this process.
@@ -418,7 +419,9 @@ func (r *Registry) Scan() error {
 			return storageError("scan source tree", err)
 		}
 	}
+	index := buildSearchIndex(entries)
 	r.mu.Lock()
+	r.searchIndex = index
 	r.entries = entries
 	r.mu.Unlock()
 	return nil
@@ -692,13 +695,8 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 	r.mu.RLock()
 	out := []Entry{}
 	rules := r.rulesFor(identity)
-	canEntry := func(e Entry, action string) bool {
-		if e.Source == "users" && !personalAccessRules(identity, e.Path, action, rules) {
-			return false
-		}
-		ok, _ := decide(rules, e.Source, e.Path, action, identity.Admin)
-		return ok
-	}
+	canEntry := func(e Entry, action string) bool { return canEntryWithRules(identity, rules, e, action) }
+
 	for _, e := range r.entries {
 		if e.Source != source {
 			continue

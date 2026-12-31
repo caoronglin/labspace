@@ -219,33 +219,15 @@ func (s *Server) servePortalSearch(w http.ResponseWriter, r *http.Request, actor
 	// personal files are already restricted to the caller's own home.
 	if s.Files != nil && (scope == "local" || scope == "all") {
 		identity := actor.fileIdentity()
-		kw := strings.ToLower(strings.TrimSpace(query))
-		fileHits := 0
-		for _, src := range labfiles.Sources() {
-			if fileHits >= 60 {
-				break
-			}
-			for _, e := range s.Files.Visible(identity, src.ID) {
-				if fileHits >= 60 {
-					break
-				}
-				if e.Path == "" {
-					continue
-				}
-				if !strings.Contains(strings.ToLower(e.Name), kw) && !strings.Contains(strings.ToLower(e.Path), kw) {
-					continue
-				}
-				localResults = append(localResults, map[string]any{
-					"title":    e.Name,
-					"url":      searchFileLink(e, identity),
-					"content":  src.Label + " · " + e.Path,
-					"engine":   "d509",
-					"category": "file",
-					"kind":     "local",
-					"path":     e.Path,
-				})
-				fileHits++
-			}
+		labels := map[string]string{}
+		for _, source := range labfiles.Sources() {
+			labels[source.ID] = source.Label
+		}
+		for _, e := range s.Files.SearchVisible(identity, query, 60) {
+			localResults = append(localResults, map[string]any{
+				"title": e.Name, "url": searchFileLink(e, identity), "content": labels[e.Source] + " · " + e.Path,
+				"engine": "d509", "category": "file", "kind": "local", "path": e.Path,
+			})
 		}
 	}
 
