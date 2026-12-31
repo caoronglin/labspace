@@ -218,6 +218,8 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
     <div style={{ padding: '10px 8px 4px' }}>
       <Menu
         mode="inline"
+        className="d509-navigation-menu"
+        classNames={{popup:{root:'d509-navigation-flyout'},subMenu:{list:'d509-navigation-sublist'}}}
         inlineCollapsed={siderCollapsed}
         triggerSubMenuAction={siderFlyout ? 'hover' : 'click'}
         theme={resolved === 'dark' ? 'dark' : 'light'}

@@ -32,8 +32,11 @@ try{
   });
   try{
    await page.goto(base+'/drawio',{waitUntil:'domcontentloaded'});
+   await page.frameLocator('iframe[title="draw.io 流程图编辑器"]').getByText('Compatibility fixture').waitFor();
+   if(width<992)await page.getByRole('button',{name:'更多图形操作',exact:true}).click();
+   await page.getByRole('button',{name:'切换到轻量画布',exact:true}).click();
    await page.getByLabel('原生流程图画布').waitFor({timeout:25000});
-   assert.equal(embedLoads,0);
+   assert.equal(embedLoads,1);
    await page.getByText('适应',{exact:true}).click();
    await page.waitForFunction(()=>{const svg=document.querySelector('svg[aria-label="原生流程图画布"]');return svg&&svg.getBoundingClientRect().width<=svg.parentElement.clientWidth+2;});
    await page.getByText('100%',{exact:true}).click();
@@ -76,15 +79,15 @@ try{
    await page.getByRole('button',{name:'定位导出文件',exact:true}).click();
    await page.waitForURL('**/files?*source=users*');
    await page.getByText('流程实验.drawio',{exact:true}).first().waitFor();
-   await page.goto(base+'/drawio?drawing=native',{waitUntil:'domcontentloaded'});
+   await page.goto(base+'/drawio?engine=native&drawing=native',{waitUntil:'domcontentloaded'});
    await page.getByRole('button',{name:'节点 样本采集',exact:true}).waitFor();
-   assert.equal(embedLoads,0);
+   assert.equal(embedLoads,1);
    await page.goto(base+'/drawio?drawing=legacy',{waitUntil:'domcontentloaded'});
-   const frame=page.frameLocator('iframe[title="复杂图形兼容编辑器"]');
+   const frame=page.frameLocator('iframe[title="draw.io 流程图编辑器"]');
    await frame.getByText('Compatibility fixture').waitFor();
-   let transferred='';for(let i=0;i<100&&!transferred;i++){transferred=await frame.locator('body').getAttribute('data-xml')||'';if(!transferred)await page.waitForTimeout(50)}
+   await frame.locator('body[data-xml]').waitFor();const transferred=await frame.locator('body').getAttribute('data-xml');
    assert.equal(transferred,legacy);
-   assert.equal(embedLoads,1);assert.deepEqual(errors,[]);
+   assert.equal(embedLoads,2);assert.deepEqual(errors,[]);
    console.log(width+'px: native diagram nodes, link, undo/redo, keyboard movement, XML roundtrip, SVG preview, file export and untouched legacy handoff passed');
   }catch(e){console.error('diagram fixture',width,await page.locator('body').innerText());throw e}
   finally{await page.close()}

@@ -70,7 +70,7 @@ function decodeXml(reply: ExportReply): string {
   return '';
 }
 
-/** 原生流程图画布为默认入口；复杂历史图形可按需使用同源 draw.io 兼容编辑器。 */
+/** 默认走现有同源 draw.io；仅在明确选择时加载可无损表示的轻量画布。 */
 export default function Drawio() {
   const { message,modal } = App.useApp();
   const { resolved } = useThemeMode();
@@ -82,20 +82,24 @@ export default function Drawio() {
   const [name, setName] = useState('未命名流程图');
   const [drawingId, setDrawingId] = useState<string>();
   const [dirty, setDirty] = useState(false);
-  const [ready, setReady] = useState(true);
-  const [nativeGraph,setNativeGraph]=useState<Diagram|null>(EMPTY_DIAGRAM);
+  const [searchParams] = useSearchParams();
+  const startNative = searchParams.get('engine') === 'native';
+  const [ready, setReady] = useState(startNative);
+  const [nativeGraph,setNativeGraph]=useState<Diagram|null>(startNative ? EMPTY_DIAGRAM : null);
   const nativeRef=useRef<Diagram|null>(nativeGraph);
   const [canvasKey,setCanvasKey]=useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [searchParams] = useSearchParams();
   const initialDrawing = useRef(searchParams.get('drawing'));
   // 旧「我的图形」页已并入本页：/drawings 重定向到 ?panel=drawings，旧收藏直接开面板
   const [listOpen, setListOpen] = useState(searchParams.get('panel') === 'drawings');
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
 
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const frameReady = useRef(false);
+  const awaitingInitial = useRef(Boolean(initialDrawing.current));
+  const attachFrame = useCallback((frame:HTMLIFrameElement|null)=>{frameRef.current=frame;frameReady.current=false;},[]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const xmlRef = useRef(EMPTY_TEMPLATE('未命名流程图'));
   const nameRef = useRef(name);
@@ -134,10 +138,10 @@ export default function Drawio() {
     setCanvasKey(v=>v+1);
     xmlRef.current=xml;pendingXml.current=null;
     if(native!==null){setReady(true);return;}
-    if(!wasNative&&ready&&frameRef.current)post({action:'load',xml,title,autosave:1});
+    if(!wasNative&&frameReady.current&&frameRef.current)post({action:'load',xml,title,autosave:1});
     else {setReady(false);pendingXml.current=xml;}
-  },[post,ready]);
-  const loadXml=useCallback((xml:string,title:string)=>{switchEngine(xml,title);setDirty(false)},[switchEngine]);
+  },[post]);
+  const loadXml=useCallback((xml:string,title:string)=>{switchEngine(xml,title,nativeRef.current===null);setDirty(false)},[switchEngine]);
   const changeGraph=(next:Diagram)=>{
     nativeRef.current=next;
     setNativeGraph(next);xmlRef.current=toDiagramXml(next,nameRef.current);setDirty(true);
@@ -205,9 +209,9 @@ export default function Drawio() {
   const changeEngine=async()=>{
     try {
       const xml=await ensureXml();
-      if(nativeRef.current!==null){switchEngine(xml,nameRef.current,true);message.info('复杂图形兼容编辑器已打开，原文件保持不变');}
-      else if(readNativeXml(xml)){switchEngine(xml,nameRef.current);message.success('已返回原生画布');}
-      else message.warning('此文件包含原生编辑器尚不支持的图形或格式，请继续使用兼容编辑器，避免丢失内容。');
+      if(nativeRef.current!==null){switchEngine(xml,nameRef.current,true);message.info('已切换到 draw.io，原文件保持不变');}
+      else if(readNativeXml(xml)){switchEngine(xml,nameRef.current);message.success('已切换到轻量画布');}
+      else message.warning('此文件包含原生编辑器尚不支持的图形或格式，请继续使用 draw.io，避免丢失内容。');
     }catch(e){message.error(errText(e))}
   };
 
@@ -259,10 +263,12 @@ export default function Drawio() {
     }
     try {
       const row = await api.drawing(id);
+      awaitingInitial.current=false;
       setDrawingId(row.id);
       setName(row.name.replace(/\.drawio$/i, ''));
       loadXml(row.content, row.name);
     } catch (e) {
+      awaitingInitial.current=false;
       message.error(`打开失败：${errText(e)}`);
     }
   };
@@ -348,7 +354,9 @@ export default function Drawio() {
       }
       if (!msg || typeof msg !== 'object') return;
       if (msg.event === 'init') {
+        frameReady.current=true;
         setReady(true);
+        if(awaitingInitial.current)return;
         const xml = pendingXml.current ?? xmlRef.current;
         pendingXml.current = null;
         post({ action: 'load', xml, title: nameRef.current, autosave: 1 });
@@ -390,7 +398,7 @@ export default function Drawio() {
   const dirtyTag=<Tag color={dirty?'orange':'green'} style={{marginInlineEnd:0}}>{dirty?'未保存':ready?'已就绪':'加载中'}</Tag>;
   const fileLink=lastExport?<Button type="link" size={compact?'small':'middle'} onClick={()=>{const parts=lastExport.split('/');parts.pop();navigate(`/files?source=users&dir=${encodeURIComponent(parts.join('/'))}&focus=${encodeURIComponent(lastExport)}`)}}>定位导出文件</Button>:null;
   const secondaryActions=<>
-    <Button onClick={()=>invoke(changeEngine)} disabled={!ready}>{nativeGraph!==null?'兼容编辑器':'尝试原生编辑'}</Button>
+    <Button onClick={()=>invoke(changeEngine)} disabled={!ready&&dirty}>{nativeGraph!==null?'切换到 draw.io':'切换到轻量画布'}</Button>
     {nativeGraph!==null&&<Button icon={<DownloadOutlined/>} onClick={()=>invoke(downloadVector)}>SVG 矢量图</Button>}
     <Button aria-label="预览图片" icon={<PictureOutlined/>} loading={previewLoading} onClick={()=>invoke(showPreview)}>预览图片</Button>
     <Button aria-label="导出到个人目录" icon={<DownloadOutlined/>} loading={exportToFiles.isPending} onClick={()=>invoke(()=>exportToFiles.mutate())}>导出到个人目录</Button>
@@ -398,7 +406,7 @@ export default function Drawio() {
       <Button icon={<SyncOutlined/>}>导入图形</Button>
     </Upload>
     <Button icon={<FullscreenOutlined/>} aria-label={fullscreen?'退出全屏':'全屏'} onClick={()=>invoke(toggleFullscreen)}>{fullscreen?'退出全屏':'全屏画布'}</Button>
-    <Button icon={<ExportOutlined/>} aria-label="在新窗口打开 draw.io" href="/apps/drawio/?lang=zh" target="_blank" rel="noreferrer" onClick={()=>setMoreOpen(false)}>兼容编辑器新窗口</Button>
+    <Button icon={<ExportOutlined/>} aria-label="在新窗口打开 draw.io" href="/apps/drawio/?lang=zh" target="_blank" rel="noreferrer" onClick={()=>setMoreOpen(false)}>新窗口打开 draw.io</Button>
   </>;
   const toolbar=compact?<Flex vertical gap={7} style={{width:'100%',minWidth:0}}>
     <Flex align="center" gap={8}>{nameField}{saveButton}</Flex>
@@ -430,9 +438,9 @@ export default function Drawio() {
       )}
       <iframe
         key={src}
-        ref={frameRef}
+        ref={attachFrame}
         src={src}
-        title="复杂图形兼容编辑器"
+        title="draw.io 流程图编辑器"
         style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
         allow="clipboard-read; clipboard-write; fullscreen"
         allowFullScreen
@@ -523,7 +531,7 @@ export default function Drawio() {
     <>
       <PageShell
         title="流程图设计工作台"
-        description={nativeGraph!==null?'原生流程图画布 · 本地编辑节点、连接与实验模板':'复杂图形兼容编辑器 · 保留原有图形格式'}
+        description={nativeGraph!==null?'原生流程图画布 · 本地编辑节点、连接与实验模板':'draw.io 流程图编辑器 · 保留原有图形格式'}
         extra={toolbar}
       >
         <Flex vertical gap={10}>
