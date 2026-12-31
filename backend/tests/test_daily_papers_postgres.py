@@ -18,6 +18,9 @@ pytestmark = pytest.mark.skipif(not DSN, reason="requires the dedicated disposab
 async def test_verified_feed_real_sql(monkeypatch):
     conn=psycopg2.connect(DSN)
     try:
+        with conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        conn.commit()
         migrate.apply(conn)
     finally:
         conn.close()

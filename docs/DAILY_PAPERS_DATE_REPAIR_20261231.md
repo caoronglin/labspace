@@ -5,4 +5,4 @@
 - [OpenAlex 日期筛选](https://help.openalex.org/api/filtering/) 和[排序](https://help.openalex.org/api/sorting/)；[Crossref 官方发布日期过滤](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/)；[Semantic Scholar API](https://api.semanticscholar.org/api-docs/)。可选服务端 `OPENALEX_API_KEY`，不向浏览器暴露；保留无密钥小规模调用与降级。
 - 版本化迁移 0006 只追加字段、索引和抓取状态表；旧记录保留，未验证旧记录不返回到新论文列表。
 - 订阅执行针对用户和主题隔离；候选论文跨同一主题上一周摘要去重，当天多个主题合并显示时也去重；成功空结果、尚未抓取、失败/保留已验证记录分别显示。主动刷新可补充后来收录的文献，失败保留已验证结果。抓取结果和状态在同一事务提交。
-- 日期源及注入响应的回归覆盖高被引历史文献、未知/未来日期、日期排序、DOI 重复、跨账号/主题、空结果及失败重试。CI 增加隔离 PostgreSQL 中实际迁移和 SQL 验证，不接触生产数据库。Cloud 出网直连三源失败，官方契约与隔离真实解析均验证，真实部署环境网络和配额仍须确认。
+- 日期源及注入响应的回归覆盖高被引历史文献、未知/未来日期、日期排序、DOI 重复、跨账号/主题、空结果及失败重试。CI 增加带 pgvector 的隔离 PostgreSQL 中实际迁移和 SQL 验证，不接触生产数据库。实际从实验室用户侧网络请求公开 OpenAlex/Crossref 日期筛选接口，两者均成功返回 2025-10-01 至 2025-10-07 的真实数据，最新为 10-07；未使用真实订阅内容或密钥。生产后台容器的出网和配额仍须确认。
