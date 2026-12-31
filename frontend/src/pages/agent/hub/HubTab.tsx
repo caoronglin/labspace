@@ -58,7 +58,8 @@ function toHubCard(card: AsMcpCard | AsSkillCard): HubCardRow {
 export default function HubTab() {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const { isAdmin } = useAuth();
+  const { isAdmin,isSuperAdmin } = useAuth();
+  const canInstall=isAdmin||isSuperAdmin;
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const [kind, setKind] = useState<'mcp' | 'skill'>('mcp');
@@ -117,14 +118,6 @@ export default function HubTab() {
     onError: (err) => message.error(asErrorText(err)),
   });
 
-  const toggleSkill = useMutation({
-    // AgentScope 2.0.12 只提供 GET/DELETE /skill/{id}（上游对 PATCH 返回 405），
-    // 这里仍然按统一契约发起 PATCH，失败时把上游原因原样告诉用户。
-    mutationFn: (v: { id: string; enabled: boolean }) => asPatch('skill', v.id, { enabled: v.enabled }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: SKILL_KEY }),
-    onError: (err) => message.error(asErrorText(err)),
-  });
-
   const removeMcp = useMutation({
     mutationFn: (id: string) => asDelete('mcp', id),
     onSuccess: () => {
@@ -175,6 +168,7 @@ export default function HubTab() {
       render: (_v, record) => (
         <Switch
           checked={record.enabled}
+          disabled={!canInstall&&!record.enabled}
           aria-label={`切换 MCP ${record.name} 的启用状态`}
           loading={toggleMcp.isPending && toggleMcp.variables?.id === record.id}
           onChange={(checked) => toggleMcp.mutate({ id: record.id, enabled: checked })}
@@ -232,12 +226,7 @@ export default function HubTab() {
       key: 'enabled',
       width: 100,
       render: (_v, record) => (
-        <Switch
-          checked={record.enabled}
-          aria-label={`切换技能 ${record.name} 的启用状态`}
-          loading={toggleSkill.isPending && toggleSkill.variables?.id === record.id}
-          onChange={(checked) => toggleSkill.mutate({ id: record.id, enabled: checked })}
-        />
+        <Tag color={record.enabled?'green':'default'}>{record.enabled?'已安装':'未启用'}</Tag>
       ),
     },
     {
@@ -343,7 +332,7 @@ export default function HubTab() {
                   key: 'actions',
                   width: 110,
                   render: (_v, row) =>
-                    isAdmin ? (
+                    canInstall ? (
                       <Button
                         size="small"
                         icon={<CloudDownloadOutlined />}

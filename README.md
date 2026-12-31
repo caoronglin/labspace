@@ -44,7 +44,7 @@ Web 浏览器 / MyGo 桌面端 (desktop/)
 - **角色与细粒度权限（`/api/me` 下发 `permissions`）**：
   - `lab-superadmin`：系统管理员（备份快照删除 `admin:backups:delete`、运维任务、诊断调试、全局配置）。
   - `lab-admin`：平台管理员（账号、用户组、公告、Agent 配额、只读备份与审计）。
-  - `lab-teacher`：教师（课题资料、组会目录、跨用户只读 Agent 知识库；与管理员职责互不穿透）。
+  - `lab-teacher`：教师（课题资料、组会目录、显式共享的 Agent 知识库只读访问；与管理员职责互不穿透）。
   - `lab-student` / `lab-phd` / `lab-master`：常规科研成员。
 - **CSRF 与服务令牌边界**：全站写接口统一双提交 `labspace_csrf` + `X-CSRF-Token` + `Origin` 白名单（由 `ops/check-permission-matrix.py` 自动化校验）；Go 核心 `X-Lab-Service-Token` 显式拒绝所有用户数据、文件、个人保险箱、知识库与管理前缀。
 
@@ -74,6 +74,7 @@ labspace/
 | [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Ant Design 6 设计令牌、主题与科研简约组件规范 |
 | [SECURITY.md](docs/SECURITY.md) | 威胁面、鉴权边界、自动化权限矩阵与已知风险 |
 | [MODULE_AUDIT.md](docs/MODULE_AUDIT.md) | 全模块审计报告与缺口跟踪 |
+| [NATIVE_CORE_AUDIT_20261231.md](docs/NATIVE_CORE_AUDIT_20261231.md) | 自研业务核心、保留的基础设施与兼容服务边界 |
 | [V2026_12_PLAN.md](docs/V2026_12_PLAN.md) | v2026.12.0 基座收口与权限收紧实施计划 |
 | [CI_CD.md](docs/CI_CD.md) | CI/CD 流水线、打包策略与本地等价校验 |
 | [DEPLOY.md](docs/DEPLOY.md) | 从零部署步骤（rootful Podman 5.4） |

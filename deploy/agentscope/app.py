@@ -84,6 +84,8 @@ from agentscope.tool import ToolBase
 from agentscope.workspace import WorkspaceBase
 
 import lab_access
+from lab_tool_policy import contained, safe_search_pattern
+from lab_portal_boundary import install_portal_boundary
 import lab_mcp_server
 from lab_embedding import (
     EMBED_DIM,
@@ -397,6 +399,24 @@ class LabToolMiddleware(MiddlewareBase):
         """
         tool = input_kwargs.get("tool")
         name = getattr(tool, "name", "") or ""
+        arguments = input_kwargs.get("tool_input") or {}
+        if name in {"Bash", "PowerShell"}:
+            return PermissionDecision(behavior=PermissionBehavior.DENY, message="门户科研助手不提供终端；使用受权限控制的科研工具。")
+        if name in {"Read", "Write", "Edit"}:
+            target = str(arguments.get("file_path") or "")
+            if not os.path.isabs(target) or not contained(self._workdir, target):
+                return PermissionDecision(behavior=PermissionBehavior.DENY, message="文件路径必须位于当前助手工作区。")
+            if name in {"Write", "Edit"} and not self._is_memory_path(arguments):
+                return PermissionDecision(behavior=PermissionBehavior.DENY, message="只允许写入助手自己的记忆文件。")
+        if name in {"Glob", "Grep"}:
+            try:
+                cwd = await tool._backend.getcwd()
+            except Exception:
+                cwd = None
+            target = str(arguments.get("path") or cwd or "")
+            pattern = str(arguments.get("pattern" if name == "Glob" else "glob") or "")
+            if not contained(self._workdir, target, cwd) or not safe_search_pattern(pattern):
+                return PermissionDecision(behavior=PermissionBehavior.DENY, message="搜索范围必须在当前助手工作区内。")
         if name.startswith("mcp__lab__"):
             return PermissionDecision(
                 behavior=PermissionBehavior.ALLOW,
@@ -448,10 +468,7 @@ class LabToolMiddleware(MiddlewareBase):
         if not raw:
             return False
         path = raw if os.path.isabs(raw) else os.path.join(self._workdir, raw)
-        path = os.path.realpath(path)
-        return path == self._memory_dir or path.startswith(
-            self._memory_dir + os.sep,
-        )
+        return contained(self._memory_dir, path) and contained(self._workdir, path)
 
 
 def _memory_middleware(workspace: WorkspaceBase | None) -> MiddlewareBase | None:
@@ -564,6 +581,9 @@ app = create_app(
     skill_hubs=[ClawSkillHub()],
     title="D509 科研助手（AgentScope）",
 )
+
+
+install_portal_boundary(app, os.environ.get("LABSPACE_SESSION_SECRET", ""))
 
 
 @app.get("/healthz", include_in_schema=False)

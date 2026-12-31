@@ -28,8 +28,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from psycopg2.extras import Json
 
-from . import db, magpie_gateway
+from . import db, magpie_gateway, agent_user_api as user_api, audit
 from .config import settings
+from .agentscope_adapter import build_headers as native_headers
 from .security import require_admin, require_csrf, require_user
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
@@ -409,7 +410,7 @@ async def _sync_runtime(
         #
         # 助手服务的 /health **强制要求 X-User-ID**（缺这个头会直接 422），
         # 所以这里必须带上调用者身份，否则管理页永远显示"助手服务返回 422"。
-        headers = {"X-User-ID": user_id} if user_id else {}
+        headers = native_headers(user_id or "__portal_health__")
         try:
             async with httpx.AsyncClient(timeout=8.0) as client:
                 resp = await client.get(f"{settings.agentscope_base}/health", headers=headers)
@@ -582,49 +583,49 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
-def _platform_model() -> dict[str, Any]:
-    """把门户里的模型配置翻译成 AgentScope credential + model 需要的形状。
-
-    管理员在「管理端 → Agent」里配的 provider（base_url / api_key / model）是
-    唯一真源；这里只做字段改名，不维护第二份配置。
-    """
+def _platform_model(requested: str = "") -> dict[str, Any]:
+    """Resolve the selected, enabled platform model without silently routing to a different model."""
     try:
         cfg = get_config()
-    except Exception:  # noqa: BLE001 - 配置读取失败时退回环境默认
+    except Exception:
         cfg = {}
-    providers = cfg.get("providers") or {}
-    default_model = str(cfg.get("default_model") or settings.agent_default_model or "")
-    provider_key = default_model.split("/", 1)[0] if "/" in default_model else ""
-    model_name = default_model.split("/", 1)[1] if "/" in default_model else default_model
-    provider = providers.get(provider_key) or {}
-    # 若启用了 yetone/magpie 模型转发网关，则统一将出站模型请求路由至 Magpie，
-    # 由 Magpie 在本地完成多供应商池化、配额故障转移与隐私脱敏过滤。
+    default = str(cfg.get("default_model") or settings.agent_default_model or "")
+    entries = {str(m.get("id")): m for m in cfg.get("models") or [] if isinstance(m, dict) and m.get("id")}
     magpie_cfg = magpie_gateway.normalize_magpie_config(cfg.get("magpie"))
+    default_route = str(magpie_cfg.get("routing_group") or "") if magpie_cfg.get("enabled") else ""
+    selection = str(requested or default)
+    valid_default = {default, default.split("/", 1)[-1], default_route, str(settings.agent_model_name or "")}
+    if selection in entries and not entries[selection].get("enabled", True):
+        raise HTTPException(403, "该平台模型已停用，请选择其他模型")
+    if requested and selection not in entries and selection not in valid_default:
+        raise HTTPException(403, "该平台模型未在管理员启用名单中")
+    if selection == default_route and default_route:
+        selection = default
+    entry = entries.get(selection) or {}
+    provider_key = str(entry.get("provider") or (selection.split("/", 1)[0] if "/" in selection else ""))
+    model_name = selection.split("/", 1)[-1] or str(settings.agent_model_name or "")
+    providers = cfg.get("providers") or {}
+    provider = dict(providers.get(provider_key) or {})
+    for endpoint in cfg.get("model_endpoints") or []:
+        if not isinstance(endpoint, dict) or endpoint.get("provider") != provider_key:
+            continue
+        if not endpoint.get("enabled", True):
+            raise HTTPException(403, "该平台模型端点已经停用")
+        provider = endpoint
+        break
     if magpie_cfg.get("enabled") and magpie_cfg.get("gateway_url"):
-        routed_model = (
-            magpie_cfg.get("routing_group")
-            or default_model
-            or model_name
-            or settings.agent_model_name
-        )
-        return {
-            "base_url": str(magpie_cfg["gateway_url"]).rstrip("/"),
-            "api_key": str(
-                magpie_cfg.get("gateway_key")
-                or provider.get("api_key")
-                or settings.agent_model_key
-                or ""
-            ),
-            "model": routed_model,
-            "via_magpie": True,
-            "privacy_masking": bool((magpie_cfg.get("privacy_masking") or {}).get("enabled", True)),
-        }
-    # 管理员没配 provider 时回落到环境里的平台凭据（/etc/labspace/agent-model.env）。
-    return {
-        "base_url": str(provider.get("base_url") or settings.agent_model_base or "").rstrip("/"),
-        "api_key": str(provider.get("api_key") or settings.agent_model_key or ""),
-        "model": model_name or default_model or settings.agent_model_name,
-    }
+        routed_model = default_route if default_route and selection in {default, default.split("/", 1)[-1]} else (selection or model_name)
+        return {"base_url": str(magpie_cfg["gateway_url"]).rstrip("/"),
+                "api_key": str(magpie_cfg.get("gateway_key") or provider.get("api_key") or settings.agent_model_key or ""),
+                "model": routed_model, "selection": requested or selection or routed_model, "via_magpie": True,
+                "privacy_masking": bool((magpie_cfg.get("privacy_masking") or {}).get("enabled", True))}
+    if provider.get("api") not in (None, "", "openai-completions"):
+        raise HTTPException(400, "该平台模型需先通过配置的 Magpie 兼容网关接入")
+    base_url = str(provider.get("base_url") or settings.agent_model_base or "").rstrip("/")
+    # Different provider endpoints must not share a mutable native credential.
+    cred_name = "门户平台模型" if not provider_key else f"门户平台模型 · {provider_key}"
+    return {"base_url": base_url, "api_key": str(provider.get("api_key") or settings.agent_model_key or ""),
+            "model": model_name, "selection": requested or selection or model_name, "credential_name": cred_name}
 
 
 # ------------------------------------------------------------------ 用户自建 API
@@ -657,45 +658,46 @@ def _get_user_api(api_id: str, user_sub: str) -> dict[str, Any]:
 
 def _validate_user_api(body: dict[str, Any]) -> tuple[str, str, str, str]:
     label = str(body.get("label") or "").strip()[:80]
-    base_url = str(body.get("base_url") or "").strip().rstrip("/")
-    api_key = str(body.get("api_key") or "").strip()[:512]
+    base_url = user_api.normalize_base(str(body.get("base_url") or ""))
+    api_key = str(body.get("api_key") or "").strip()
+    if len(api_key)>4096 or any(ord(c)<32 or ord(c)==127 for c in api_key):
+        raise HTTPException(400, "API 密钥格式不正确或过长")
     model = str(body.get("model") or "").strip()[:160]
-    if not base_url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="接口地址需以 http:// 或 https:// 开头")
     if not model:
         raise HTTPException(status_code=400, detail="请填写模型名称")
     return label, base_url, api_key, model
 
 
-async def _my_api_credential(user_sub: str, row: dict[str, Any]) -> str:
-    """为用户的自建 API 在 AgentScope 里找到或创建独立 credential。"""
+async def _my_api_credential(user_sub: str, row: dict[str, Any], *, create: bool = True) -> str:
+    """Use an opaque relay credential, including updating existing native credentials in place."""
     from . import agentscope_adapter as adapter
     from . import agentscope_bridge as bridge
 
     api_id = str(row["id"])
-    cache_key = (user_sub, api_id)
-    cached = _MY_API_CREDENTIALS.get(cache_key)
-    if cached:
-        return cached
-    cred_name = f"{MY_API_PREFIX}{api_id}"
+    cred_name = user_api.RELAY_CREDENTIAL_PREFIX + api_id
+    legacy_name = MY_API_PREFIX + api_id
+    target = {"base_url": f"{user_api.RELAY_BASE}/{api_id}", "api_key": user_api.relay_token(user_sub, api_id)}
+    # Native 2.0.12 credential data is nested. Never select a different user's shared record.
+    identities = []
     for item in await adapter.list_credentials(user_sub):
-        if str(item.get("name") or "") == cred_name:
-            cid = str(item.get("credential_id") or item.get("id") or "")
-            if cid:
-                _MY_API_CREDENTIALS[cache_key] = cid
-                return cid
-    cid = await bridge._create_credential(
-        user_sub,
-        {"base_url": row["base_url"], "api_key": row.get("api_key") or ""},
-        name=cred_name,
-    )
+        data = item.get("data") or {}
+        name = str(data.get("name") or item.get("name") or "")
+        if name not in {cred_name, legacy_name} or item.get("user_id") not in (None, user_sub) or item.get("editable") is False:
+            continue
+        cid = str(item.get("credential_id") or item.get("id") or "")
+        if not cid:
+            continue
+        if name != cred_name or data.get("base_url") != target["base_url"] or data.get("api_key") != target["api_key"]:
+            await bridge.update_credential(user_sub, cid, target, cred_name)
+        identities.append(cid)
+    if identities:
+        return identities[0]
+    if not create:
+        return ""
+    cid = await bridge._create_credential(user_sub, target, name=cred_name)
     if not cid:
-        raise RuntimeError("AgentScope 未返回凭据 ID")
-    _MY_API_CREDENTIALS[cache_key] = cid
+        raise RuntimeError("助手服务未返回模型凭据 ID")
     return cid
-
-
-_MY_API_CREDENTIALS: dict[tuple[str, str], str] = {}
 
 
 def _use_agentscope() -> bool:
@@ -838,58 +840,36 @@ def _sandbox_online() -> bool:
         return False
 
 
-async def _ensure_agentscope_session(session_id: str, user: dict[str, Any]) -> str:
-    """确保助手侧存在这个会话；不存在就**迁移**一个出来。
-
-    切换前用 pi 建的会话只存在于门户库，助手侧（AgentScope）没有对应记录，
-    直接发消息会 404。这里在助手侧按同样的标题/模型建一个会话，并把门户库里
-    的会话与消息指针改到新 id —— 用户的历史不丢，只是"接着上一次继续"。
+async def _ensure_agentscope_session(session_id: str, user: dict[str, Any]) -> tuple[str, str]:
+    """Verify the owner's native session and current enabled model before sending.
+    Old local-only history stays readable; never silently replace its session ID.
     """
     from . import agentscope_adapter as adapter
     from . import agentscope_bridge as bridge
-
-    agent_id, model, cred = await bridge.resolved_agent(user["sub"], _platform_model())
-    title = ""
-    rows = db.query(
-        "SELECT title, model FROM labspace.agent_sessions WHERE id=%s AND user_id=%s",
-        (session_id, user["sub"]),
-    )
-    if rows:
-        title = str(rows[0].get("title") or "")
-
-    exists = False
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"{settings.agentscope_base}/sessions/{session_id}/status",
-                params={"agent_id": agent_id},
-                headers={"X-User-ID": user["sub"]},
-            )
-        exists = resp.status_code == 200
-    except httpx.HTTPError:
-        exists = False
-    if exists:
-        return session_id
-
-    created = await adapter.create_session(
-        agent_id,
-        user["sub"],
-        title or "迁移的会话",
-        {
-            "type": "openai_credential",
-            "credential_id": cred,
-            "model": model,
-            "model_class": "openai_chat",
-            "parameters": {},
-        },
-    )
-    new_id = str(created.get("session_id") or created.get("id") or "")
-    if not new_id:
-        raise HTTPException(status_code=502, detail="助手服务未返回会话 ID")
-    # 门户库里改指针：会话行与消息行都要跟着走
-    db.execute("UPDATE labspace.agent_messages SET session_id=%s WHERE session_id=%s", (new_id, session_id))
-    db.execute("UPDATE labspace.agent_sessions SET id=%s WHERE id=%s AND user_id=%s", (new_id, session_id, user["sub"]))
-    return new_id
+    uid = user["sub"]
+    owned = _own_session(session_id, uid)
+    own_model = str(owned.get("model") or "")
+    custom = own_model.startswith(MY_API_PREFIX)
+    if custom:
+        row = _get_user_api(own_model[len(MY_API_PREFIX):], uid)
+        agent_id, _, _ = await bridge.resolved_agent(uid, {}, allow_no_platform=True)
+        cred = await _my_api_credential(uid, row)
+        model = str(row["model"])
+    else:
+        agent_id, model, cred = await bridge.resolved_agent(uid, _platform_model(own_model))
+    if not cred:
+        raise HTTPException(503, "当前模型凭据未配置，请选择其他模型")
+    native = await adapter.list_sessions(agent_id, uid)
+    for item in native.get("sessions", []) if isinstance(native, dict) else native:
+        inner = item.get("session") or item
+        if str(inner.get("id") or "") != session_id:
+            continue
+        configured = (inner.get("config") or {}).get("chat_model_config") or {}
+        # In-place native PATCH preserves messages, memory, knowledge and settings.
+        if configured.get("credential_id") != cred or configured.get("model") != model:
+            await adapter.update_session_model(agent_id, uid, session_id, bridge._model_config(cred, model))
+        return session_id, agent_id
+    raise HTTPException(409, "该历史会话不再存在于助手服务中，历史记录保留，请新建会话")
 
 
 async def _agentscope_delete_session(session_id: str, user_sub: str) -> None:
@@ -897,7 +877,7 @@ async def _agentscope_delete_session(session_id: str, user_sub: str) -> None:
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.delete(
             f"{settings.agentscope_base}/sessions/{session_id}",
-            headers={"X-User-ID": user_sub},
+            headers=native_headers(user_sub),
         )
     if resp.status_code >= 400 and resp.status_code != 404:
         raise RuntimeError(f"助手服务返回 {resp.status_code}")
@@ -910,7 +890,7 @@ async def _agentscope_interrupt(session_id: str, user_sub: str) -> None:
         resp = await client.post(
             f"{settings.agentscope_base}/sessions/{session_id}/interrupt",
             params={"agent_id": agent_id},
-            headers={"X-User-ID": user_sub},
+            headers=native_headers(user_sub),
         )
     if resp.status_code >= 400 and resp.status_code != 404:
         raise RuntimeError(f"助手服务返回 {resp.status_code}")
@@ -920,7 +900,7 @@ async def _agentscope_agent_id(user_sub: str) -> str:
     """取当前用户的助手 id（AgentScope 的 GET /agent/）。"""
     from . import agentscope_bridge as bridge
 
-    agent_id, _model, _cred = await bridge.resolved_agent(user_sub, _platform_model())
+    agent_id, _model, _cred = await bridge.resolved_agent(user_sub, {}, allow_no_platform=True)
     return agent_id
 
 
@@ -936,7 +916,7 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.get(
-                f"{settings.agentscope_base}/health", headers={"X-User-ID": user["sub"]}
+                f"{settings.agentscope_base}/health", headers=native_headers(user["sub"])
             )
         available = resp.status_code == 200
         if not available:
@@ -948,7 +928,10 @@ async def agent_status(user: dict[str, Any] = Depends(require_user)) -> dict[str
         for s in cfg.get("skills") or []
         if isinstance(s, dict) and s.get("enabled", True) and s.get("name")
     ]
-    platform = _platform_model()
+    try:
+        platform = _platform_model()
+    except HTTPException:
+        platform = {}
     raw_magpie = cfg.get("magpie")
     magpie_cfg: dict[str, Any] = raw_magpie if isinstance(raw_magpie, dict) else {}
     raw_pm = magpie_cfg.get("privacy_masking")
@@ -1019,8 +1002,11 @@ async def agent_models(user: dict[str, Any] = Depends(require_user)) -> dict[str
     AgentScope 侧直接用**平台模型配置**：管理员白名单优先，缺省用
     /etc/labspace/agent-model.env 里的那一个。
     """
-    platform = _platform_model()
-    model_name = platform.get("model") or settings.agent_default_model
+    try:
+        platform = _platform_model()
+    except HTTPException:
+        platform = {}
+    model_name = platform.get("model")
     cfg = get_config()
     allowed = {m.get("id"): m for m in (cfg.get("models") or []) if m.get("id")}
     models: list[dict[str, Any]] = []
@@ -1085,15 +1071,19 @@ async def create_session(
         from . import agentscope_adapter as adapter
         from . import agentscope_bridge as bridge
 
-        platform = _platform_model()
+        platform = {} if model.startswith(MY_API_PREFIX) else _platform_model(model)
         my_api_row = None
         if model.startswith(MY_API_PREFIX):
             my_api_row = _get_user_api(model[len(MY_API_PREFIX):], user["sub"])
         try:
-            agent_id, chosen_model, credential_id = await bridge.resolved_agent(user["sub"], platform)
             if my_api_row:
                 credential_id = await _my_api_credential(user["sub"], my_api_row)
+                agent_id, _, _ = await bridge.resolved_agent(user["sub"], platform, allow_no_platform=True)
                 chosen_model = my_api_row["model"]
+            else:
+                agent_id, chosen_model, credential_id = await bridge.resolved_agent(user["sub"], platform)
+                if not credential_id:
+                    raise HTTPException(503, "平台模型未配置，请选择自建 API")
             created = await adapter.create_session(
                 agent_id,
                 user["sub"],
@@ -1114,14 +1104,11 @@ async def create_session(
         if not sid:
             raise HTTPException(status_code=502, detail="助手服务未返回会话 ID")
         # 本地也留一行：权限校验、额度统计、会话列表回退都依赖它。
+        session_model = model if my_api_row else str(platform.get("selection") or chosen_model)
         db.execute(
             "INSERT INTO labspace.agent_sessions(id, user_id, title, model, status, message_count, tokens_in, tokens_out, created_at, updated_at) "
             "VALUES (%s, %s, %s, %s, 'idle', 0, 0, 0, now(), now())",
-            (sid, user["sub"], title or "新会话", chosen_model),
-        )
-        session_model = model if my_api_row else chosen_model
-        db.execute(
-            "UPDATE labspace.agent_sessions SET model=%s WHERE id=%s", (session_model, sid)
+            (sid, user["sub"], title or "新会话", session_model),
         )
         rows = db.query("SELECT * FROM labspace.agent_sessions WHERE id=%s", (sid,))
         session = _session_out(rows[0]) if rows else {"id": sid, "title": title or "新会话", "model": session_model}
@@ -1159,25 +1146,25 @@ async def delete_session(
 
 @router.get("/sessions/{session_id}/messages")
 async def list_messages(session_id: str, user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    _own_session(session_id, user["sub"])
     if _use_agentscope():
         from . import agentscope_adapter as as_adapter
         from . import agentscope_bridge as bridge
+        try:
+            agent_id = await _agentscope_agent_id(user["sub"])
+            async with httpx.AsyncClient(timeout=as_adapter.TIMEOUT) as client:
+                resp = await client.get(
+                    f"{settings.agentscope_base}/sessions/{session_id}/messages",
+                    params={"agent_id": agent_id},
+                    headers=as_adapter.build_headers(user["sub"]),
+                )
+            if resp.status_code == 200:
+                payload = resp.json()
+                items = payload if isinstance(payload, list) else payload.get("messages") or []
+                return {"messages": [bridge.map_message(m) for m in items if isinstance(m, dict)]}
+        except (httpx.HTTPError, RuntimeError):
+            pass
 
-        agent_id, _model, _cred = await bridge.resolved_agent(user["sub"], _platform_model())
-        session_id = await _ensure_agentscope_session(session_id, user)
-        async with httpx.AsyncClient(timeout=as_adapter.TIMEOUT) as client:
-            resp = await client.get(
-                f"{settings.agentscope_base}/sessions/{session_id}/messages",
-                params={"agent_id": agent_id},
-                headers=as_adapter.build_headers(user["sub"]),
-            )
-        if resp.status_code == 404:
-            raise HTTPException(status_code=404, detail="会话不存在或不属于当前用户")
-        if resp.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"读取消息失败（{resp.status_code}）")
-        payload = resp.json()
-        items = payload if isinstance(payload, list) else payload.get("messages") or []
-        return {"messages": [bridge.map_message(m) for m in items if isinstance(m, dict)]}
     _own_session(session_id, user["sub"])
     rows = db.query(
         "SELECT * FROM labspace.agent_messages WHERE session_id=%s ORDER BY created_at ASC LIMIT 200",
@@ -1192,23 +1179,29 @@ async def send_message(
     session_id: str,
     content: str = Query(default=""),
     regenerate: bool = Query(default=False),
+    body: dict[str, Any] = Body(default_factory=dict),
     user: dict[str, Any] = Depends(require_user),
     _: None = Depends(require_csrf),
 ) -> dict[str, Any]:
-    text = (content or "").strip()
+    text = str(body.get("content", content) or "").strip()
+    regenerate = body.get("regenerate", regenerate) is True
+    if len(text.encode("utf-8")) > 65536:
+        raise HTTPException(413, "单条消息超出 64 KiB，请使用文件或知识库引用")
     if not text:
         raise HTTPException(status_code=400, detail="消息内容不能为空")
+    _own_session(session_id, user["sub"])
     _check_quota(user["sub"])
     if _use_agentscope():
         from . import agentscope_adapter as adapter
-        from . import agentscope_bridge as bridge
-
-        agent_id, _model, _cred = await bridge.resolved_agent(user["sub"], _platform_model())
-        session_id = await _ensure_agentscope_session(session_id, user)
+        if regenerate:
+            text = "请重新回答上一条问题，保留原有历史供对照。\n\n" + text
         try:
+            session_id, agent_id = await _ensure_agentscope_session(session_id, user)
             await adapter.chat(session_id, agent_id, user["sub"], text)
+        except httpx.HTTPError:
+            raise HTTPException(503, "助手服务暂不可用，未发送消息") from None
         except RuntimeError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise HTTPException(502, str(exc)) from None
         # 本地留痕：历史回放与额度统计都以它为准。
         # 用统一的 _insert_message —— 它带 user_id（NOT NULL 列），此前这段
         # 自己拼 SQL 漏了 user_id，助手一发消息就 500。
@@ -1265,6 +1258,7 @@ async def submit_hitl(
     """
     if not _use_agentscope():
         raise HTTPException(status_code=400, detail="当前助手不支持 HITL")
+    _own_session(session_id, user["sub"])
     reply_id = str(payload.get("replyId") or "").strip()
     kind = str(payload.get("kind") or "").strip()
     tool_calls = payload.get("toolCalls") or []
@@ -1274,7 +1268,7 @@ async def submit_hitl(
     from . import agentscope_adapter as adapter
     from . import agentscope_bridge as bridge
 
-    agent_id, _model, _cred = await bridge.resolved_agent(user["sub"], _platform_model())
+    agent_id = await _agentscope_agent_id(user["sub"])
 
     if kind == "confirm":
         confirmed = bool(payload.get("approved"))
@@ -1286,7 +1280,7 @@ async def submit_hitl(
                 {
                     "confirmed": confirmed,
                     "tool_call": call,
-                    "rules": call.get("suggested_rules") or [],
+                    "rules": [],
                 }
             )
         event: dict[str, Any] = {
@@ -1369,8 +1363,8 @@ async def stream_session(
         from . import agentscope_adapter as adapter
         from . import agentscope_bridge as bridge
 
-        agent_id, _model, _cred = await bridge.resolved_agent(user["sub"], _platform_model())
-        session_id = await _ensure_agentscope_session(session_id, user)
+        _own_session(session_id, user["sub"])
+        agent_id = await _agentscope_agent_id(user["sub"])
         # 并发流保护沿用同一套槽位：两套后端共用一个上限，切不切换都不放开限制。
         await _acquire_stream_slot(user["sub"])
 
@@ -1553,8 +1547,9 @@ async def create_my_api(
     db.execute(
         "INSERT INTO labspace.agent_user_apis(id, user_id, label, base_url, api_key, model) "
         "VALUES (%s, %s, %s, %s, %s, %s)",
-        (api_id, user["sub"], label, base_url, api_key, model),
+        (api_id, user["sub"], label, base_url, user_api.seal_key(api_key, user["sub"], api_id), model),
     )
+    audit.record(str(user["sub"]), "agent.my_api.save", api_id, {})
     return {"item": _public_user_api(_get_user_api(api_id, user["sub"]))}
 
 
@@ -1567,14 +1562,25 @@ async def update_my_api(
 ) -> dict[str, Any]:
     current = _get_user_api(api_id, user["sub"])
     label, base_url, api_key, model = _validate_user_api({**current, **body, "api_key": body.get("api_key")})
-    if not api_key:
-        api_key = str(current.get("api_key") or "")
+    existing_key = str(current.get("api_key") or "")
+    if body.get("clear_api_key") is True:
+        api_key = ""
+    elif api_key:
+        api_key = user_api.seal_key(api_key, user["sub"], api_id)
+    elif existing_key:
+        if base_url != str(current.get("base_url") or ""):
+            raise HTTPException(400, "修改接口地址时请重新输入密钥，或明确清除旧密钥")
+        api_key = existing_key if existing_key.startswith(user_api.PREFIX) else user_api.seal_key(existing_key, user["sub"], api_id)
+    try:
+        await _my_api_credential(user["sub"], current, create=False)
+    except (httpx.HTTPError, RuntimeError):
+        raise HTTPException(503, "助手服务暂不可用，无法安全更新旧凭据，请稍后重试") from None
     db.execute(
         "UPDATE labspace.agent_user_apis SET label=%s, base_url=%s, api_key=%s, model=%s, updated_at=now() "
         "WHERE id=%s AND user_id=%s",
         (label, base_url, api_key, model, api_id, user["sub"]),
     )
-    _MY_API_CREDENTIALS.pop((user["sub"], api_id), None)
+    audit.record(str(user["sub"]), "agent.my_api.save", api_id, {})
     return {"item": _public_user_api(_get_user_api(api_id, user["sub"]))}
 
 
@@ -1584,11 +1590,16 @@ async def delete_my_api(
     user: dict[str, Any] = Depends(require_user),
     _: None = Depends(require_csrf),
 ) -> dict[str, Any]:
-    _get_user_api(api_id, user["sub"])
+    row = _get_user_api(api_id, user["sub"])
+    # Existing native credentials must no longer point directly at an upstream after deletion.
+    try:
+        await _my_api_credential(user["sub"], row, create=False)
+    except (httpx.HTTPError, RuntimeError):
+        raise HTTPException(503, "助手服务暂不可用，无法安全收回旧凭据，请稍后重试") from None
     db.execute(
         "DELETE FROM labspace.agent_user_apis WHERE id=%s AND user_id=%s", (api_id, user["sub"])
     )
-    _MY_API_CREDENTIALS.pop((user["sub"], api_id), None)
+    audit.record(str(user["sub"]), "agent.my_api.revoke", api_id, {})
     return {"ok": True}
 
 
@@ -1599,29 +1610,58 @@ async def test_my_api(
     _: None = Depends(require_csrf),
 ) -> dict[str, Any]:
     row = _get_user_api(api_id, user["sub"])
-    headers = {"Content-Type": "application/json"}
-    if row.get("api_key"):
-        headers["Authorization"] = f"Bearer {row['api_key']}"
-    payload = {
-        "model": row["model"],
-        "messages": [{"role": "user", "content": "Reply with OK only."}],
-        "max_tokens": 16,
-        "temperature": 0,
-    }
-    started = time.time()
+    payload = {"model": row["model"], "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 16}
+    started = time.monotonic()
+    response = await user_api.forward(row, payload, testing=True)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
-            resp = await client.post(f"{row['base_url']}/chat/completions", json=payload, headers=headers)
-        if resp.status_code >= 400:
-            raise HTTPException(status_code=502, detail=f"接口返回 HTTP {resp.status_code}：{resp.text[:180]}")
-        data = resp.json()
-        choices = data.get("choices") or []
-        reply = (choices[0].get("message") or {}).get("content") if choices else ""
-        return {"ok": True, "reply": str(reply or "")[:80], "elapsed": round(time.time() - started, 2)}
-    except HTTPException:
-        raise
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"连接失败：{type(exc).__name__}") from exc
+        result = json.loads(response.body)
+        if not isinstance(result.get("choices"), list) or not result["choices"]:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(502, "接口响应不符合 OpenAI Chat Completions 契约") from None
+    # Do not echo arbitrary upstream response or credentials.
+    return {"ok": True, "reply": "模型响应格式正常", "elapsed": round(time.monotonic() - started, 2)}
+
+
+@router.post("/internal/model-relay/{api_id}/chat/completions", include_in_schema=False)
+async def internal_model_relay(request: Request, row: dict[str, Any] = Depends(user_api.require_model_relay)):
+    """Only native scoped bearer credentials are accepted; cookie authentication is not used."""
+    payload = await user_api.request_payload(request)
+    return await user_api.forward(row, payload)
+
+
+@router.get("/internal/share-role", include_in_schema=False)
+async def own_agent_share_role(user: dict[str, Any] = Depends(require_user)):
+    """Authoritative live role for native knowledge sharing, never trust minted role claims."""
+    from . import accounts
+    rows = await asyncio.to_thread(accounts._query, 'SELECT groups FROM public."user" WHERE owner=%s AND id=%s AND is_deleted=false AND is_forbidden=false', (accounts.OWNER, user["sub"]))
+    return {"roles": accounts.groups_of(rows[0]) if rows else []}
+
+
+@router.get("/preferences")
+async def own_agent_preferences(user: dict[str, Any] = Depends(require_user)):
+    from . import agentscope_bridge as bridge
+    record = await bridge.own_agent_record(user["sub"])
+    if not record:
+        return {"name": "D509 科研助手", "system_prompt": "", "configured": False}
+    data = record.get("data") or {}
+    return {"name": data.get("name") or "D509 科研助手", "system_prompt": data.get("system_prompt") or "", "configured": True}
+
+
+@router.put("/preferences")
+async def update_agent_preferences(body: dict[str, Any] = Body(...), user: dict[str, Any] = Depends(require_user), _: None = Depends(require_csrf)):
+    from . import agentscope_bridge as bridge
+    name = str(body.get("name") or "").strip()
+    prompt = str(body.get("system_prompt") or "").strip()
+    if not name or len(name) > 80 or len(prompt) > 12000:
+        raise HTTPException(400, "助手名称必填（80 字以内），提示词最多 12000 字")
+    try:
+        aid, _, _ = await bridge.resolved_agent(user["sub"], {}, allow_no_platform=True)
+        await bridge.update_own_agent(user["sub"], aid, name, prompt)
+    except (httpx.HTTPError, RuntimeError):
+        raise HTTPException(502, "助手设置保存失败，请稍后重试") from None
+    audit.record(str(user["sub"]), "agent.preferences", aid, {"updated": True})
+    return {"name": name, "system_prompt": prompt, "configured": True}
 
 
 # ------------------------------------------------------------------ 管理
@@ -1780,7 +1820,7 @@ async def admin_skills(user: dict[str, Any] = Depends(require_admin)) -> dict[st
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.get(
-                f"{settings.agentscope_base}/skill", headers={"X-User-ID": user["sub"]}
+                f"{settings.agentscope_base}/skill", headers=native_headers(user["sub"])
             )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"助手服务不可达：{type(exc).__name__}") from exc

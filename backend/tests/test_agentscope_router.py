@@ -90,6 +90,12 @@ def cookies() -> dict[str, str]:
     return {"labspace_session": token, settings.csrf_cookie: CSRF}
 
 
+@pytest.fixture()
+def admin_cookies():
+    token = jwt.encode({"sub": SUB, "roles": ["lab-admin"], "exp": int(time.time()) + 3600}, settings.session_secret, algorithm="HS256")
+    return {"labspace_session": token, settings.csrf_cookie: CSRF}
+
+
 def write_headers() -> dict[str, str]:
     return {"X-CSRF-Token": CSRF, "Origin": settings.allowed_origins[0]}
 
@@ -236,11 +242,11 @@ def test_post_requires_csrf(client: TestClient, cookies: dict[str, str], upstrea
 
 
 def test_post_forwards_body_to_group_root(
-    client: TestClient, cookies: dict[str, str], upstream: Upstream
+    client: TestClient, admin_cookies: dict[str, str], upstream: Upstream
 ) -> None:
     resp = client.post(
         "/api/agent/as/sessions",
-        cookies=cookies,
+        cookies=admin_cookies,
         headers=write_headers(),
         json={"name": "新会话"},
     )
@@ -253,10 +259,10 @@ def test_post_forwards_body_to_group_root(
     assert sent.headers["X-User-ID"] == SUB
 
 
-def test_patch_and_delete_are_forwarded(client: TestClient, cookies: dict[str, str], upstream: Upstream) -> None:
+def test_patch_and_delete_are_forwarded(client: TestClient, admin_cookies: dict[str, str], upstream: Upstream) -> None:
     resp = client.patch(
         "/api/agent/as/sessions/s1",
-        cookies=cookies,
+        cookies=admin_cookies,
         headers=write_headers(),
         json={"name": "改名"},
     )
@@ -264,7 +270,7 @@ def test_patch_and_delete_are_forwarded(client: TestClient, cookies: dict[str, s
     assert upstream.requests[0].method == "PATCH"
     assert upstream.requests[0].url.path == "/sessions/s1"
 
-    resp = client.delete("/api/agent/as/sessions/s1", cookies=cookies, headers=write_headers())
+    resp = client.delete("/api/agent/as/sessions/s1", cookies=admin_cookies, headers=write_headers())
     assert resp.status_code == 200, resp.text
     assert upstream.requests[1].method == "DELETE"
     assert upstream.requests[1].url.path == "/sessions/s1"
@@ -296,3 +302,20 @@ def test_raw_stream_forwards_agentscope_events(
     assert sent.url.params["agent_id"] == "a1"
     assert sent.headers["X-User-ID"] == SUB
     assert sent.headers["accept"] == "text/event-stream"
+
+
+def test_native_credentials_are_redacted_and_direct_writes_denied(client, cookies, admin_cookies, upstream):
+    upstream.payload = {"credentials": [
+        {"id": "p", "user_id": SUB, "data": {"name": "门户平台模型", "type": "openai_credential", "api_key": "SECRET", "base_url": "https://private.example/v1"}},
+        {"id": "legacy", "data": {"name": "myapi:old", "api_key": "OLD"}},
+        {"id": "relay", "data": {"name": "portal-myapi-v2:123", "api_key": "RELAY", "type": "openai_credential"}},
+    ]}
+    result = client.get("/api/agent/as/credential", cookies=cookies)
+    assert result.status_code == 200 and [r["id"] for r in result.json()["credentials"]] == ["p", "relay"]
+    assert all(secret not in result.text for secret in ("SECRET", "OLD", "RELAY", "private.example"))
+    before=len(upstream.requests)
+    assert client.post("/api/agent/as/credential", cookies=admin_cookies, headers=write_headers(), json={"data": {"api_key":"attacker"}}).status_code == 403
+    assert client.post("/api/agent/as/sessions", cookies=cookies, headers=write_headers(), json={"name":"bypass quota"}).status_code == 403
+    assert client.patch("/api/agent/as/sessions/s1", cookies=admin_cookies, headers=write_headers(), json={"cwd":"/etc"}).status_code == 403
+    assert client.post("/api/agent/as/hub/mcp/a/cards/b/install", cookies=cookies, headers=write_headers(), json={}).status_code == 403
+    assert len(upstream.requests) == before

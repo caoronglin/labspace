@@ -419,7 +419,8 @@ export function useAgentChat() {
     const assistantId = `local-assistant-${Date.now()}`;
     const next: LocalMessage[] = [
       ...displayMessages,
-      { id: assistantId, role: 'assistant', content: '', created_at: new Date().toISOString(), streaming: true },
+      {id:`local-retry-${Date.now()}`,role:'user',content:'请重新回答上一条问题，保留原有历史供对照。\n\n'+lastUser.content,created_at:new Date().toISOString()},
+      { id: assistantId, role: 'assistant' , content: '', created_at: new Date().toISOString(), streaming: true },
     ];
     setLocalSessionId(activeId);
     setLocalMessages(next);

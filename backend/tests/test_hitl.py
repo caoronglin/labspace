@@ -34,8 +34,9 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
 
     monkeypatch.setattr(agent_mod, "_use_agentscope", lambda: True)
+    monkeypatch.setattr(agent_mod, "_own_session", lambda sid, uid: {"id": sid, "user_id": uid})
 
-    async def fake_resolved_agent(user_id: str, platform: Any) -> tuple[str, str, str]:
+    async def fake_resolved_agent(user_id: str, platform: Any, **kwargs) -> tuple[str, str, str]:
         return "agent-1", "model-1", "cred-1"
 
     async def fake_submit_event(session_id: str, agent_id: str, user_id: str, event: dict[str, Any]) -> None:

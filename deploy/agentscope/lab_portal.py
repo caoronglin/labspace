@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from lab_identity import mint_session_jwt
+from lab_portal_boundary import signed_headers
 
 
 def _clamp(value: Any, default: int, hi: int) -> int:
@@ -117,6 +119,11 @@ class PortalClient:
         Returns:
             成功时是门户返回的 JSON；失败时是 ``{"error", "retryable"}``。
         """
+        headers = self._headers(user_id)
+        if url.startswith(AGENTSCOPE_BASE + "/"):
+            if not user_id or not self.session_secret:
+                return error("缺少经过核验的助手身份")
+            headers = {"Accept": "application/json", **signed_headers(user_id, self.session_secret)}
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.request(
@@ -124,7 +131,7 @@ class PortalClient:
                     url,
                     params=params,
                     json=json_body,
-                    headers=self._headers(user_id),
+                    headers=headers,
                 )
         except httpx.TimeoutException:
             return error(f"门户接口超时（{timeout:.0f}s 内没回），可以稍后再试", retryable=True)
@@ -327,6 +334,8 @@ class PortalClient:
         self, knowledge_base_id: str, query: str, top_k: int = 5, user_id: str | None = None
     ) -> dict[str, Any]:
         """在某个知识库里做语义检索（走 AgentScope 自己的 RAG 检索端点）。"""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",knowledge_base_id):
+            return error("无效的知识库 ID")
         return await self._request(
             "POST",
             f"{AGENTSCOPE_BASE}/knowledge_bases/{knowledge_base_id}/search",

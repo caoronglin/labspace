@@ -60,7 +60,12 @@ def build_headers(
     AgentScope 会按普通响应处理，增量事件不会被推出来（实测：只能收到
     ready 与最后的 done）。
     """
-    headers = {"X-User-ID": user_sub, "Accept": accept}
+    import hashlib
+    import hmac
+    import time
+    stamp = str(int(time.time()))
+    proof = hmac.new(settings.session_secret.encode(), f"labspace-native-v1\0{user_sub}\0{stamp}".encode(), hashlib.sha256).hexdigest()
+    headers = {"X-User-ID": user_sub, "X-Lab-Portal-Proof": stamp + "." + proof, "Accept": accept}
     if json_body:
         headers["Content-Type"] = "application/json"
     return headers
@@ -338,7 +343,20 @@ async def list_credentials(user_sub: str) -> list[dict[str, Any]]:
     async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
         resp = await client.get(f"{settings.agentscope_base}/credential/", headers=build_headers(user_sub))
     if resp.status_code >= 400:
-        return []
+        raise RuntimeError(f"读取模型凭据失败（{resp.status_code}）")
     payload = resp.json()
     items = payload if isinstance(payload, list) else payload.get("credentials") or payload.get("items") or []
     return [i for i in items if isinstance(i, dict)]
+
+
+async def update_session_model(agent_id: str, user_sub: str, session_id: str, model: dict[str, Any]) -> None:
+    # AgentScope 2.0.12 UpdateSessionRequest leaves all unspecified fields intact.
+    async with httpx.AsyncClient(timeout=RPC_TIMEOUT) as client:
+        response = await client.patch(f"{settings.agentscope_base}/sessions/{session_id}",
+                                      params={"agent_id": agent_id}, headers=build_headers(user_sub),
+                                      json={"chat_model_config": model, "fallback_chat_model_config": None})
+    if response.status_code == 409:
+        from fastapi import HTTPException
+        raise HTTPException(409, "当前会话正在生成，请结束后重试模型配置更新")
+    if response.status_code >= 400:
+        raise RuntimeError(f"更新会话模型失败（{response.status_code}）")
