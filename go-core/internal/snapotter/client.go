@@ -34,6 +34,9 @@ const DefaultBaseURL = "http://lab-snapotter:1349"
 // DefaultMaxUpload is the per-request upload ceiling (200 MiB).
 const DefaultMaxUpload = 200 << 20
 
+// DefaultMaxDownload rejects oversized or truncated results (200 MiB).
+const DefaultMaxDownload = 200 << 20
+
 // Config wires the proxy.
 type Config struct {
 	// BaseURL is SNAPPOTTER_BASE_URL.
@@ -43,7 +46,8 @@ type Config struct {
 	// Timeout applies to long-running processing calls.
 	Timeout time.Duration
 	// MaxUpload is the upload ceiling in bytes.
-	MaxUpload int64
+	MaxUpload   int64
+	MaxDownload int64
 	// Now is injected by tests.
 	Now func() time.Time
 }
@@ -71,6 +75,9 @@ func New(cfg Config) *Client {
 	}
 	if cfg.MaxUpload <= 0 {
 		cfg.MaxUpload = DefaultMaxUpload
+	}
+	if cfg.MaxDownload <= 0 {
+		cfg.MaxDownload = DefaultMaxDownload
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -124,7 +131,7 @@ func (c *Client) Probe(ctx context.Context) (bool, string) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	return resp.StatusCode < 500, fmt.Sprintf("HTTP %d", resp.StatusCode)
+	return resp.StatusCode >= 200 && resp.StatusCode < 300, fmt.Sprintf("HTTP %d", resp.StatusCode)
 }
 
 // Catalog returns the tool catalogue, refreshing it when the TTL expires.
@@ -407,6 +414,19 @@ func ResolveDownload(raw, baseURL string) (string, error) {
 	if raw == "" {
 		return "", errors.New("下载地址为空")
 	}
+	parsed, parseErr := url.Parse(raw)
+	if parseErr != nil || parsed == nil {
+		return "", errors.New("下载地址无法解析")
+	}
+	decoded := parsed.Path
+	if strings.ContainsAny(decoded, "\\%") || strings.ContainsAny(decoded, "\x00\r\n") {
+		return "", errors.New("下载路径非法")
+	}
+	for _, part := range strings.Split(decoded, "/") {
+		if part == "." || part == ".." {
+			return "", errors.New("下载路径非法")
+		}
+	}
 	if !schemeRe.MatchString(raw) {
 		// Relative form (possibly protocol-relative: //host/path).
 		if strings.HasPrefix(raw, "//") {
@@ -476,12 +496,15 @@ func (c *Client) Download(ctx context.Context, raw string) ([]byte, string, stri
 		return nil, "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, "", "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<30))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, c.cfg.MaxDownload+1))
 	if err != nil {
 		return nil, "", "", err
+	}
+	if int64(len(body)) > c.cfg.MaxDownload {
+		return nil, "", "", errors.New("结果文件超过下载上限")
 	}
 	name := "snapotter-result.bin"
 	if disp := resp.Header.Get("Content-Disposition"); strings.Contains(disp, "filename=") {

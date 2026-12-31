@@ -39,6 +39,7 @@ export default function ToolFieldInput({
   if (field.kind === 'textarea') {
     return (
       <Input.TextArea
+        aria-label={field.label}
         rows={6}
         value={String(value ?? '')}
         placeholder={field.placeholder}
@@ -56,7 +57,7 @@ export default function ToolFieldInput({
         aria-label={field.label ?? field.name}
         placeholder={field.placeholder}
         onChange={(v) => onChange(v ?? undefined)}
-        style={{ width: 200 }}
+        style={{ width:'100%',maxWidth:260 }}
       />
     );
   }
@@ -66,17 +67,18 @@ export default function ToolFieldInput({
         value={value as string | number | undefined}
         options={field.options}
         onChange={(v) => onChange(v)}
-        style={{ width: 240 }}
+        style={{ width:'100%',maxWidth:360 }}
         aria-label={field.label ?? field.name}
       />
     );
   }
   if (field.kind === 'switch') {
-    return <Switch checked={Boolean(value)} onChange={(v) => onChange(v)} />;
+    return <Switch aria-label={field.label} checked={Boolean(value)} onChange={(v) => onChange(v)} />;
   }
   // text / list：都只是一行自由文本，list 在提交时按逗号/换行拆成数组
   return (
     <Input
+      aria-label={field.label}
       value={String(value ?? '')}
       placeholder={field.placeholder}
       onChange={(e) => onChange(e.target.value)}

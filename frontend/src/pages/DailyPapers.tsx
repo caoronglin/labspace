@@ -28,6 +28,7 @@ import { handoffToAgent } from '../utils/agentHandoff';
 import DailySubsCard from './DailySubsCard';
 
 /** 文献源徽标文案：后端 source 取值就是这几个小写串。 */
+const labToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const SOURCE_LABELS: Record<string, string> = {
   openalex: 'OpenAlex',
   semanticscholar: 'Semantic Scholar',
@@ -177,7 +178,7 @@ function PaperItem({ paper }: { paper: DailyPaper }) {
 }
 
 export default function DailyPapers({ embedded = false }: { embedded?: boolean } = {}) {
-  const [day, setDay] = useState<Dayjs>(dayjs());
+  const [day, setDay] = useState<Dayjs>(()=>dayjs(labToday()));
   const [topicInput, setTopicInput] = useState('');
   const [topic, setTopic] = useState('');
   const [page, setPage] = useState(1);
@@ -199,6 +200,8 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
     retry: false,
   });
 
+  const runAll=useMutation({mutationFn:api.dailySubRun,onSuccess:()=>{setTopic('');setTopicInput('');setNote(null);setPage(1);void qc.invalidateQueries({queryKey:['daily-papers']});void qc.invalidateQueries({queryKey:['daily-subs']});}});
+  const eligibleCount=subscriptions.data?.subscriptions.filter(s=>s.enabled).length??0;
   const refresh = useMutation({
     mutationFn: () => api.dailyPapersRefresh({ day: dayStr, topic: topicKey }),
     onSuccess: (result) => {
@@ -248,7 +251,7 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
                 setPage(1);
               }}
               format="YYYY-MM-DD"
-              disabledDate={d=>d.isAfter(dayjs(),'day')}
+              disabledDate={d=>d.isAfter(dayjs(labToday()),'day')}
               allowClear={false}
               style={{ width: '100%' }}
             />
@@ -265,16 +268,16 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
           <Col xs={24} md={6}>
             <Space wrap>
               <Button onClick={applyTopic}>查询</Button>
-              <Tooltip title={topicKey ? `抓取 ${dayStr} 的「${topicKey}」` : '请先填写主题'}>
+              <Tooltip title={topicKey ? `抓取 ${dayStr} 的「${topicKey}」` : dayStr===labToday()?'同步本人全部已启用订阅':'查询历史日期时请指定主题'}>
                 <span>
                   <Button
                     type="primary"
                     icon={<ReloadOutlined />}
-                    loading={refresh.isPending}
-                    disabled={!topicKey}
-                    onClick={() => refresh.mutate()}
+                    loading={refresh.isPending||runAll.isPending}
+                    disabled={!topicKey&&(eligibleCount===0||dayStr!==labToday())}
+                    onClick={() => topicKey?refresh.mutate():runAll.mutate()}
                   >
-                    立即抓取
+                    {topicKey?'抓取当前主题':'抓取全部订阅'}
                   </Button>
                 </span>
               </Tooltip>
@@ -286,6 +289,8 @@ export default function DailyPapers({ embedded = false }: { embedded?: boolean }
         </Typography.Text>
       </Card>
 
+      {runAll.isSuccess&&<Alert showIcon type={runAll.data.failed?'warning':'success'} title={`订阅同步完成：${runAll.data.done} 个成功，${runAll.data.failed} 个失败`} description={runAll.data.failed?'可在订阅设置中查看各主题状态。':undefined}/>}
+      {runAll.isError&&<Alert showIcon type="error" title="订阅同步失败" description={runAll.error.message}/>}
       {refresh.isError ? (
         <Alert
           type="error"

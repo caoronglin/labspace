@@ -26,6 +26,9 @@ func TestResolveDownload(t *testing.T) {
 		{"http://169.254.169.254/latest/meta-data/", "", true},
 		{"http://evil.example/api/v1/x", "", true},
 		{"//evil.example/x", "", true},
+		{"/api/v1/files/%2e%2e/x", "", true},
+		{"/api/v1/files/%5cx", "", true},
+		{"/api/v1/files/../x", "", true},
 		{"file:///etc/passwd", "", true},
 		{"", "", true},
 	}
@@ -199,5 +202,34 @@ func TestDownloadRejectsForeignHost(t *testing.T) {
 	c := New(Config{BaseURL: "http://lab-snapotter:1349"})
 	if _, _, _, err := c.Download(context.Background(), "http://169.254.169.254/x"); err == nil {
 		t.Fatal("expected SSRF rejection")
+	}
+}
+
+func TestHandlerGrantsOnlyDeclaredResultsToOwner(t *testing.T) {
+	h := &Handler{Client: New(Config{})}
+	h.remember("fixture-A", map[string]any{"jobId": "fixture-job", "result": map[string]any{
+		"downloadUrl": "/api/v1/files/fixture.pdf", "metadata": map[string]any{"url": "/api/v1/files/private.pdf"},
+	}})
+	if !h.owns("fixture-A", "fixture-job", true) || h.owns("fixture-B", "fixture-job", true) {
+		t.Fatal("job owner isolation")
+	}
+	if !h.owns("fixture-A", "/api/v1/files/fixture.pdf", false) || h.owns("fixture-B", "/api/v1/files/fixture.pdf", false) || h.owns("fixture-A", "/api/v1/files/private.pdf", false) {
+		t.Fatal("download grant boundary")
+	}
+}
+func TestRejectOversizeAndRedirectResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "redirect") {
+			http.Redirect(w, r, "/api/v1/files/a", 302)
+			return
+		}
+		_, _ = io.WriteString(w, "123456789")
+	}))
+	defer srv.Close()
+	c := New(Config{BaseURL: srv.URL, MaxDownload: 8})
+	for _, path := range []string{"/api/v1/files/a", "/api/v1/files/redirect"} {
+		if body, _, _, err := c.Download(context.Background(), path); err == nil || body != nil {
+			t.Fatalf("expected rejection %q: %v", path, err)
+		}
 	}
 }

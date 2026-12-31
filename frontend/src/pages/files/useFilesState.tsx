@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { App, Empty, Space } from 'antd';
 import { FolderOpenOutlined, TeamOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,16 +20,39 @@ export function useFilesState() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [urlParams, setUrlParams] = useSearchParams();
-  const [source, setSource] = useState(() => urlParams.get('source') || 'users');
-  const [dir, setDir] = useState(() => urlParams.get('dir') || '');
-  const [q, setQ] = useState(() => urlParams.get('q') || '');
-  const [sortKey, setSortKey] = useState<FileSortKey>(() => {
-    const raw = urlParams.get('sort') as FileSortKey | null;
-    return raw && SORT_KEYS.includes(raw) ? raw : 'name';
-  });
-  const [order, setOrder] = useState<'asc' | 'desc'>(() =>
-    urlParams.get('order') === 'desc' ? 'desc' : 'asc'
-  );
+  // The router location is the single source of truth for file navigation.
+  // An Activity-hidden page can reappear with a new deep link; mirroring
+  // seven URL fields into local state caused stale effects to overwrite that
+  // link or a newly selected view. Coalesce related setter calls in one
+  // event into a single replacement navigation.
+  const latestParams=useRef(urlParams);
+  latestParams.current=urlParams;
+  const pending=useRef<URLSearchParams|null>(null);
+  function changeParam(key:string,value:string){
+    const existed=Boolean(pending.current);
+    const next=pending.current??new URLSearchParams(latestParams.current);
+    if(value)next.set(key,value);else next.delete(key);
+    pending.current=next;
+    if(existed)return;
+    queueMicrotask(()=>{
+      const draft=pending.current;pending.current=null;
+      if(!draft||draft.toString()===latestParams.current.toString())return;
+      // A suspended workspace never steals navigation from the active one.
+      if(window.location.pathname.replace(/\/$/,'')!=='/files')return;
+      setUrlParams(draft,{replace:true});
+    });
+  }
+  const source=urlParams.get('source')||'users';
+  const dir=urlParams.get('dir')||'';
+  const q=urlParams.get('q')||'';
+  const rawSort=urlParams.get('sort') as FileSortKey|null;
+  const sortKey:FileSortKey=rawSort&&SORT_KEYS.includes(rawSort)?rawSort:'name';
+  const order:'asc'|'desc'=urlParams.get('order')==='desc'?'desc':'asc';
+  const setSource=(value:string)=>changeParam('source',value);
+  const setDir=(value:string)=>changeParam('dir',value);
+  const setQ=(value:string)=>changeParam('q',value);
+  const setSortKey=(value:FileSortKey)=>changeParam('sort',value==='name'?'':value);
+  const setOrder=(value:'asc'|'desc')=>changeParam('order',value==='asc'?'':value);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [nativePreview, setNativePreview] = useState(false);
   const [officeTarget, setOfficeTarget] = useState<{ entry: FileEntry; mode: 'edit' | 'present' } | null>(null);
@@ -51,9 +74,8 @@ export function useFilesState() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditAction, setAuditAction] = useState<'all' | 'preview' | 'download'>('all');
-  const [personalScope, setPersonalScope] = useState<'mine' | 'shared'>(() =>
-    urlParams.get('scope') === 'shared' ? 'shared' : 'mine',
-  );
+  const personalScope:'mine'|'shared'=urlParams.get('scope')==='shared'?'shared':'mine';
+  const setPersonalScope=(value:'mine'|'shared')=>changeParam('scope',value==='shared'?'shared':'');
   const [shareTarget, setShareTarget] = useState<FileEntry | null>(null);
   const [sharePicks, setSharePicks] = useState<string[]>([]);
   // 「允许对方编辑」：共享默认只读，只有 owner 显式勾选才带上写权限。
@@ -62,15 +84,10 @@ export function useFilesState() {
   const [manageOpen, setManageOpen] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Key[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<'list' | 'grid' | 'details' | 'timeline'>(() => {
-    const raw = urlParams.get('view');
-    if (raw === 'list' || raw === 'grid' || raw === 'details' || raw === 'timeline') return raw;
-    // 没有 URL 指定视图时，按存储用途给默认建议（见 recommendedView）。
-    return recommendedView(urlParams.get('source') || 'users');
-  });
-  // 用户手动切过视图后就不再自动跟随存储用途的推荐（URL 指定视图也算手动）。
+  const rawView=urlParams.get('view');
+  const viewMode:'list'|'grid'|'details'|'timeline'=rawView==='list'||rawView==='grid'||rawView==='details'||rawView==='timeline'?rawView:recommendedView(source);
+  const setViewMode=(value:typeof viewMode)=>changeParam('view',value);
   const [viewPage,setViewPage]=useState(1);
-  const [viewPinned, setViewPinned] = useState(() => ['list','grid','details','timeline'].includes(urlParams.get('view') ?? ''));
   // 在线编辑（纯文本）：行菜单点「在线编辑」打开。
   const [textEditTarget, setTextEditTarget] = useState<FileEntry | null>(null);
   /**
@@ -87,38 +104,9 @@ export function useFilesState() {
   }, [source, dir, q, personalScope]);
   useEffect(()=>setViewPage(1),[viewMode,sortKey,order]);
 
-  // 将当前文件源/目录/检索/视图写回 URL：刷新或分享链接后仍停在同一个位置，
-  // 不会出现“上传到个人文件后一刷新又回到公共资料、看起来文件丢了”的悖论。
-  useEffect(() => {
-    const next = new URLSearchParams(urlParams);
-    if (source && source !== 'public') next.set('source', source);
-    else next.delete('source');
-    if (dir) next.set('dir', dir);
-    else next.delete('dir');
-    if (q) next.set('q', q);
-    else next.delete('q');
-    if (sortKey !== 'name') next.set('sort', sortKey);
-    else next.delete('sort');
-    if (order !== 'asc') next.set('order', order);
-    else next.delete('order');
-    if (viewPinned) next.set('view', viewMode);
-    else next.delete('view');
-    if (personalScope === 'shared') next.set('scope', 'shared');
-    else next.delete('scope');
-    if (next.toString() !== urlParams.toString()) {
-      setUrlParams(next, { replace: true });
-    }
-  }, [source, dir, q, sortKey, order, viewMode, viewPinned, personalScope, urlParams, setUrlParams]);
-
   useEffect(() => {
     setNativePreview(false);
   }, [previewId]);
-
-  // 切换存储源时自动套用该用途的推荐视图（用户手动选过就不再打扰）。
-  useEffect(() => {
-    if (viewPinned) return;
-    setViewMode(recommendedView(source));
-  }, [source, viewPinned]);
 
   const sources = useQuery({ queryKey: ['file-sources'], queryFn: api.fileSources, staleTime: 60_000 });
   /**
@@ -280,11 +268,6 @@ export function useFilesState() {
   });
   const scopeRoot = isPersonal ? (isSharedView ? '' : homePath) : '';
 
-  useEffect(() => {
-    if (!isPersonal || isSharedView || dir || !homePath) return;
-    setDir(homePath);
-  }, [isPersonal, isSharedView, dir, homePath]);
-
   // 当前视图可见的条目：我的文件只保留本人主目录，共享给我只保留他人共享的子树。
   const viewEntries = useMemo(() => {
     if (!isPersonal) return entries;
@@ -298,7 +281,8 @@ export function useFilesState() {
     return entries.filter((e) => e.path === homePath || e.path.startsWith(prefix));
   }, [entries, isPersonal, isSharedView, sharedRoots, homePath]);
 
-  const keyword = q.trim().toLowerCase();
+  const deferredQuery = useDeferredValue(q);
+  const keyword = deferredQuery.trim().toLowerCase();
   const searching = Boolean(keyword);
   // 排序交给服务端（entries 已按 sortKey/order 返回）；这里只分组：目录恒排在
   // 文件之前，组内保持服务端顺序，避免"只排当前页/只排当前目录"的错觉。
@@ -350,8 +334,8 @@ export function useFilesState() {
 
   // 选择只保留当前列表里仍然存在的条目，避免刷新后对着已消失的 id 操作。
   const selectedEntries = useMemo(
-    () => rows.filter((r) => selectedKeys.includes(r.id)),
-    [rows, selectedKeys],
+    () => q === deferredQuery ? rows.filter((r) => selectedKeys.includes(r.id)) : [],
+    [rows, selectedKeys, q, deferredQuery],
   );
   const selectedBytes = selectedEntries.reduce((sum, e) => sum + (e.size || 0), 0);
   // 删除权只属于文件 owner：共享视图（即使勾选了“允许编辑”）不提供删除。
@@ -535,7 +519,7 @@ export function useFilesState() {
     message, modal, qc, navigate, isAdmin,
     source, setSource, dir, setDir, q, setQ, personalScope, setPersonalScope,
     sortKey, setSortKey, order, setOrder,
-    viewMode, setViewMode, setViewPinned,
+    viewMode, setViewMode,
     sources, listableSources, list, entries, viewEntries,
     trash, trashItems, audit, retentionHint,
     previewEntry, bioDirect, preview, previewId, setPreviewId, nativePreview, setNativePreview,

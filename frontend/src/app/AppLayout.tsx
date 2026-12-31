@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate, type Location } from 'react-router-dom';
 import {
   BellOutlined,
   CloudServerOutlined,
@@ -29,6 +29,7 @@ import { requestTour } from '../components/onboardingState';
 import GlobalAgentDrawer from '../components/GlobalAgentDrawer';
 import { openGlobalAgentCopilot } from '../utils/agentPageContext';
 import ForcePasswordChange from '../components/ForcePasswordChange';
+import {useWorkspacePanels,WorkspacePanels,WorkspaceTabBar} from './WorkspacePanels';
 
 
 const { Header, Sider, Content } = Layout;
@@ -37,26 +38,32 @@ const { Text } = Typography;
 
 const AppearanceDialog=lazy(()=>import('../components/AppearanceDialog'));
 
-export default function AppLayout() {
-  // 默认折叠，仅保留图标栏；鼠标悬浮时以浮层展开显示文字，不挤压内容
-  const [collapsed, setCollapsed] = useState(true);
-  const [siderHover, setSiderHover] = useState(false);
+export default function AppLayout({renderPage,loadingPage}:{renderPage:(location:Location)=>ReactNode;loadingPage:ReactNode}) {
+  // Desktop labels are visible by default. No hover-triggered whole-menu remount.
+  const [collapsed, setCollapsed] = useState(()=>window.innerWidth<1200);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [appearanceOpen,setAppearanceOpen]=useState(false);
   const [accountOpen,setAccountOpen]=useState(false);
-  const siderShellRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const workspace=useWorkspacePanels();
+  const scrollByWorkspace=useRef(new Map<string,number>());
+  const mainScroll=useRef<string>('');
+  useLayoutEffect(()=>{
+    mainScroll.current=workspace.activeKey;
+    const el=document.getElementById('d509-main');
+    if(el)el.scrollTop=scrollByWorkspace.current.get(workspace.activeKey)??0;
+  },[workspace.activeKey]);
   const { me, isAdmin, isTeacher, loading, mustChangePassword, refetch: refetchMe } = useAuth();
   const { resolved, setMode } = useThemeMode();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   /** 实际呈现形态：桌面折叠且未悬浮时收起；移动端 Drawer 始终按展开菜单处理。 */
-  const siderCollapsed = !isMobile && collapsed && !siderHover;
+  const siderCollapsed = !isMobile && collapsed;
   /** 折叠态悬浮展开：使用 vertical 弹层，子菜单 hover 即可打开。 */
-  const siderFlyout = !isMobile && collapsed && siderHover;
+  const siderFlyout = siderCollapsed;
 
   // 全局 ⌘K / Ctrl+K 唤起命令面板；首页按钮通过事件触发
   useEffect(() => {
@@ -74,24 +81,6 @@ export default function AppLayout() {
       window.removeEventListener('d509:cmdk', onEvent);
     };
   }, []);
-
-  // 悬浮展开监听挂在 ref 上，避免在静态 div 上写 JSX 事件处理器。
-  useEffect(() => {
-    const shell = siderShellRef.current;
-    if (!shell) return;
-    if (isMobile) {
-      setSiderHover(false);
-      return;
-    }
-    const onEnter = () => setSiderHover(true);
-    const onLeave = () => setSiderHover(false);
-    shell.addEventListener('mouseenter', onEnter);
-    shell.addEventListener('mouseleave', onLeave);
-    return () => {
-      shell.removeEventListener('mouseenter', onEnter);
-      shell.removeEventListener('mouseleave', onLeave);
-    };
-  }, [isMobile, loading, me?.authenticated]);
 
   // 移动端子菜单跳转后统一关闭抽屉；不能只依赖 Menu.onClick，
   // 链接点击在部分 AntD 嵌套场景下不会冒泡到 Menu。
@@ -116,7 +105,7 @@ export default function AppLayout() {
                 key: child.key,
                 icon: child.icon,
                 label: (
-                  <Link to={child.key} onClick={() => isMobile && setMobileOpen(false)}>
+                  <Link to={child.key} onClick={(event)=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();workspace.open(child.key);if(isMobile)setMobileOpen(false)}}}>
                     {child.label}
                   </Link>
                 ),
@@ -126,14 +115,14 @@ export default function AppLayout() {
               key: entry.key,
               icon: entry.icon,
               label: (
-                <Link to={entry.key} onClick={() => isMobile && setMobileOpen(false)}>
+                <Link to={entry.key} onClick={(event)=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();workspace.open(entry.key);if(isMobile)setMobileOpen(false)}}}>
                   {entry.label}
                 </Link>
               ),
             },
       ),
     }));
-  }, [isAdmin, isTeacher, isMobile]);
+  }, [isAdmin, isTeacher, isMobile,workspace.open]);
 
   // 高亮项由导航注册表派生：手工映射一份会与注册表漂移（曾经把
   // /docparse 指向 /agent、/drawings 指向 /tools，结果进页面高亮的是别的菜单项）。
@@ -142,10 +131,11 @@ export default function AppLayout() {
   // 子菜单默认收起；当前页在某个子菜单里时自动展开它，
   // 否则「课题资料」这种藏得深的页面在侧栏里看不到自己被选中了。
   const [openKeys, setOpenKeys] = useState<string[]>([]);
+  const [popupKeys,setPopupKeys]=useState<string[]>([]);
   useEffect(() => {
     const sub = subKeyOfPath(location.pathname);
     if (!sub) return;
-    setOpenKeys((prev) => (prev.includes(sub) ? prev : [...prev, sub]));
+    setOpenKeys([sub]);
   }, [location.pathname]);
 
   // 面包屑同样取自注册表；多级路径（/admin/users）拼出可读层级。
@@ -227,7 +217,8 @@ export default function AppLayout() {
   const menu = (
     <div style={{ padding: '10px 8px 4px' }}>
       <Menu
-        mode={siderFlyout ? 'vertical' : 'inline'}
+        mode="inline"
+        inlineCollapsed={siderCollapsed}
         triggerSubMenuAction={siderFlyout ? 'hover' : 'click'}
         theme={resolved === 'dark' ? 'dark' : 'light'}
         selectedKeys={[selectedKey]}
@@ -239,18 +230,18 @@ export default function AppLayout() {
         // 子菜单就莫名其妙全收起了。传空数组而非 undefined 即可始终受控，
         // 折叠态没有可见子菜单（inlineCollapsed 自动转成悬浮弹层），
         // openKeys 的值不会造成视觉异常，回来时状态还在。
-        openKeys={siderCollapsed ? [] : openKeys}
+        openKeys={siderCollapsed ? popupKeys : openKeys}
         // 桌面折叠态的子菜单弹层挂到侧栏外壳内：鼠标从图标移到弹层时
         // 不会触发外壳 mouseleave 并把 Sider 重新折叠，子弹菜单才点得进去。
         getPopupContainer={(node) =>
-          (node.closest('.d509-sider-shell') as HTMLElement | null) ?? document.body
+          siderCollapsed?document.body:(node.closest('.d509-sider-shell') as HTMLElement | null) ?? document.body
         }
         onOpenChange={(keys) => {
           // 折叠态（鼠标必在侧栏外，用户不可能在点子菜单）期间，AntD 在
           // inline ↔ vertical 模式切换时会回灌空数组甚至部分 key 的快照——
           // 都不是用户意图。一律忽略，openKeys 只信展开态下的真实操作。
-          if (siderCollapsed) return;
-          setOpenKeys(keys as string[]);
+          if (siderCollapsed){setPopupKeys(keys as string[]);return}
+          setOpenKeys((keys as string[]).slice(-1));
         }}
         onClick={() => isMobile && setMobileOpen(false)}
       />
@@ -266,7 +257,6 @@ export default function AppLayout() {
   // 折叠时侧栏外壳只占 68px；悬浮展开的侧栏绝对定位覆盖在内容上，避免页面跳动
   const desktopSider = (
     <div
-      ref={siderShellRef}
       className="d509-sider-shell"
       data-tour="sider"
       style={{ width: collapsed ? 68 : 232, flex: `0 0 ${collapsed ? 68 : 232}px` }}
@@ -287,7 +277,7 @@ export default function AppLayout() {
           // 低于 header(20)：悬浮展开时阴影不再染脏 header 底带；
           // 高于内容区（无定位/低 z-index），浮层仍能盖住页面内容。
           zIndex: 15,
-          boxShadow: collapsed && siderHover ? 'var(--d509-shadow-md)' : 'none',
+          boxShadow:'none',
         }}
       >
         {menu}
@@ -296,7 +286,7 @@ export default function AppLayout() {
   );
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout className="d509-app-shell">
       {/* 键盘用户可直接跳过 30+ 项导航 */}
       <a className="d509-skip-link" href="#d509-main">
         跳到主要内容
@@ -412,7 +402,7 @@ export default function AppLayout() {
         </Space>
       </Header>
 
-      <Layout>
+      <Layout className="d509-app-body">
         {isMobile ? (
           <Drawer
             open={mobileOpen}
@@ -433,9 +423,12 @@ export default function AppLayout() {
           desktopSider
         )}
 
-        <Content id="d509-main" style={{ padding: isMobile ? 16 : 24, overflow: 'auto' }}>
-          <Outlet />
-        </Content>
+        <Layout className="d509-workspace-column">
+          <WorkspaceTabBar workspace={workspace} onNew={()=>setCmdkOpen(true)}/>
+          <Content id="d509-main" onScroll={event=>{scrollByWorkspace.current.set(mainScroll.current,event.currentTarget.scrollTop)}} style={{ padding: isMobile ? 12 : 20, overflow: 'auto' }}>
+            <WorkspacePanels key={me.id||me.email} workspace={workspace} renderPage={renderPage} fallback={loadingPage}/>
+          </Content>
+        </Layout>
       </Layout>
 
       {/* 初始口令未改：全站不可关闭的改密框（服务端同时用 428 挡住其它接口） */}

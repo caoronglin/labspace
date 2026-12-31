@@ -17,12 +17,14 @@ SnapOtter API 约定（见官方 llms.txt）：
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import os
 import re
 import time
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote,urlsplit
 
 import httpx
 
@@ -57,7 +59,7 @@ async def probe() -> tuple[bool, str]:
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(f"{SNAPOTTER_API}/health", headers=_headers())
-            if r.status_code < 500:
+            if 200 <= r.status_code < 300:
                 return True, f"HTTP {r.status_code}"
             return False, f"HTTP {r.status_code}"
     except Exception as exc:  # noqa: BLE001
@@ -80,6 +82,7 @@ async def list_tools() -> dict[str, Any]:
 
 _TOOL_PATH_RE = re.compile(r"^/api/v1/tools/([^/]+)/([^/]+)$")
 _catalog_cache: dict[str, Any] = {"at": 0.0, "items": []}
+_catalog_lock=asyncio.Lock()
 
 #: 供统一语料同步读取的工具快照（由 get_tool_catalog 填充）
 _catalog_snapshot: list[dict[str, Any]] = []
@@ -91,6 +94,33 @@ def catalog_snapshot() -> list[dict[str, Any]]:
 
 
 async def get_tool_catalog() -> list[dict[str, Any]]:
+    # Status + directory requests often arrive together; do not parse/download
+    # the 600KB OpenAPI document twice on a cold cache.
+    async with _catalog_lock:
+        return await _get_tool_catalog()
+
+
+def _input_contract(content: dict[str,Any],tool_id:str)->dict[str,Any]:
+    form=(content.get("multipart/form-data") or {}).get("schema") or {}
+    props=form.get("properties") or {}
+    file=props.get("file") or {}
+    extra=set(form.get("required") or [])-{"file","settings","clientJobId"}
+    if not file or extra or file.get("type") not in {"string","array"}:
+        return {"inputMode":"unsupported","minFiles":0,"maxFiles":0,
+                "unsupportedReason":"需要专用输入界面或其他请求字段，暂不支持在当前文件处理流程执行"}
+    if file.get("type")=="string":
+        return {"inputMode":"single","minFiles":1,"maxFiles":1}
+    desc=str(file.get("description") or "").lower()
+    if tool_id in {"replace-audio","burn-subtitles","embed-subtitles"}:
+        return {"inputMode":"multiple","minFiles":2,"maxFiles":2}
+    minimum=2 if re.search(r"two or more|multiple|at least two|2-\d+|exactly 2",desc) else 1
+    maximum=64
+    m=re.search(r"(?:up to|max(?:imum)?\s*|2-)\s*(\d+)",desc)
+    if m:maximum=max(minimum,min(64,int(m[1])))
+    return {"inputMode":"multiple","minFiles":minimum,"maxFiles":maximum}
+
+
+async def _get_tool_catalog() -> list[dict[str, Any]]:
     """从 OpenAPI 规范里抽取工具目录。
 
     SnapOtter 没有稳定的“工具列表”接口，权威来源是 `/api/v1/openapi.yaml`，
@@ -141,7 +171,7 @@ async def get_tool_catalog() -> list[dict[str, Any]]:
         props = (form.get("schema") or {}).get("properties") or {}
         file_prop = props.get("file") or {}
         accept = str(file_prop.get("description") or "")[:120]
-        settings_hint = str((props.get("settings") or {}).get("description") or "")[:600]
+        settings_hint = str((props.get("settings") or {}).get("description") or "")[:16000]
         out.append(
             {
                 "section": section,
@@ -152,6 +182,7 @@ async def get_tool_catalog() -> list[dict[str, Any]]:
                 "accept": accept,
                 "settingsHint": settings_hint,
                 "path": path,
+                **_input_contract(content,tool_id),
             }
         )
 
@@ -172,21 +203,30 @@ async def submit_tool(
     content_type: str = "application/octet-stream",
 ) -> dict[str, Any]:
     """提交单文件处理任务。"""
-    if len(content) > MAX_UPLOAD:
-        raise ValueError(f"文件超过上限 {MAX_UPLOAD // (1024 * 1024)} MB")
+    return await submit_files(section,tool_id,[(filename,content,content_type)],settings_json)
 
-    files = {"file": (filename, content, content_type)}
+
+async def submit_files(section:str,tool_id:str,files:list[tuple[str,bytes,str]],settings_json:str="{}")->dict[str,Any]:
+    if sum(len(content) for _,content,_ in files)>MAX_UPLOAD:
+        raise ValueError(f"文件超过上限 {MAX_UPLOAD // (1024 * 1024)} MB")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",section) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}",tool_id) or tool_id in {".",".."}:
+        raise ValueError("工具标识无效")
+    if len(settings_json)>65536 or not isinstance(json.loads(settings_json),dict):
+        raise ValueError("设置必须为有效的 JSON 对象")
+    parts = [("file",(filename,content,content_type)) for filename,content,content_type in files]
     data = {"settings": settings_json}
     async with httpx.AsyncClient(timeout=SNAPOTTER_TIMEOUT) as client:
         r = await client.post(
             f"{SNAPOTTER_API}/tools/{section}/{tool_id}",
-            files=files,
+            files=parts,
             data=data,
             headers=_headers(),
         )
-    if r.status_code >= 400:
+    if not 200<=r.status_code<300:
         raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-    return r.json()
+    result=r.json()
+    if not isinstance(result,dict):raise RuntimeError("文件处理响应格式异常")
+    return result
 
 
 async def job_status(job_id: str) -> dict[str, Any]:
@@ -241,6 +281,14 @@ def resolve_download(url: str) -> str:
     raw = (url or "").strip()
     if not raw:
         raise ValueError("下载地址为空")
+    try:
+        decoded_path = unquote(urlsplit(raw).path)
+    except ValueError as exc:
+        raise ValueError("下载地址无法解析") from exc
+    if (raw.startswith("//") or "\\" in decoded_path or "%" in decoded_path or
+            any(ord(c) < 32 for c in decoded_path) or
+            any(part in {".", ".."} for part in decoded_path.split("/"))):
+        raise ValueError("下载路径非法")
     if raw.startswith("/"):
         return raw if raw.startswith("/api/v1") else f"/api/v1{raw}"
     try:
@@ -261,13 +309,14 @@ async def download(url: str) -> tuple[bytes, str]:
     """下载处理结果，返回 (内容, 文件名)。"""
     path = resolve_download(url)
     async with async_client(timeout=SNAPOTTER_TIMEOUT, follow_redirects=False) as client:
-        r = await client.get(f"{SNAPOTTER_API_ROOT}{path}", headers=_headers())
-    if r.status_code >= 400:
-        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
-    if len(r.content) > MAX_DOWNLOAD:
-        raise RuntimeError(f"结果文件超过上限 {MAX_DOWNLOAD // (1024 * 1024)} MB")
-    name = "snapotter-result.bin"
-    disp = r.headers.get("content-disposition", "")
-    if "filename=" in disp:
-        name = disp.split("filename=")[-1].strip().strip('";') or name
-    return r.content, name
+        async with client.stream("GET",f"{SNAPOTTER_API_ROOT}{path}",headers=_headers()) as r:
+            if not 200<=r.status_code<300:raise RuntimeError(f"HTTP {r.status_code}")
+            data=bytearray()
+            async for chunk in r.aiter_bytes():
+                data.extend(chunk)
+                if len(data)>MAX_DOWNLOAD:raise RuntimeError("结果文件超过下载上限")
+            name="snapotter-result.bin"
+            disp=r.headers.get("content-disposition","")
+            if "filename=" in disp:name=disp.split("filename=")[-1].strip().strip('";') or name
+            name=re.sub(r"[\\/\r\n\";]","_",name)[:200]
+            return bytes(data),name

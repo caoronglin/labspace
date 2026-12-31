@@ -6,15 +6,101 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
+	"sync"
 )
 
 // Handler serves the /v1/snapotter/* routes. Authentication is enforced by
 // httpapi.Server before forwarding. The SnapOtter API key never leaves this
 // process (it lives in Client.cfg).
-type Handler struct{ Client *Client }
+type Handler struct {
+	Client  *Client
+	mu      sync.Mutex
+	jobs    map[string]string
+	results map[string]string
+}
 
-func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, _ string) {
+var safeSegment = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$`)
+var resultPrefix = regexp.MustCompile(`^/api/v1/(jobs|files|output|outputs|download|downloads|results)/`)
+
+func (h *Handler) remember(owner string, result map[string]any) {
+	if owner == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.jobs == nil {
+		h.jobs = map[string]string{}
+	}
+	if h.results == nil {
+		h.results = map[string]string{}
+	}
+	for _, key := range []string{"jobId", "job_id"} {
+		if id, ok := result[key].(string); ok && safeSegment.MatchString(id) {
+			if len(h.jobs) >= 4096 {
+				for old := range h.jobs {
+					delete(h.jobs, old)
+					break
+				}
+			}
+			if old := h.jobs[id]; old == "" || old == owner {
+				h.jobs[id] = owner
+			}
+		}
+	}
+	var visit func(any, int)
+	visit = func(v any, depth int) {
+		if depth > 6 {
+			return
+		}
+		switch row := v.(type) {
+		case map[string]any:
+			for k, item := range row {
+				switch k {
+				case "downloadUrl", "outputUrl", "download_url", "output_url", "url":
+					if raw, ok := item.(string); ok {
+						path, err := ResolveDownload(raw, h.Client.BaseURL())
+						if err == nil && resultPrefix.MatchString(path) {
+							if len(h.results) >= 8192 {
+								for old := range h.results {
+									delete(h.results, old)
+									break
+								}
+							}
+							if old := h.results[path]; old == "" || old == owner {
+								h.results[path] = owner
+							}
+						}
+					}
+				case "result", "output", "outputs", "files":
+					visit(item, depth+1)
+				}
+			}
+		case []any:
+			for i, item := range row {
+				if i >= 128 {
+					break
+				}
+				visit(item, depth+1)
+			}
+		}
+	}
+	visit(result, 0)
+}
+func (h *Handler) owns(owner, key string, job bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if owner == "" {
+		return false
+	}
+	if job {
+		return h.jobs[key] == owner
+	}
+	return h.results[key] == owner
+}
+
+func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 	if h == nil || h.Client == nil {
 		writeErr(w, 503, "SnapOtter 未配置")
 		return
@@ -42,12 +128,18 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, _ string) {
 
 	case p == "/run" && r.Method == http.MethodPost:
 		section, toolID := q.Get("section"), q.Get("tool_id")
-		if section == "" || toolID == "" {
+		if owner == "" || !safeSegment.MatchString(section) || !safeSegment.MatchString(toolID) {
 			writeErr(w, 400, "缺少 section / tool_id")
 			return
 		}
-		if err := r.ParseMultipartForm(h.Client.cfg.MaxUpload + 1<<20); err != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, h.Client.cfg.MaxUpload+(1<<20))
+		if err := r.ParseMultipartForm(8 << 20); err != nil {
 			writeErr(w, 400, "上传文件解析失败")
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		if len(r.MultipartForm.File["file"]) != 1 {
+			writeErr(w, 400, "此兼容接口只处理单文件，请使用门户文件工坊批量入口")
 			return
 		}
 		file, header, err := r.FormFile("file")
@@ -66,6 +158,16 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, _ string) {
 			return
 		}
 		settings := r.FormValue("settings")
+		if settings == "" {
+			settings = r.FormValue("settings_json")
+		}
+		if settings != "" {
+			var obj map[string]any
+			if len(settings) > 65536 || json.Unmarshal([]byte(settings), &obj) != nil || obj == nil {
+				writeErr(w, 400, "设置必须是 JSON 对象")
+				return
+			}
+		}
 		ct := header.Header.Get("Content-Type")
 		result, err := h.Client.Submit(ctx, SubmitOptions{
 			Section: section, ToolID: toolID, Filename: header.Filename,
@@ -76,20 +178,39 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, _ string) {
 			writeErr(w, 502, fmt.Sprintf("SnapOtter 处理失败（%s）", err))
 			return
 		}
+		var parsed map[string]any
+		if json.Unmarshal(result, &parsed) == nil {
+			h.remember(owner, parsed)
+		}
 		writeJSON(w, 200, result)
 
 	case strings.HasPrefix(p, "/jobs/") && r.Method == http.MethodGet:
-		result, err := h.Client.JobStatus(ctx, strings.TrimPrefix(p, "/jobs/"))
+		id := strings.TrimPrefix(p, "/jobs/")
+		if !safeSegment.MatchString(id) || !h.owns(owner, id, true) {
+			writeErr(w, 404, "任务不存在")
+			return
+		}
+		result, err := h.Client.JobStatus(ctx, id)
 		if err != nil {
 			writeErr(w, 502, fmt.Sprintf("任务状态查询失败（%s）", err))
 			return
 		}
+		h.remember(owner, result)
 		writeJSON(w, 200, result)
 
 	case p == "/pipelines" && r.Method == http.MethodGet:
-		writeJSON(w, 200, h.Client.Pipelines(ctx))
+		writeErr(w, 403, "共享流水线请通过经授权的门户管理接口访问")
 
 	case p == "/download" && r.Method == http.MethodGet:
+		path, resolveErr := ResolveDownload(q.Get("url"), h.Client.BaseURL())
+		if resolveErr != nil {
+			writeErr(w, 400, resolveErr.Error())
+			return
+		}
+		if !h.owns(owner, path, false) {
+			writeErr(w, 404, "结果不可访问或已过期")
+			return
+		}
 		content, name, typ, err := h.Client.Download(ctx, q.Get("url"))
 		if err != nil {
 			writeErr(w, 400, err.Error())
