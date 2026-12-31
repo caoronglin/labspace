@@ -5,6 +5,7 @@ import {
   Card,
   Checkbox,
   Flex,
+  Pagination,
   Space,
   Spin,
   Table,
@@ -43,11 +44,12 @@ export function renderListCard(deps: FilesDeps, compact = false) {
     selectedEntries, ingestibleSelection, selectedBytes,
     clipboard, batchBusy, pasteHere, batchDownload, copyToClipboard,
     ingestSelection, removableSelection, movableSelection, openMove, batchRemove, setSelectedKeys,
-    viewMode, rows, selectedKeys, sortKey, order, setSortKey, setOrder,
+    viewMode, rows,viewRows,viewPage,setViewPage, selectedKeys, sortKey, order, setSortKey, setOrder,
     searching, isSharedView, isPersonal, homePath, shareOf, peopleMap, sharedWritableOf, canDownload,
     openEntry, openPreview, openOffice, openShare, rowMenu, rowActions, openRow, toggleSelect,
     emptyView, emptyDescription, source,
   } = deps;
+  const accessBadge=(r:FileRow)=>r.access?<Tag style={{margin:0}} color={r.access.modify?'green':undefined}>{r.access.modify?'可编辑':r.dir?(r.access.create?'可上传':'只读目录'):r.access.download?'可下载':'仅预览'}</Tag>:null;
   return (
       <Card
         size="small"
@@ -207,7 +209,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                             {name}
                           </Typography.Link>
                         )}
-                        {!r.dir ? <ExtTag name={name} /> : null}
+                        {!r.dir ? <ExtTag name={name} /> : null}{accessBadge(r)}
                       </Space>
                       <Typography.Text
                         type="secondary"
@@ -370,7 +372,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                     gap: 12,
                   }}
                 >
-                  {rows.map((r) => {
+                  {viewRows.map((r) => {
                     const v = fileVisual(r.name, r.dir);
                     const selected = selectedKeys.includes(r.id);
                     const shared = isPersonal && !isSharedView && shareOf(r.path);
@@ -379,6 +381,9 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                         key={r.id}
                         size="small"
                         hoverable
+                        tabIndex={0}
+                        aria-label={`打开 ${r.name}`}
+                        onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openRow(r);}}}
                         onClick={() => openRow(r)}
                         style={{
                           borderColor: selected ? 'var(--ant-color-primary)' : undefined,
@@ -387,7 +392,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                         styles={{ body: { padding: 14, display: 'flex', flexDirection: 'column', gap: 8 } }}
                       >
                         <Flex justify="space-between" align="flex-start">
-                          <span style={{ fontSize: 28, lineHeight: 1, color: v.color }}>{v.icon}</span>
+                          <Space wrap size={4}><span style={{ fontSize: 28, lineHeight: 1, color: v.color }}>{v.icon}</span>{accessBadge(r)}</Space>
                           <Checkbox
                             checked={selected}
                             onClick={(e) => e.stopPropagation()}
@@ -469,7 +474,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
             ) : viewMode === 'details' ? (
               rows.length ? (
                 <Flex vertical gap={8}>
-                  {rows.map((r) => {
+                  {viewRows.map((r) => {
                     const v = fileVisual(r.name, r.dir);
                     return (
                       <Card key={r.id} size="small" styles={{ body: { padding: '10px 14px' } }}>
@@ -480,7 +485,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                             aria-label={`选择 ${r.name}`}
                           />
                           <span style={{ fontSize: 22, lineHeight: 1, color: v.color }}>{v.icon}</span>
-                          <div style={{ flex: 1, minWidth: 180 }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <Tooltip title={r.name}>
                               <Typography.Link strong ellipsis onClick={() => openRow(r)}>
                                 {r.name}
@@ -531,7 +536,7 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                               </Tag>
                             ) : null}
                           </Space>
-                          {rowActions(r)}
+                          {accessBadge(r)}{rowActions(r)}
                         </Flex>
                       </Card>
                     );
@@ -542,17 +547,16 @@ export function renderListCard(deps: FilesDeps, compact = false) {
               )
             ) : (
               <TimelineView
-                entries={rows}
+                entries={viewRows}
                 groupBy={TIMELINE_FIRST_SOURCES.has(source) ? 'created' : 'modified'}
                 emptyText={emptyDescription}
                 onOpen={(entry) => openRow(entry)}
-                renderActions={(entry) => (
-                  <FileActionMenu items={rowMenu(entry)} compact={compact}/>
-                )}
+                renderActions={(entry) => (<Space wrap>{accessBadge(entry)}<FileActionMenu items={rowMenu(entry)} compact={compact}/></Space>)}
               />
             )}
           </>
         )}
+        {viewMode!=="list"&&rows.length>48&&<Flex justify="space-between" gap={8} align="center" wrap style={{marginTop:16}}><Typography.Text type="secondary">共 {rows.length} 项 · 每页 48 项</Typography.Text><Pagination size="small" current={viewPage} total={rows.length} pageSize={48} showSizeChanger={false} onChange={setViewPage} responsive/></Flex>}
         {list.isError ? (
           <Alert
             style={{ marginTop: 12 }}

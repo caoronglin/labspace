@@ -149,34 +149,35 @@ def row_matches(
     ``filter_groups`` 支持嵌套分组：组内用 ``filter_type`` 合并，
     子条件通过 ``group`` 指向所属分组（``None`` 表示顶层）。
     """
-    conditions = [f for f in filters if f.get("type") in FILTER_TYPES]
+    fields = fields or {}
+    # Passwords are represented by salted digests in storage; filters and
+    # search must never act as an oracle over that hidden representation.
+    conditions = [f for f in filters if f.get("type") in FILTER_TYPES
+                  and fields.get(int(f.get("field") or 0),{}).get("type") != "password"]
     if not conditions:
         return True
-
-    fields = fields or {}
-    groups: dict[Any, dict[str, Any]] = {}
-    for group in filter_groups or []:
-        groups[group.get("id")] = group
-
-    def evaluate(items: list[dict[str, Any]], mode: str) -> bool:
-        results = []
-        for cond in items:
-            group = groups.get(cond.get("group"))
-            if group is not None and group.get("parent_group") is not None:
-                # 嵌套组条件在顶层求值时先跳过，由子组自己处理。
+    groups = {g.get("id"):g for g in filter_groups or [] if g.get("id") is not None}
+    def evaluate(group_id, mode, path):
+        if group_id in path:
+            return False
+        def parent_for(c):
+            gid=c.get("group")
+            return gid if gid in groups else None
+        results=[]
+        for cond in conditions:
+            if parent_for(cond)!=group_id:
                 continue
-            field = fields.get(int(cond.get("field") or 0), {})
-            value = data.get(str(cond.get("field")))
-            try:
-                results.append(matches_condition(value, str(cond.get("type")), cond.get("value"), field))
-            except FieldError:
-                results.append(False)
-        if not results:
-            return True
-        return all(results) if mode.upper() == "AND" else any(results)
-
-    top = [c for c in conditions if groups.get(c.get("group")) is None or groups[c.get("group")].get("parent_group") is None]
-    return evaluate(top, filter_type)
+            field=fields.get(int(cond.get("field") or 0),{})
+            try:results.append(matches_condition(data.get(str(cond.get("field"))), str(cond["type"]),cond.get("value"),field))
+            except FieldError:results.append(False)
+        for gid,group in groups.items():
+            parent=group.get("parent_group")
+            if parent not in groups: parent=None
+            if parent==group_id:
+                results.append(evaluate(gid,str(group.get("filter_type") or "AND"),path|{group_id}))
+        if not results: return True
+        return all(results) if mode.upper()=="AND" else any(results)
+    return evaluate(None,filter_type,set())
 
 
 def sort_key(data: dict[str, Any], field_id: int, kind: str) -> Any:
@@ -210,7 +211,7 @@ def sorted_rows(
     多级排序按配置顺序逐级比较；配置为空时保持原有顺序（插入序）。
     """
     fields = fields or {}
-    active = [s for s in sortings if s.get("order") in SORT_ORDERS]
+    active = [s for s in sortings if s.get("order") in SORT_ORDERS and fields.get(int(s.get("field") or 0),{}).get("type") != "password"]
     if not active:
         return rows
 
@@ -224,7 +225,9 @@ def sorted_rows(
     # Python 的排序是稳定的，多级排序从最后一级往前排即可。
     for sorting in reversed(active):
         descending = str(sorting.get("order")) == "DESC"
-        out.sort(key=lambda row, s=sorting: key_of(row, s), reverse=descending)
+        # Stable two-pass sort keeps missing values at the end even for DESC.
+        out.sort(key=lambda row, s=sorting: key_of(row, s)[1], reverse=descending)
+        out.sort(key=lambda row, s=sorting: key_of(row, s)[0])
     return out
 
 
@@ -235,7 +238,9 @@ def search_matches(data: dict[str, Any], needle: str, fields: dict[int, dict[str
     low = needle.strip().lower()
     if not low:
         return True
-    for field_id in fields:
+    for field_id, field in fields.items():
+        if field.get("type") == "password":
+            continue
         value = data.get(str(field_id))
         if value is None:
             continue

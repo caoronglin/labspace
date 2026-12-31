@@ -1,11 +1,13 @@
-import { isHexColor, readableBrand, readPreference, writePreference } from './contrast';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { isHexColor, readableBrand } from './contrast';
+import { DEFAULT_APPEARANCE, mixPageTint, normalizeAppearance, persistAppearance, readAppearance, type Appearance, type ThemeMode } from './appearance';
+import { useAuth } from '../app/AuthContext';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { darkTheme, lightTheme, tokens } from './tokens';
 import { buildBrandFaviconDataUrl } from '../components/BrandIcons';
 
-export type ThemeMode = 'light' | 'dark' | 'auto';
+export type { ThemeMode } from './appearance';
 
 interface ThemeCtx {
   mode: ThemeMode;
@@ -15,6 +17,9 @@ interface ThemeCtx {
   primary: string;
   setPrimary: (color: string) => void;
   resetPrimary: () => void;
+  appearance: Appearance;
+  updateAppearance: (patch:Partial<Appearance>)=>boolean;
+  resetAppearance: ()=>boolean;
 }
 
 const Ctx = createContext<ThemeCtx>({
@@ -24,14 +29,13 @@ const Ctx = createContext<ThemeCtx>({
   primary: tokens.colorPrimary,
   setPrimary: () => {},
   resetPrimary: () => {},
+  appearance:DEFAULT_APPEARANCE,updateAppearance:()=>false,resetAppearance:()=>false,
 });
 
-const STORAGE_KEY = 'labspace.theme';
-const PRIMARY_KEY = 'labspace.primary';
 
 /** 与 styles.css 的 --d509-font-sans 保持同一字体栈，供 AntD 组件继承 */
-export const FONT_FAMILY =
-  "'HONOR Sans', 'HONOR Sans CN', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif";
+export const FONT_FAMILY = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Hiragino Sans GB', 'HONOR Sans CN', Arial, sans-serif";
+const HONOR_FONT = "'HONOR Sans', 'HONOR Sans CN', "+FONT_FAMILY;
 
 /** ColorPicker 的预设色板：常用品牌色 + 科研图表色 */
 export const PRIMARY_PRESETS: { label: string; colors: string[] }[] = [
@@ -59,19 +63,26 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
 }
 
-function readPrimary(): string {
-  const saved = readPreference(PRIMARY_KEY);
-  return isHexColor(saved) ? saved : tokens.colorPrimary;
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>(
-    () => {
-      const saved = readPreference(STORAGE_KEY);
-      return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
-    },
-  );
-  const [primary, setPrimaryState] = useState(readPrimary);
+  const {me}=useAuth();
+  const account=me?.authenticated?(me.id||me.email||''):'';
+  const [stored,setStored]=useState(()=>({account,prefs:readAppearance(account)}));
+  const appearance=useMemo(()=>stored.account===account?stored.prefs:readAppearance(account),[stored,account]);
+  const current=useRef({account,prefs:appearance});
+  current.current={account,prefs:appearance};
+  const {mode,primary,accent,surface,font,fontSize,image}=appearance;
+  const fontFamily=font==='honor'?HONOR_FONT:FONT_FAMILY;
+  const updateAppearance=useCallback((patch:Partial<Appearance>)=>{
+    if(current.current.account!==account)return false;
+    const next=normalizeAppearance({...current.current.prefs,...patch});
+    if(!account)next.image=null;
+    const saved=persistAppearance(account,next);
+    if(!saved&&patch.image)return false;
+    current.current={account,prefs:next};
+    setStored({account,prefs:next});
+    return saved;
+  },[appearance,account]);
+  const resetAppearance=useCallback(()=>updateAppearance({...DEFAULT_APPEARANCE}),[updateAppearance]);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false,
   );
@@ -102,6 +113,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
   const actionPrimary = useMemo(() => readableBrand(primary, '#ffffff'), [primary]);
   const linkPrimary = useMemo(() => readableBrand(primary, resolved === 'dark' ? '#202d3b' : '#ffffff'), [primary, resolved]);
+  const accentColor=useMemo(()=>readableBrand(accent,resolved==='dark'?'#202d3b':'#ffffff'),[accent,resolved]);
 
   // 供非 antd 样式引用（--d509-brand 以此为基准）；默认色时不写入，
 // 让深色主题的明亮蓝 fallback 生效。
@@ -109,7 +121,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.style.setProperty('--d509-primary', linkPrimary);
     root.style.setProperty('--d509-action-primary', actionPrimary);
-  }, [linkPrimary, actionPrimary]);
+    root.style.setProperty('--d509-accent',accentColor);
+    root.style.setProperty('--d509-page-tint',mixPageTint(surface,resolved==='dark'));
+    root.style.setProperty('--d509-font-sans',fontFamily);
+    root.style.setProperty('--d509-font-size',fontSize+'px');
+    if(account&&image){root.style.setProperty('--d509-user-wallpaper','url("'+image+'")');root.dataset.wallpaper='true';}
+    else{root.style.removeProperty('--d509-user-wallpaper');delete root.dataset.wallpaper;}
+  }, [linkPrimary,actionPrimary,accentColor,surface,fontFamily,fontSize,account,image,resolved]);
 
   // 随主题主色与深浅模式实时更新浏览器标签页 Favicon
   useEffect(() => {
@@ -125,21 +143,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     link.href = href;
   }, [primary, resolved]);
 
-  const setMode = useCallback((m: ThemeMode) => {
-    setModeState(m);
-    writePreference(STORAGE_KEY, m);
-  }, []);
-
-  const setPrimary = useCallback((color: string) => {
-    if (!isHexColor(color)) return;
-    setPrimaryState(color);
-    writePreference(PRIMARY_KEY, color);
-  }, []);
-
-  const resetPrimary = useCallback(() => {
-    setPrimaryState(tokens.colorPrimary);
-    writePreference(PRIMARY_KEY, null);
-  }, []);
+  const setMode = useCallback((m:ThemeMode)=>{updateAppearance({mode:m});},[updateAppearance]);
+  const setPrimary=useCallback((color:string)=>{if(isHexColor(color))updateAppearance({primary:color});},[updateAppearance]);
+  const resetPrimary=useCallback(()=>{updateAppearance({primary:tokens.colorPrimary});},[updateAppearance]);
 
   const themeConfig = useMemo(() => {
     const isDark = resolved === 'dark';
@@ -148,7 +154,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       ...base,
       token: {
         ...base.token,
-        fontFamily: FONT_FAMILY,
+        fontFamily,
+        fontSize,
+        colorBgLayout: mixPageTint(surface,isDark),
         colorPrimary: actionPrimary,
         colorInfo: linkPrimary,
         colorLink: linkPrimary,
@@ -171,14 +179,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               }
             : {}),
         },
-        Progress: { ...base.components?.Progress, defaultColor: linkPrimary },
+        Progress: { ...base.components?.Progress, defaultColor: accentColor },
       },
     };
-  }, [resolved, primary, actionPrimary, linkPrimary, reducedMotion]);
+  }, [resolved, primary, actionPrimary, linkPrimary, accentColor, fontFamily,fontSize,surface,reducedMotion]);
 
   const value = useMemo(
-    () => ({ mode, resolved, setMode, primary, setPrimary, resetPrimary }),
-    [mode, resolved, setMode, primary, setPrimary, resetPrimary],
+    () => ({ mode, resolved, setMode, primary, setPrimary, resetPrimary,appearance,updateAppearance,resetAppearance }),
+    [mode,resolved,setMode,primary,setPrimary,resetPrimary,appearance,updateAppearance,resetAppearance],
   );
 
   return (

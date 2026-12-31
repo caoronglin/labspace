@@ -271,6 +271,10 @@ class FakeStore:
     def list_rows(self, table_id: int):
         return [r for r in self.rows.values() if int(r["table_id"]) == int(table_id)]
 
+    def list_rows_page(self, table_id: int, offset: int, limit: int):
+        rows=self.list_rows(table_id)
+        return len(rows), rows[offset:offset+limit]
+
     def count_rows(self, table_id: int):
         return len(self.list_rows(table_id))
 
@@ -939,3 +943,35 @@ def test_datatable_export_formula_sanitization_and_sheet_title():
     assert not any(ch in title for ch in "[]:*?/\\")
     assert safe_sheet_title("///") == "___"
     assert safe_sheet_title("") == "Sheet1"
+
+def test_descending_sort_keeps_missing_last():
+    fieldmap={1:{"type":"number"}}
+    rows=[{"data":{"1":None}},{"data":{"1":1}},{"data":{"1":5}}]
+    assert [r["data"]["1"] for r in filters.sorted_rows(rows,[{"field":1,"order":"DESC"}],fieldmap)]==[5,1,None]
+
+def test_password_search_is_not_digest_oracle():
+    assert not filters.search_matches({"1":"pbkdf2$secret"},"pbkdf2",{1:{"type":"password"}})
+
+def test_stable_member_handle_and_owner_protection(dt):
+    ws,_table=_seed_table(dt,"owner")
+    dt.members[(ws,"a")]="viewer"
+    dt.members[(ws,"b")]="editor"
+    old=extras.list_members(ws,_user("owner"))
+    member=next(m for m in old if m["user_id"]=="b")
+    owner=next(m for m in old if m["user_id"]=="owner")
+    dt.remove_member(ws,"a")
+    extras.update_member(ws,member["id"],"viewer",_user("owner"))
+    assert dt.member_role(ws,"b")=="viewer"
+    with pytest.raises(fields.FieldError):
+        extras.update_member(ws,owner["id"],"viewer",_user("owner"))
+
+def test_calendar_range_sort_and_foreign_view(dt):
+    ws,table=_seed_table(dt)
+    user=_user()
+    d=service.create_field(table,"日期","date",{},user)
+    for n,date_value in [("B","2026-01-01"),("A","2026-01-10"),("C","2026-02-01")]:
+        service.create_row(table,{"名称":n,"日期":date_value},user)
+    result=service.list_rows(table,user,date_field=d["id"],date_from="2026-01-01",date_to="2026-01-31",order_by="名称")
+    assert [r["名称"] for r in result["results"]]==["A","B"]
+    with pytest.raises(service.NotFoundError):
+        service.list_rows(table,user,view_id=99999)

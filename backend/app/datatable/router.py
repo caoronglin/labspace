@@ -270,6 +270,9 @@ def api_list_rows(
     search: str = Query(default="", max_length=200),
     view_id: int | None = Query(default=None),
     order_by: str = Query(default="", max_length=200),
+    date_field: int | None = Query(default=None),
+    date_from: str = Query(default="", max_length=10),
+    date_to: str = Query(default="", max_length=10),
 ) -> dict[str, Any]:
     return _guard(
         service.list_rows,
@@ -278,7 +281,7 @@ def api_list_rows(
         page=page,
         size=size,
         search=search,
-        view_id=view_id,
+        view_id=view_id, order_by=order_by, date_field=date_field, date_from=date_from, date_to=date_to,
     )
 
 

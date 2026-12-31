@@ -1,303 +1,103 @@
-import { Badge, Button, Calendar, Card, Dropdown, Empty, Flex, Space, Spin, Tag, Typography } from "antd";
-import { DeleteOutlined, EditOutlined, EllipsisOutlined, PlusOutlined } from "@ant-design/icons";
+import { useState } from "react";
+import { Badge, Button, Calendar, Card, Descriptions, Empty, Flex, Select, Space, Spin, Tag, Typography } from "antd";
+import { EditOutlined, PlusOutlined } from "@ant-design/icons";
 import type { TableRow } from "../../services/api";
-import { tokens } from "../../theme/tokens";
-import { palette } from "../../theme/palette";
 import { optionId, plainText, dateKey, renderValue, LinkRowCell } from "./fieldComponents";
 import type { TablePageState } from "./useTablePage";
+import dayjs from "dayjs";
 
-/**
- * 视图渲染器：画廊卡片 / 看板 / 日历 / 表单 / 行卡片。
- * 全部数据与回调从 TablePageState 取，闭包语义与拆分前一致。
- */
-export function renderViewRenderers(st: TablePageState) {
-  const {
-    fields,
-    viewRows,
-    confirmDeleteRow,
-    cardFields,
-    createTaskFromRow,
-    viewRowsQuery,
-    groupField,
-    primaryField,
-    openRowEdit,
-    peopleByRow,
-    dateField,
-    narrow,
-    tableId,
-  } = st;
-  const rowCard = (row: TableRow) => (
-    <Card
-      key={row.id}
-      size="small"
-      className="table-card"
-      title={
-        <Typography.Text strong ellipsis style={{ maxWidth: 220 }}>
-          {primaryField
-            ? plainText(primaryField, row[primaryField.name], peopleByRow) ||
-              `记录 #${row.id}`
-            : `记录 #${row.id}`}
-        </Typography.Text>
-      }
-      extra={
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [
-              { key: "task", icon: <PlusOutlined />, label: "建为任务" },
-              { key: "edit", icon: <EditOutlined />, label: "编辑" },
-              {
-                key: "delete",
-                icon: <DeleteOutlined />,
-                label: "删除",
-                danger: true,
-              },
-            ],
-            onClick: ({ key }) => {
-              if (key === "task") void createTaskFromRow(row);
-              if (key === "edit") openRowEdit(row);
-              if (key === "delete") confirmDeleteRow(row);
-            },
-          }}
-        >
-          <Button
-            size="small"
-            type="text"
-            icon={<EllipsisOutlined />}
-            aria-label="更多操作"
-          />
-        </Dropdown>
-      }
-    >
-      <Flex vertical gap={4}>
-        {cardFields.map((f) => (
-          <Flex key={f.id} justify="space-between" gap={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {f.name}
-            </Typography.Text>
-            <Typography.Text
-              style={{ fontSize: 12 }}
-              ellipsis={{ tooltip: plainText(f, row[f.name], peopleByRow) }}
-            >
-              {plainText(f, row[f.name], peopleByRow) || "—"}
-            </Typography.Text>
-          </Flex>
-        ))}
+function CalendarView({st}:{st:TablePageState}){
+  const {viewRows,dateField,dateFields,calendarMonth,updateViewPreference,viewRowsQuery,peopleByRow,primaryField,openRowEdit,narrow}=st;
+  const [day,setDay]=useState('');
+  if(!dateField)return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="日历需要至少一个日期字段"/>;
+  const byDay=new Map<string,TableRow[]>();
+  for(const row of viewRows){
+    const key=dateKey(row[dateField.name]);if(!key)continue;
+    const list=byDay.get(key)||[];list.push(row);byDay.set(key,list);
+  }
+  const selected=day.startsWith(calendarMonth.format('YYYY-MM'))?day:calendarMonth.format('YYYY-MM-DD');
+  const selectedRows=byDay.get(selected)||[];
+  const selectDate=(value:dayjs.Dayjs)=>{
+    const next=value.format('YYYY-MM-DD');setDay(next);
+    if(value.format('YYYY-MM')!==calendarMonth.format('YYYY-MM'))updateViewPreference({month:value.startOf('month').format('YYYY-MM-DD')});
+  };
+  return <Spin spinning={viewRowsQuery.isFetching}>
+    <Flex vertical gap={12}>
+      <Flex gap={8} wrap align="center">
+        <Typography.Text type="secondary">日期字段</Typography.Text>
+        <Select aria-label="日历日期字段" value={dateField.id} options={dateFields.map(f=>({value:f.id,label:f.name}))}
+          onChange={id=>updateViewPreference({dateId:id})} style={{minWidth:150,maxWidth:'100%'}}/>
+        <Tag>当前月 · {viewRowsQuery.data?.count??0} 条</Tag>
       </Flex>
-    </Card>
-  );
+      <Calendar fullscreen={!narrow} value={dayjs(selected)} onSelect={selectDate} onPanelChange={selectDate}
+        cellRender={(date,info)=>{
+          if(info.type!=="date")return info.originNode;
+          const rows=byDay.get(date.format("YYYY-MM-DD"))||[];
+          return <div className="d509-calendar-cell">{info.originNode}{rows.length>0&&<Tag color="blue" style={{margin:0}}>{rows.length} 项</Tag>}</div>;
+        }}/>
+      <Card size="small" title={selected+' · 当日记录（当前页）'}>
+        {!selectedRows.length?<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该日当前页无记录"/>:
+          <Flex vertical gap={6}>{selectedRows.map(row=><Button key={row.id} type="text" style={{height:'auto',textAlign:'left',whiteSpace:'normal'}}
+            onClick={()=>openRowEdit(row)}>{primaryField?plainText(primaryField,row[primaryField.name],peopleByRow)||`记录 #${row.id}`:`记录 #${row.id}`}</Button>)}</Flex>}
+      </Card>
+    </Flex>
+  </Spin>;
+}
 
-  const galleryView = (
-    <Spin spinning={viewRowsQuery.isFetching}>
-      {viewRows.length ? (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: `repeat(auto-fill, minmax(${narrow ? 240 : 280}px, 1fr))`,
-            gap: 12,
-          }}
-        >
-          {viewRows.map(rowCard)}
-        </div>
-      ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无记录" />
-      )}
-    </Spin>
-  );
-
-  const kanbanView = () => {
-    if (!groupField) {
-      return (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="看板需要一个单选字段作为分组依据，请先新增「单选」字段"
-        />
-      );
-    }
-    const columnsData = [
-      ...groupField.select_options.map((o) => ({
-        key: String(o.id),
-        label: o.value,
-        rows: [] as TableRow[],
-      })),
-      { key: "__none", label: "未分组", rows: [] as TableRow[] },
-    ];
-    viewRows.forEach((row) => {
-      const id = String(optionId(row[groupField.name]) ?? "");
-      const col =
-        columnsData.find((c) => c.key === id) ??
-        columnsData[columnsData.length - 1];
-      col.rows.push(row);
-    });
-    return (
-      <Spin spinning={viewRowsQuery.isFetching}>
-        <Flex
-          gap={12}
-          style={{
-            overflowX: "auto",
-            paddingBottom: 8,
-            alignItems: "flex-start",
-          }}
-        >
-          {columnsData.map((col) => (
-            <Card
-              key={col.key}
-              size="small"
-              title={
-                <Space size={6}>
-                  <Badge color={col.key === "__none" ? palette.neutral.n300 : tokens.colorPrimary} />
-                  <span>{col.label}</span>
-                  <Tag>{col.rows.length}</Tag>
-                </Space>
-              }
-              style={{
-                width: 280,
-                flex: "0 0 280px",
-                background: "var(--ant-color-fill-quaternary)",
-              }}
-            >
-              <Flex vertical gap={8}>
-                {col.rows.length ? (
-                  col.rows.map(rowCard)
-                ) : (
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    暂无记录
-                  </Typography.Text>
-                )}
-              </Flex>
-            </Card>
-          ))}
+/** All view modes share the same paginated, authorised row data. */
+export function renderViewRenderers(st: TablePageState) {
+  const {fields,viewRows,confirmDeleteRow,cardFields,createTaskFromRow,viewRowsQuery,groupField,groupFields,
+    primaryField,openRowEdit,peopleByRow,tableId,canEdit,rowMutation,activeRowId,setActiveRowId,updateViewPreference}=st;
+  const title=(row:TableRow)=>primaryField?plainText(primaryField,row[primaryField.name],peopleByRow)||`记录 #${row.id}`:`记录 #${row.id}`;
+  const rowCard=(row:TableRow,kanban=false)=><Card key={row.id} size="small" className="d509-data-record"
+    title={<Typography.Text strong style={{whiteSpace:'normal',overflowWrap:'anywhere'}}>{title(row)}</Typography.Text>}>
+    <Flex vertical gap={6}>
+      {cardFields.map(f=><Flex key={f.id} align="start" justify="space-between" gap={8}>
+        <Typography.Text type="secondary" style={{flex:'0 0 38%',overflowWrap:'anywhere'}}>{f.name}</Typography.Text>
+        <Typography.Text style={{minWidth:0,textAlign:'right',overflowWrap:'anywhere'}}>{plainText(f,row[f.name],peopleByRow)||'—'}</Typography.Text>
+      </Flex>)}
+      {kanban&&groupField&&canEdit&&<Select aria-label={`移动 ${title(row)} 到分组`} allowClear value={optionId(row[groupField.name])??undefined}
+        options={groupField.select_options.map(o=>({value:o.id,label:o.value}))} placeholder="未分组" style={{width:'100%'}}
+        disabled={rowMutation.isPending} onChange={value=>rowMutation.mutate({row,values:{[groupField.name]:value??null}})}/>}
+      <Flex wrap gap={4} justify="flex-end">
+        <Button size="small" type="text" icon={<PlusOutlined/>} onClick={()=>void createTaskFromRow(row)}>建为任务</Button>
+        <Button size="small" icon={<EditOutlined/>} onClick={()=>openRowEdit(row)}>{canEdit?'编辑':'查看'}</Button>
+        {canEdit&&<Button size="small" type="text" danger onClick={()=>confirmDeleteRow(row)}>删除</Button>}
+      </Flex>
+    </Flex>
+  </Card>;
+  const galleryView=<Spin spinning={viewRowsQuery.isFetching}>{viewRows.length?<div className="d509-data-gallery">{viewRows.map(row=>rowCard(row))}</div>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此页暂无记录"/>}</Spin>;
+  const kanbanView=()=>{
+    if(!groupField)return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="看板需要至少一个单选字段作为分组依据"/>;
+    const groups=[...groupField.select_options.map(o=>({key:String(o.id),label:o.value,rows:[] as TableRow[]})),{key:'__none',label:'未分组',rows:[] as TableRow[]}];
+    const byKey=new Map(groups.map(g=>[g.key,g]));
+    for(const row of viewRows)(byKey.get(String(optionId(row[groupField.name])??''))||groups[groups.length-1]).rows.push(row);
+    return <Spin spinning={viewRowsQuery.isFetching}><Flex vertical gap={12}>
+      <Flex gap={8} align="center" wrap><Typography.Text type="secondary">分组字段</Typography.Text>
+        <Select aria-label="看板分组字段" value={groupField.id} options={groupFields.map(f=>({value:f.id,label:f.name}))}
+          onChange={id=>updateViewPreference({groupId:id})} style={{minWidth:150,maxWidth:'100%'}}/>
+        <Typography.Text type="secondary">各列统计当前页；{canEdit?'可直接移动记录至其他分组':'当前只读'}</Typography.Text></Flex>
+      <div className="d509-data-kanban" aria-label="看板分组" tabIndex={0}>{groups.map(g=><Card key={g.key} className="d509-data-lane" size="small"
+        title={<Space size={6}><Badge color={g.key==='__none'?'#94a3b8':'var(--d509-accent,var(--d509-brand))'}/><Typography.Text strong>{g.label}</Typography.Text><Tag>{g.rows.length}</Tag></Space>}>
+          <Flex vertical gap={8}>{g.rows.length?g.rows.map(r=>rowCard(r,true)):<Typography.Text type="secondary">暂无记录</Typography.Text>}</Flex>
+      </Card>)}</div>
+    </Flex></Spin>;
+  };
+  const calendarView=()=> <CalendarView st={st}/>;
+  const formView=()=>{
+    const row=viewRows.find(r=>r.id===activeRowId)||viewRows[0];
+    return <Spin spinning={viewRowsQuery.isFetching}>{!row?<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此页暂无记录"/>:
+      <Flex vertical gap={12}>
+        <Flex align="center" wrap gap={8}>
+          <Select aria-label="表单记录" value={row.id} options={viewRows.map(r=>({value:r.id,label:title(r)}))} style={{flex:'1 1 220px',minWidth:0}}
+            onChange={setActiveRowId}/>
+          <Button disabled={viewRows.indexOf(row)<=0} onClick={()=>setActiveRowId(viewRows[viewRows.indexOf(row)-1].id)}>上一条</Button>
+          <Button disabled={viewRows.indexOf(row)>=viewRows.length-1} onClick={()=>setActiveRowId(viewRows[viewRows.indexOf(row)+1].id)}>下一条</Button>
+          <Button type="primary" onClick={()=>openRowEdit(row)}>{canEdit?'编辑记录':'查看详情'}</Button>
         </Flex>
-      </Spin>
-    );
+        <Descriptions bordered column={{xs:1,sm:1,md:2}} size="small" items={fields.map(f=>({key:f.id,label:f.name,children:<div style={{overflowWrap:'anywhere'}}>
+          {f.type==="link_row"?<LinkRowCell tableId={tableId as number} field={f} value={row[f.name]}/>:renderValue(f,row[f.name],peopleByRow)}</div>}))}/>
+      </Flex>}</Spin>;
   };
-
-  const calendarView = () => {
-    if (!dateField) {
-      return (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="日历需要一个日期字段，请先新增「日期」字段"
-        />
-      );
-    }
-    const byDay = new Map<string, TableRow[]>();
-    viewRows.forEach((row) => {
-      const key = dateKey(row[dateField.name]);
-      if (!key) return;
-      byDay.set(key, [...(byDay.get(key) ?? []), row]);
-    });
-    return (
-      <Spin spinning={viewRowsQuery.isFetching}>
-        <Calendar
-          fullscreen={!narrow}
-          cellRender={(date, info) => {
-            if (info.type !== "date") return info.originNode;
-            const key = date.format("YYYY-MM-DD");
-            const rows = byDay.get(key) ?? [];
-            if (!rows.length) return null;
-            return (
-              <Flex vertical gap={2} style={{ marginTop: 2 }}>
-                {rows.slice(0, 3).map((row) => (
-                  <div
-                    key={row.id}
-                    style={{
-                      fontSize: 11,
-                      lineHeight: "16px",
-                      background: "rgba(43,92,230,0.10)",
-                      color: tokens.colorPrimary,
-                      borderRadius: 4,
-                      padding: "0 4px",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                    onClick={() => openRowEdit(row)}
-                  >
-                    {primaryField
-                      ? plainText(
-                          primaryField,
-                          row[primaryField.name],
-                          peopleByRow,
-                        ) || `#${row.id}`
-                      : `#${row.id}`}
-                  </div>
-                ))}
-                {rows.length > 3 ? (
-                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                    +{rows.length - 3} 项
-                  </Typography.Text>
-                ) : null}
-              </Flex>
-            );
-          }}
-        />
-      </Spin>
-    );
-  };
-
-  /** 表单视图：像填写表单一样纵向排列每条记录的字段。 */
-  const formView = () => (
-    <Spin spinning={viewRowsQuery.isFetching}>
-      {viewRows.length ? (
-        <Flex vertical gap={12}>
-          {viewRows.map((row) => (
-            <Card
-              key={row.id}
-              size="small"
-              title={
-                <Typography.Text strong>
-                  {primaryField
-                    ? plainText(
-                        primaryField,
-                        row[primaryField.name],
-                        peopleByRow,
-                      ) || `记录 #${row.id}`
-                    : `记录 #${row.id}`}
-                </Typography.Text>
-              }
-              extra={
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<EditOutlined />}
-                  onClick={() => openRowEdit(row)}
-                >
-                  编辑
-                </Button>
-              }
-            >
-              <Flex vertical gap={8}>
-                {fields.map((f) => (
-                  <Flex key={f.id} vertical gap={2}>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {f.name}
-                    </Typography.Text>
-                    {f.type === "link_row" ? (
-                      <LinkRowCell
-                        tableId={tableId as number}
-                        field={f}
-                        value={row[f.name]}
-                      />
-                    ) : (
-                      renderValue(f, row[f.name], peopleByRow)
-                    )}
-                  </Flex>
-                ))}
-              </Flex>
-            </Card>
-          ))}
-        </Flex>
-      ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无记录" />
-      )}
-    </Spin>
-  );
-  return {
-    rowCard,
-    galleryView,
-    kanbanView,
-    calendarView,
-    formView,
-  };
+  return {rowCard,galleryView,kanbanView,calendarView,formView};
 }

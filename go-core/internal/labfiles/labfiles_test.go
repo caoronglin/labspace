@@ -1578,3 +1578,79 @@ func TestUploadDedupSharedSourcesButNotPersonal(t *testing.T) {
 		t.Fatal("personal files must not be deduplicated")
 	}
 }
+
+func TestWholeTreeOperationsRejectDeniedDescendantAndPreviewOnlyCopy(t *testing.T) {
+	root := writeTree(t)
+	for _, dir := range []string{"public/folder", "public/destination"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"folder/allowed.txt", "folder/secret.txt", "view-only.txt"} {
+		if err := os.WriteFile(filepath.Join(root, "public", name), []byte("fixture"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := ACL{Identities: map[string][]Scope{"student01@local": {
+		{Source: "public", View: true, Download: true, Create: true, Modify: true, Delete: true},
+		{Source: "public", Path: "folder/secret.txt", Deny: true},
+		{Source: "public", Path: "view-only.txt", Deny: true, Download: true},
+	}}}
+	r := New(root, policy)
+	if err := r.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	id := entryID("public", "folder")
+	if _, err := r.Copy(student(), id, "destination", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("copy: %v", err)
+	}
+	if _, err := r.Move(student(), id, "destination"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("move: %v", err)
+	}
+	if _, err := r.Rename(student(), id, "renamed"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("rename: %v", err)
+	}
+	if _, err := r.Trash(student(), id); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("trash: %v", err)
+	}
+	if _, err := r.Destroy(student(), id); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("destroy: %v", err)
+	}
+	if _, err := r.Copy(student(), entryID("public", "view-only.txt"), "destination", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("view-only copy: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "public/folder/secret.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "public/destination/folder")); !os.IsNotExist(err) {
+		t.Fatalf("partial destination: %v", err)
+	}
+	for _, entry := range r.Visible(student(), "public") {
+		if entry.Path == "view-only.txt" && (entry.Access == nil || entry.Access.Download || !entry.Access.Preview) {
+			t.Fatalf("wrong hints %+v", entry.Access)
+		}
+	}
+}
+
+func TestOpenRefusesSymlinkSubstitutionAfterScan(t *testing.T) {
+	root := writeTree(t)
+	r := New(root, acl())
+	if err := r.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := r.Get(entryID("public", "readme.md"))
+	target := filepath.Join(root, "public/readme.md")
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "users/student02/secret.fa"), target); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := r.Open(entry); err == nil {
+		f.Close()
+		t.Fatal("symlink opened")
+	}
+	if data, err := r.Read(entry, 1024); err == nil {
+		t.Fatalf("symlink read: %q", data)
+	}
+}

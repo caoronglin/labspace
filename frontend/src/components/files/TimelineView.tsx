@@ -26,15 +26,16 @@ export interface TimelineViewProps {
 }
 
 /** 时间桶：越靠前的时间越新。 */
-type TimeBucket = 'today' | 'yesterday' | 'week' | 'earlier';
+type TimeBucket = 'today' | 'yesterday' | 'week' | 'earlier' | 'unknown';
 
-const BUCKET_ORDER: TimeBucket[] = ['today', 'yesterday', 'week', 'earlier'];
+const BUCKET_ORDER: TimeBucket[] = ['today', 'yesterday', 'week', 'earlier', 'unknown'];
 
 const BUCKET_LABEL: Record<TimeBucket, string> = {
   today: '今天',
   yesterday: '昨天',
   week: '本周',
   earlier: '更早',
+  unknown:'日期未知',
 };
 
 const DAY_MS = 86_400_000;
@@ -125,8 +126,7 @@ export default function TimelineView({
     for (const entry of entries) {
       const raw = entryTime(entry, groupBy);
       const ts = new Date(raw).getTime();
-      if (Number.isNaN(ts)) continue;
-      const bucket = bucketOf(ts, now);
+      const bucket = Number.isNaN(ts)?'unknown':bucketOf(ts, now);
       const list = buckets.get(bucket) ?? [];
       list.push({ entry, time: raw });
       buckets.set(bucket, list);

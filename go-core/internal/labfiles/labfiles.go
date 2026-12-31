@@ -75,7 +75,8 @@ type Entry struct {
 	Dir    bool   `json:"dir"`
 	Size   int64  `json:"size"`
 	// Computed on the returned copy only, never cached across identities.
-	CanEditText bool `json:"canEditText,omitempty"`
+	CanEditText bool         `json:"canEditText,omitempty"`
+	Access      *EntryAccess `json:"access,omitempty"`
 	// DirSize 是目录下所有文件字节数之和（目录自身 Size 恒为 0）。
 	// 在列出时按当前快照计算，供列表直接显示，不必再让前端逐个请求。
 	DirSize  int64  `json:"dirSize,omitempty"`
@@ -86,6 +87,16 @@ type Entry struct {
 	// actualModified 保存磁盘真实 mtime（不对外暴露）：展示层为规避拷贝数据
 	// 出现 created > modified 会规范化排序，但删除时间窗必须按真实 mtime 判定。
 	actualModified string
+}
+
+// EntryAccess is an identity-specific hint; mutations still recheck all paths.
+type EntryAccess struct {
+	Preview  bool `json:"preview"`
+	Download bool `json:"download"`
+	Modify   bool `json:"modify"`
+	Delete   bool `json:"delete"`
+	Create   bool `json:"create"`
+	Mkdir    bool `json:"mkdir"`
 }
 
 func (e Entry) deleteTime() string {
@@ -682,7 +693,7 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 	out := []Entry{}
 	rules := r.rulesFor(identity)
 	canEntry := func(e Entry, action string) bool {
-		if e.Source == "users" && !r.personalAccessLocked(identity, e.Path, action) {
+		if e.Source == "users" && !personalAccessRules(identity, e.Path, action, rules) {
 			return false
 		}
 		ok, _ := decide(rules, e.Source, e.Path, action, identity.Admin)
@@ -694,12 +705,17 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 		}
 		if e.Path == "" {
 			if canEntry(e, "list") {
+				e.Access = &EntryAccess{Create: canEntry(e, "create"), Mkdir: canEntry(e, "mkdir")}
 				out = append(out, e)
 			}
 			continue
 		}
 		if canEntry(e, "read") {
-			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && canEntry(e, "modify")
+			access := &EntryAccess{Preview: !e.Dir && canEntry(e, "preview"), Download: canEntry(e, "download"), Modify: canEntry(e, "modify"),
+				Delete: canEntry(e, "delete") && deleteWindowAllows(rules, e.Source, e.Path, e.deleteTime()),
+				Create: e.Dir && canEntry(e, "create"), Mkdir: e.Dir && canEntry(e, "mkdir")}
+			e.Access = access
+			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && access.Modify
 			out = append(out, e)
 		}
 	}
@@ -831,10 +847,14 @@ func personalPathAllowed(identity Identity, path string) bool {
 // 与管理员绕过都不能打开别人的家目录，这是个人空间与共享盘的分界。
 // 调用方必须持有锁。
 func (r *Registry) personalAccessLocked(identity Identity, rel, action string) bool {
+	return personalAccessRules(identity, rel, action, r.rulesFor(identity))
+}
+
+func personalAccessRules(identity Identity, rel, action string, rules []rule) bool {
 	if personalPathAllowed(identity, rel) {
 		return true
 	}
-	for _, ru := range r.rulesFor(identity) {
+	for _, ru := range rules {
 		// policy 也允许：teacherSharedMemberPath 的授权不写进 ACL 文件（名册
 		// 随时加人），但它同样只是**别人家目录里的那棵共享树**，不是整个家目录。
 		if (ru.Origin != "user" && ru.Origin != "policy") || ru.Scope.Source != "users" || ru.Scope.Deny {
@@ -901,8 +921,12 @@ func storageError(op string, err error) error {
 func (r *Registry) deleteWindowFor(identity Identity, source, path string) time.Duration {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return deleteWindowRules(r.rulesFor(identity), source, path)
+}
+
+func deleteWindowRules(rules []rule, source, path string) time.Duration {
 	var window time.Duration
-	for _, ru := range r.rulesFor(identity) {
+	for _, ru := range rules {
 		if ru.Scope.Source != source || !scopeCovers(ru.Scope, path) {
 			continue
 		}
@@ -2588,6 +2612,9 @@ func (r *Registry) Rename(identity Identity, id, newName string) (Entry, error) 
 	if _, err := os.Lstat(newFull); err == nil {
 		return Entry{}, ErrExists
 	}
+	if err := r.checkTreeGrant(identity, e.Source, e.Path, oldFull, rel, "modify"); err != nil {
+		return Entry{}, err
+	}
 	if err := os.Rename(oldFull, newFull); err != nil {
 		return Entry{}, storageError("rename entry", err)
 	}
@@ -2668,8 +2695,18 @@ func (r *Registry) Copy(identity Identity, id, targetDir, newName string) (Entry
 	if _, err := os.Lstat(newFull); err == nil {
 		return Entry{}, ErrExists
 	}
+	if err = r.checkTreeGrant(identity, e.Source, e.Path, oldFull, rel, "copy"); err != nil {
+		return Entry{}, err
+	}
 	if e.Dir {
-		err = copyTree(oldFull, newFull)
+		// Reserve the destination exclusively; never remove a pre-existing target.
+		if err = os.Mkdir(newFull, 0o770); err != nil {
+			return Entry{}, storageError("reserve copy target", err)
+		}
+		err = copyTreeContents(oldFull, newFull)
+		if err != nil {
+			_ = os.RemoveAll(newFull)
+		}
 	} else {
 		err = copyFile(oldFull, newFull)
 	}
@@ -2687,11 +2724,19 @@ func (r *Registry) Copy(identity Identity, id, targetDir, newName string) (Entry
 
 // copyFile 复制单个文件并保留可读权限（0640，与上传落盘一致）。
 func copyFile(src, dst string) error {
+	before, err := os.Lstat(src)
+	if err != nil || !before.Mode().IsRegular() {
+		return ErrInvalidPath
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	after, err := in.Stat()
+	if err != nil || !os.SameFile(before, after) {
+		return ErrInvalidPath
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
 		return err
@@ -2705,31 +2750,41 @@ func copyFile(src, dst string) error {
 }
 
 // copyTree 递归复制目录（保留目录结构，不跟随符号链接）。
-func copyTree(src, dst string) error {
+
+func copyTreeContents(src, dst string) error {
 	info, err := os.Lstat(src)
+	if err != nil || !info.IsDir() {
+		return ErrInvalidPath
+	}
+	children, err := os.ReadDir(src)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		if err := os.MkdirAll(dst, 0o770); err != nil {
-			return err
+	for _, child := range children {
+		if strings.HasPrefix(child.Name(), ".") {
+			continue
 		}
-		children, err := os.ReadDir(src)
+		from, to := filepath.Join(src, child.Name()), filepath.Join(dst, child.Name())
+		info, err := os.Lstat(from)
 		if err != nil {
 			return err
 		}
-		for _, child := range children {
-			// 隐藏文件（含回收站目录）不参与复制
-			if strings.HasPrefix(child.Name(), ".") {
-				continue
-			}
-			if err := copyTree(filepath.Join(src, child.Name()), filepath.Join(dst, child.Name())); err != nil {
+		if info.IsDir() {
+			if err = os.Mkdir(to, 0o770); err != nil {
 				return err
 			}
+			if err = copyTreeContents(from, to); err != nil {
+				return err
+			}
+		} else if info.Mode().IsRegular() {
+			if err = copyFile(from, to); err != nil {
+				return err
+			}
+		} else {
+			return ErrInvalidPath
 		}
-		return nil
 	}
-	return copyFile(src, dst)
+	return nil
 }
 
 // Move relocates one entry (file, or a directory with its whole subtree) into
@@ -2789,6 +2844,9 @@ func (r *Registry) Move(identity Identity, id, targetDir string) (Entry, error) 
 	if _, err := os.Lstat(newFull); err == nil {
 		return Entry{}, ErrExists
 	}
+	if err := r.checkTreeGrant(identity, e.Source, e.Path, oldFull, rel, "modify"); err != nil {
+		return Entry{}, err
+	}
 	if err := os.Rename(oldFull, newFull); err != nil {
 		return Entry{}, storageError("move entry", err)
 	}
@@ -2821,29 +2879,35 @@ func scopeCovers(s Scope, path string) bool {
 }
 
 // Read returns the content of a file entry, bounded by maxBytes.
+
 func (r *Registry) Read(e Entry, maxBytes int64) ([]byte, error) {
-	if e.Dir {
-		return nil, errors.New("cannot read a directory")
-	}
-	full, err := r.resolve(e)
+	f, err := r.Open(e)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(full)
+	defer f.Close()
+	if maxBytes <= 0 {
+		return io.ReadAll(f)
+	}
+	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	if maxBytes > 0 && info.Size() > maxBytes {
+	if info.Size() > maxBytes {
 		return nil, fmt.Errorf("file exceeds %d byte limit", maxBytes)
 	}
-	data, err := os.ReadFile(full)
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("file exceeds %d byte limit", maxBytes)
 	}
 	return data, nil
 }
 
-// Open returns an open file handle for streaming downloads.
+// Open uses a root-confined handle plus no-symlink preflight and identity
+// comparison to reject stale paths that have been substituted since Scan.
 func (r *Registry) Open(e Entry) (*os.File, error) {
 	if e.Dir {
 		return nil, errors.New("cannot open a directory")
@@ -2852,7 +2916,37 @@ func (r *Registry) Open(e Entry) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(full)
+	base, ok := r.sourceDir(e.Source)
+	if !ok {
+		return nil, ErrInvalidPath
+	}
+	current := base
+	for _, part := range strings.Split(e.Path, "/") {
+		current = filepath.Join(current, filepath.FromSlash(part))
+		fi, err := os.Lstat(current)
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			return nil, ErrNotFound
+		}
+	}
+	before, err := os.Lstat(full)
+	if err != nil || !before.Mode().IsRegular() {
+		return nil, ErrNotFound
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.FromSlash(e.Path))
+	if err != nil {
+		return nil, err
+	}
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(before, actual) || !actual.Mode().IsRegular() {
+		f.Close()
+		return nil, ErrNotFound
+	}
+	return f, nil
 }
 
 // resolve maps an entry to an absolute path, refusing path traversal.

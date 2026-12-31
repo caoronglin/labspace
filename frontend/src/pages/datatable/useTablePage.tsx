@@ -8,7 +8,7 @@ import dayjs from "dayjs";
 import { useNavigate } from "react-router-dom";
 import { api, datatableApi, type TableField, type TableFile, type TableMember, type TableRow, type TableTableRef, type TableView, type TableWorkspace, type WorkbenchItem } from "../../services/api";
 import { errText } from "../../utils/err";
-import { handoffToAgent } from "../../utils/agentHandoff";
+import { openGlobalAgentCopilot } from "../../utils/agentPageContext";
 import { EDITABLE, plainText, dateKey, renderValue, toFormValue, downloadCsv, LinkRowCell } from "./fieldComponents";
 import { useTableMutations } from "./useTableMutations";
 
@@ -28,6 +28,7 @@ function useTableBase() {
   const [databaseId, setDatabaseId] = useState<number | null>(null);
   const [tableId, setTableId] = useState<number | null>(null);
   const [viewId, setViewId] = useState<number | null>(null);
+  const [viewPrefs,setViewPrefs]=useState<Record<string,{groupId?:number;dateId?:number;month?:string}>>({});
   const [viewModal, setViewModal] = useState<null | {
     mode: "create" | "rename";
     view: TableView | null;
@@ -99,6 +100,8 @@ function useTableBase() {
     [workspaces, workspaceId, databaseId],
   );
 
+  const canEdit=selectedWorkspace?.role==="editor"||selectedWorkspace?.role==="admin";
+  const canAdmin=selectedWorkspace?.role==="admin";
   const tablesQuery = useQuery({
     queryKey: ["datatable", "tables", databaseId],
     queryFn: () => datatableApi.tables(databaseId as number),
@@ -125,12 +128,25 @@ function useTableBase() {
   );
   /** 当前视图的类型决定渲染方式；没有视图时退回表格。 */
   const viewType = activeView?.type ?? "grid";
+  const prefKey=String(tableId)+':'+String(activeView?.id||0);
+  const viewPref=viewPrefs[prefKey]||{};
+  const groupFields=fields.filter(f=>f.type==="single_select");
+  const dateFields=fields.filter(f=>f.type==="date");
+  const groupField=groupFields.find(f=>f.id===viewPref.groupId)||groupFields[0];
+  const dateField=dateFields.find(f=>f.id===viewPref.dateId)||dateFields[0];
+  const calendarMonth=dayjs(viewPref.month||dayjs().format("YYYY-MM-01"));
+  const updateViewPreference=(patch:{groupId?:number;dateId?:number;month?:string})=>{
+    setViewPrefs(old=>({...old,[prefKey]:{...old[prefKey],...patch}}));setPage(1);
+  };
+  const calendarQuery=viewType==="calendar"&&dateField?{date_field:dateField.id,
+    date_from:calendarMonth.startOf("month").format("YYYY-MM-DD"),date_to:calendarMonth.endOf("month").format("YYYY-MM-DD")}:{};
+
 
   const fieldOptionsQuery = useQuery({
     queryKey: ["datatable", "view-field-options", tableId, viewId],
     queryFn: () =>
       datatableApi.viewFieldOptions(tableId as number, viewId as number),
-    enabled: tableId !== null && viewId !== null && viewType === "grid",
+    enabled: tableId !== null && activeView !== null && viewType === "grid",
     staleTime: 30_000,
   });
   const fieldOptions = fieldOptionsQuery.data?.field_options ?? {};
@@ -159,32 +175,14 @@ function useTableBase() {
   });
 
   const rowsQuery = useQuery({
-    queryKey: ["datatable", "rows", tableId, page, size, search, orderBy, viewId],
-    queryFn: () =>
-      datatableApi.rows(tableId as number, {
-        page,
-        size,
-        search,
-        // 视图生效时排序由视图的 sortings 决定，不再叠加临时 order_by
-        order_by: viewId ? "" : orderBy,
-        view_id: viewId,
-      }),
-    enabled: tableId !== null,
+    queryKey:["datatable","rows",tableId,page,size,search,orderBy,activeView?.id??null,calendarQuery],
+    queryFn:()=>datatableApi.rows(tableId as number,{page,size,search,order_by:activeView?"":orderBy,view_id:activeView?.id??null,...calendarQuery}),
+    enabled:tableId!==null&&viewsQuery.isSuccess&&(views.length===0||activeView!==null),
   });
-
-  const viewRowsQuery = useQuery({
-    queryKey: ["datatable", "view-rows", tableId, search, viewId],
-    queryFn: () =>
-      datatableApi.rows(tableId as number, {
-        page: 1,
-        size: 200,
-        search,
-        order_by: viewId ? "" : orderBy,
-        view_id: viewId,
-      }),
-    enabled: tableId !== null && viewType !== "grid",
-  });
-  const viewRows = viewRowsQuery.data?.results ?? [];
+  // Every view uses the same paginated, filtered result; no hidden second fetch or
+  // silent first-200 cap for gallery, kanban, calendar or form.
+  const viewRowsQuery=rowsQuery;
+  const viewRows=rowsQuery.data?.results??[];
 
   const membersQuery = useQuery({
     queryKey: ["datatable", "members", selectedWorkspace?.id],
@@ -237,6 +235,10 @@ function useTableBase() {
   useEffect(() => {
     setViewId(null);
     setSelectedRowKeys([]);
+    setActiveRowId(null);
+    editUndoStack.current=[];
+    setRowOpen(false);
+    setEditingRow(null);
   }, [tableId]);
 
   // 视图列表变化时（新建/删除/切换表）选中一个可用视图
@@ -258,9 +260,11 @@ function useTableBase() {
 
   useEffect(() => {
     setSelectedRowKeys([]);
+    setActiveRowId(null);setFilterPanelOpen(false);setPage(1);
     // 视图自带排序，切换视图时清掉临时 order_by，避免两边冲突
     setOrderBy("");
   }, [viewId]);
+  useEffect(()=>{setSelectedRowKeys([]);setActiveRowId(null);},[search]);
 
   return {
     message,
@@ -341,7 +345,7 @@ function useTableBase() {
     rowForm,
     overview,
     workspaces,
-    selectedWorkspace,
+    selectedWorkspace,canEdit,canAdmin,groupField,dateField,groupFields,dateFields,calendarMonth,updateViewPreference,calendarQuery,
     tablesQuery,
     tables,
     fieldsQuery,
@@ -379,7 +383,6 @@ export function useTablePage() {
     message,
     modal,
     qc,
-    navigate,
     databaseId,
     tableId,
     viewId,
@@ -470,8 +473,7 @@ export function useTablePage() {
     [fields],
   );
   const primaryField = fields.find((f) => f.primary) ?? fields[0];
-  const groupField = fields.find((f) => f.type === "single_select");
-  const dateField = fields.find((f) => f.type === "date");
+  const {groupField,dateField,canEdit,canAdmin,calendarQuery}=base;
   const cardFields = fields
     .filter((f) => f.id !== primaryField?.id && f.type !== "file")
     .slice(0, 4);
@@ -510,7 +512,7 @@ export function useTablePage() {
         key: f.name,
         ellipsis: true,
         // 文件字段无法排序（Table 会对 order_by 报错）
-        sorter: f.type !== "file",
+        sorter: f.type !== "file" && f.type !== "password" && (!activeView || canEdit),
         sortOrder,
         render: (_: unknown, row: TableRow) =>
           f.type === "link_row" ? (
@@ -539,29 +541,31 @@ export function useTablePage() {
               onClick={() => void createTaskFromRow(row)}
             />
           </Tooltip>
-          <Tooltip title="编辑">
+          <Tooltip title={canEdit?"编辑":"查看详情"}>
             <Button
               size="small"
               type="text"
               icon={<EditOutlined />}
+              aria-label={canEdit?"编辑记录":"查看记录"}
               onClick={() => openRowEdit(row)}
             />
           </Tooltip>
-          <Tooltip title="删除">
+          {canEdit&&<Tooltip title="删除">
             <Button
               size="small"
               type="text"
               danger
               icon={<DeleteOutlined />}
+              aria-label="删除记录"
               onClick={() => confirmDeleteRow(row)}
             />
-          </Tooltip>
+          </Tooltip>}
         </Space>
       ),
     });
     return dataCols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fields, editableFields, peopleByRow, fieldOptions, activeView, orderBy]);
+  }, [fields, editableFields, peopleByRow, fieldOptions, activeView, orderBy, canEdit]);
 
   const confirmDeleteRow = (row: TableRow) =>
     modal.confirm({
@@ -587,6 +591,7 @@ export function useTablePage() {
 
   /** 撤销上一次行编辑。 */
   const undoLastEdit = useCallback(async () => {
+    if(!canEdit||!tableId)return;
     const last = editUndoStack.current.pop();
     if (!last) {
       message.info("没有可撤销的编辑");
@@ -597,8 +602,8 @@ export function useTablePage() {
       const restore: Record<string, unknown> = {};
       for (const f of editableFields) {
         const before = last.row[f.name];
-        if (before === null || before === undefined) continue;
-        restore[f.name] = before;
+        if(!(f.name in last.values)||f.type==="password")continue;
+        restore[f.name] = before ?? null;
       }
       await datatableApi.updateRow(tableId as number, last.row.id, restore);
       message.success("已撤销上一次编辑");
@@ -608,7 +613,7 @@ export function useTablePage() {
       // 撤销失败就把条目放回去，否则用户再按一次 Ctrl+Z 会跳过一格。
       editUndoStack.current.push(last);
     }
-  }, [editableFields, invalidate, message, tableId]);
+  }, [editableFields, invalidate, message, tableId, canEdit]);
 
   // 全局快捷键：Ctrl/Cmd+Z 撤销编辑；Esc 取消选择。
   useEffect(() => {
@@ -644,12 +649,14 @@ export function useTablePage() {
   };
 
   const openRowCreate = () => {
+    if(!canEdit)return;
     setEditingRow(null);
     rowForm.resetFields();
     setRowOpen(true);
   };
 
   const submitRow = async () => {
+    if(!canEdit)return;
     let raw;
     try {
       raw = await rowForm.validateFields();
@@ -682,6 +689,7 @@ export function useTablePage() {
   };
 
   const openCreate = (kind: "workspace" | "database" | "table") => {
+    if(kind!=="workspace"&&!canEdit)return;
     createForm.resetFields();
     createForm.setFieldsValue({
       name:
@@ -704,7 +712,7 @@ export function useTablePage() {
           size: 200,
           search,
           order_by: viewId ? "" : orderBy,
-          view_id: viewId,
+          view_id: viewId,...calendarQuery,
         });
         all.push(...res.results);
         if (!res.next || all.length >= res.count) break;
@@ -722,7 +730,8 @@ export function useTablePage() {
         `${currentTable?.name || "工作表"}-${dayjs().format("YYYYMMDD")}.csv`,
         `\ufeff${lines.join("\n")}`,
       );
-      message.success(`已导出 ${all.length} 条记录`);
+      if(all.length>=10000&&(rowsQuery.data?.count??0)>all.length)message.warning(`已导出当前视图前 ${all.length} 条；更多记录请缩小筛选范围。`);
+      else message.success(`已导出 ${all.length} 条记录`);
     } catch (e) {
       message.error(`导出失败：${errText(e)}`);
     }
@@ -840,7 +849,7 @@ export function useTablePage() {
       preview.length ? `样例数据：\n${preview.join("\n")}` : "当前没有记录。",
       "请给出数据质量检查、趋势/异常与下一步建议。",
     ].join("\n");
-    navigate(handoffToAgent(prompt));
+    openGlobalAgentCopilot({prompt});
   };
 
   const currentTable = tables.find((t: TableTableRef) => t.id === tableId);
@@ -852,14 +861,14 @@ export function useTablePage() {
   const noWorkspaces = !overview.isLoading && workspaces.length === 0;
 
   const moreMenu: MenuProps["items"] = [
-    { key: "export", icon: <DownloadOutlined />, label: "导出 CSV" },
-    { key: "fields", icon: <FieldStringOutlined />, label: "字段管理" },
+    { key: "export", icon: <DownloadOutlined />, label: "导出当前视图（最多 1 万条）" },
+    { key: "fields", icon: <FieldStringOutlined />, label: "字段管理", disabled:!canEdit },
     { type: "divider" },
     {
       key: "delete-table",
       icon: <DeleteOutlined />,
       label: "删除工作表",
-      danger: true,
+      danger: true,disabled:!canAdmin,
     },
   ];
 

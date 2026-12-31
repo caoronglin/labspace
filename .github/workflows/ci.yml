@@ -175,6 +175,7 @@ jobs:
           node e2e/file-editor-state.mjs
           node e2e/portal-shell-regression.mjs
           node e2e/scientific-workspaces.mjs
+          node e2e/data-views-and-appearance.mjs
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$TRAINING_PREVIEW_BASE" -o /dev/null
           node e2e/training-guided-learning.mjs
           node e2e/training-practice-and-upload.mjs

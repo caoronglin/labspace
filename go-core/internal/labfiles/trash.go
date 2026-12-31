@@ -264,6 +264,9 @@ func (r *Registry) Trash(identity Identity, id string) (TrashItem, error) {
 	if err != nil {
 		return TrashItem{}, ErrNotFound
 	}
+	if err := r.checkTreeGrant(identity, e.Source, e.Path, full, "", "delete"); err != nil {
+		return TrashItem{}, err
+	}
 	paths, size, err := measurePath(full)
 	if err != nil {
 		return TrashItem{}, storageError("measure delete target", err)
@@ -440,6 +443,9 @@ func (r *Registry) Restore(identity Identity, itemID string) (Entry, error) {
 		}
 		return Entry{}, ErrNotFound
 	}
+	if err := r.checkTreeGrant(identity, it.Source, it.Path, payload, it.Path, "restore"); err != nil {
+		return Entry{}, err
+	}
 	merged := false
 	if info, err := os.Lstat(full); err == nil {
 		// 目标位置已有东西。目录恢复时父目录常常是上一步恢复子文件时重建的，
@@ -593,6 +599,9 @@ func (r *Registry) Destroy(identity Identity, id string) (TrashItem, error) {
 	if statErr != nil {
 		return TrashItem{}, ErrNotFound
 	}
+	if err := r.checkTreeGrant(identity, e.Source, e.Path, full, "", "delete"); err != nil {
+		return TrashItem{}, err
+	}
 	paths, size, err := measurePath(full)
 	if err != nil {
 		return TrashItem{}, storageError("measure destroy target", err)
@@ -639,6 +648,9 @@ func (r *Registry) Purge(identity Identity, itemID string) (TrashSummary, error)
 		if err != nil {
 			return empty, err
 		}
+		if err := r.checkTreeGrant(identity, it.Source, it.Path, payload, "", "delete"); err != nil && !os.IsNotExist(err) {
+			return empty, err
+		}
 		paths, size, err := removePayload(payload)
 		if err != nil {
 			return empty, storageError("purge trash payload", err)
@@ -671,6 +683,11 @@ func (r *Registry) Empty(identity Identity) (TrashSummary, error) {
 		}
 		payload, perr := r.trashPayload(it.ID)
 		if perr != nil {
+			kept = append(kept, it)
+			sum.Skipped++
+			continue
+		}
+		if err := r.checkTreeGrant(identity, it.Source, it.Path, payload, "", "delete"); err != nil && !os.IsNotExist(err) {
 			kept = append(kept, it)
 			sum.Skipped++
 			continue

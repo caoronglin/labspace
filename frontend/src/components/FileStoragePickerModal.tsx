@@ -51,7 +51,7 @@ export default function FileStoragePickerModal({
       .filter((e) => !q || e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q));
   }, [listQ.data, query, accept]);
   const currentPage=Math.min(page,Math.max(1,Math.ceil(rows.length/8)));
-  const permission = (e: FileEntry) => Boolean(active?.downloadPaths?.some((p) => !p || e.path === p || e.path.startsWith(p + '/')));
+  const permission = (e: FileEntry) => e.access?.download ?? Boolean(active?.downloadPaths?.some((p) => !p || e.path === p || e.path.startsWith(p + '/')));
   const pick = async (entry: FileEntry) => {
     if (!permission(entry) || busyId) return;
     if (maxBytes && entry.size > maxBytes) return message.error('文件超过当前工具支持的大小');

@@ -19,6 +19,7 @@ viewer        只读
 from __future__ import annotations
 
 from typing import Any
+from datetime import date
 
 from ..audit import record
 from . import store
@@ -236,53 +237,64 @@ def list_rows(
     size: int = 50,
     search: str = "",
     view_id: int | None = None,
+    order_by: str = "",
+    date_field: int | None = None,
+    date_from: str = "",
+    date_to: str = "",
 ) -> dict[str, Any]:
-    """按视图配置筛选、排序、分页后返回行。
-
-    返回 Baserow 的分页信封 ``{count, next, previous, results}``。
-    """
+    """Permission-scoped view, calendar range, sorting and pagination."""
     workspace = workspace_of(table_id)
     require_role(int(workspace["id"]), user_id_of(user), "viewer")
-
     fields = store.list_fields(table_id)
     field_payloads = [field_payload(f, primary=(i == 0)) for i, f in enumerate(fields)]
     by_id = {int(f["id"]): p for f, p in zip(fields, field_payloads, strict=True)}
-
     view = store.get_view(view_id) if view_id else None
-    if view is not None and int(view["table_id"]) != int(table_id):
-        view = None
-
-    rows = store.list_rows(table_id)
-
-    if view is not None and not view.get("filters_disabled"):
-        rows = [
-            r
-            for r in rows
-            if row_matches(
-                r.get("data") or {},
-                view.get("filters") or [],
-                str(view.get("filter_type") or "AND"),
-                view.get("filter_groups") or [],
-                by_id,
-            )
-        ]
-    if search:
-        rows = [r for r in rows if search_matches(r.get("data") or {}, search, by_id)]
-    if view is not None:
-        rows = sorted_rows(rows, view.get("sortings") or [], by_id)
-
-    total = len(rows)
+    if view_id and (view is None or int(view["table_id"]) != int(table_id)):
+        raise NotFoundError("当前工作表没有这个视图")
+    active_filters = (view.get("filters") or []) if view and not view.get("filters_disabled") else []
+    sorts = (view.get("sortings") or []) if view else []
+    if not view and order_by:
+        desc = order_by.startswith("-")
+        name = order_by[1:] if desc else order_by
+        field = next((f for f in field_payloads if f["name"] == name), None)
+        if not field or field["type"] in ("file", "password"):
+            raise FieldError("不支持的排序字段")
+        sorts = [{"field":field["id"],"order":"DESC" if desc else "ASC"}]
+    if date_field is not None or date_from or date_to:
+        if date_field not in by_id or by_id[date_field]["type"] != "date":
+            raise FieldError("请选择当前表的日期字段")
+        try:
+            start_date, end_date = date.fromisoformat(date_from), date.fromisoformat(date_to)
+        except ValueError as exc:
+            raise FieldError("日历日期范围不合法") from exc
+        if start_date > end_date or (end_date-start_date).days > 366:
+            raise FieldError("日历日期范围无效或超过一年")
     page = max(1, int(page))
     size = max(1, min(int(size), MAX_PAGE_SIZE))
     start = (page - 1) * size
-    window = rows[start : start + size]
-
-    return {
-        "count": total,
-        "next": f"?page={page + 1}" if start + size < total else None,
-        "previous": f"?page={page - 1}" if page > 1 else None,
-        "results": [row_payload(r, field_payloads) for r in window],
-    }
+    if not active_filters and not search.strip() and not sorts and date_field is None:
+        total, window = store.list_rows_page(table_id, start, size)
+    else:
+        rows = store.list_rows(table_id)
+        if active_filters:
+            rows = [r for r in rows if row_matches(r.get("data") or {}, active_filters,
+                    str(view.get("filter_type") or "AND"), view.get("filter_groups") or [], by_id)]
+        if search.strip():
+            rows = [r for r in rows if search_matches(r.get("data") or {}, search, by_id)]
+        if date_field is not None:
+            def in_range(row):
+                raw = (row.get("data") or {}).get(str(date_field))
+                try: value = date.fromisoformat(str(raw)[:10])
+                except ValueError: return False
+                return start_date <= value <= end_date
+            rows = [r for r in rows if in_range(r)]
+        if sorts:
+            rows = sorted_rows(rows, sorts, by_id)
+        total = len(rows)
+        window = rows[start:start+size]
+    return {"count":total, "next":f"?page={page+1}" if start+size<total else None,
+            "previous":f"?page={page-1}" if page>1 else None,
+            "results":[row_payload(r,field_payloads) for r in window]}
 
 
 def list_views(table_id: int, user: dict[str, Any]) -> list[dict[str, Any]]:
