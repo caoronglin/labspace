@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -64,23 +66,40 @@ func (r *Registry) ReadContent(e Entry) (string, string, error) {
 	if err != nil {
 		return "", "", ErrNotFound
 	}
-	info, err := os.Stat(full)
+	data, _, err := readEditable(full)
 	if err != nil {
-		return "", "", ErrNotFound
-	}
-	if info.Size() > MaxEditBytes {
-		return "", "", ErrTooLarge
-	}
-	data, err := os.ReadFile(full)
-	if err != nil {
-		return "", "", ErrNotFound
+		return "", "", err
 	}
 	return string(data), ContentETag(data), nil
 }
 
+// Check the opened descriptor and cap the actual read, even if the file grows.
+func readEditable(full string) ([]byte, os.FileMode, error) {
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, 0, ErrNotFound
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, 0, ErrNotFound
+	}
+	if info.Size() > MaxEditBytes {
+		return nil, 0, ErrTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxEditBytes+1))
+	if err != nil {
+		return nil, 0, ErrNotFound
+	}
+	if len(data) > MaxEditBytes {
+		return nil, 0, ErrTooLarge
+	}
+	return data, info.Mode().Perm(), nil
+}
+
 // WriteContent replaces the text of an editable file.
 //
-// The caller needs modify permission on the path. When etag is not empty it
+// The caller needs modify permission on the path. The supplied etag
 // must match the current content hash, otherwise the write is refused with a
 // ConflictError carrying the current etag: two people editing the same file
 // must not silently overwrite each other.
@@ -101,16 +120,29 @@ func (r *Registry) WriteContent(identity Identity, e Entry, text, etag string) (
 	if err != nil {
 		return Entry{}, "", ErrNotFound
 	}
-	current, err := os.ReadFile(full)
+	h := fnv.New32a()
+	_, _ = io.WriteString(h, full)
+	lock := &r.editLocks[h.Sum32()%uint32(len(r.editLocks))]
+	lock.Lock()
+	defer lock.Unlock()
+	dir := filepath.Dir(full)
+	unlock, err := lockWriteDirectory(dir)
 	if err != nil {
-		return Entry{}, "", ErrNotFound
+		return Entry{}, "", storageError("lock edit directory", err)
+	}
+	defer unlock()
+	if !r.CanPath(identity, e.Source, e.Path, "modify") {
+		return Entry{}, "", ErrForbidden
+	}
+	current, mode, err := readEditable(full)
+	if err != nil {
+		return Entry{}, "", err
 	}
 	currentETag := ContentETag(current)
-	if etag != "" && etag != currentETag {
+	if etag != currentETag {
 		return Entry{}, currentETag, &ConflictError{Current: currentETag}
 	}
 
-	dir := filepath.Dir(full)
 	tmp, err := os.CreateTemp(dir, ".edit-*")
 	if err != nil {
 		return Entry{}, "", storageError("open edit staging directory", err)
@@ -124,8 +156,11 @@ func (r *Registry) WriteContent(identity Identity, e Entry, text, etag string) (
 	if _, err := tmp.WriteString(text); err != nil {
 		return fail(storageError("write staged content", err))
 	}
-	if err := tmp.Chmod(0o640); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		return fail(storageError("chmod staged content", err))
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(storageError("sync staged content", err))
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)

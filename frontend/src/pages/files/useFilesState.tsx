@@ -328,8 +328,9 @@ export function useFilesState() {
       if (cmp === 0) cmp = a.path.localeCompare(b.path, 'zh-CN');
       return cmp * sign;
     });
-    return sorted.map((s) => ({ ...s, source: 'users' }));
-  }, [isSharedView, baseDir, sharedWith, sortKey, order]);
+    const editable = new Set(entries.filter((e) => e.canEditText).map((e) => e.id));
+    return sorted.map((s) => ({ ...s, source: 'users', canEditText: editable.has(s.id) }));
+  }, [isSharedView, baseDir, sharedWith, sortKey, order, entries]);
 
   const rows = useMemo(() => {
     if (searching) {

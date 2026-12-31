@@ -173,6 +173,8 @@ export default function SnapGeneWorkbench() {
     const nextLen = Math.max(1, next.length || next.sequence.length || 1);
     setSelection({ start: 1, end: Math.min(40, nextLen) });
     setSelectedFeatureId(null);
+    setSeqScrollPos(1);
+    setSeqScrollNonce((n) => n + 1);
     setSimResult(null);
     setError('');
   }, []);

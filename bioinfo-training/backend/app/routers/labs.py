@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,11 +15,12 @@ from ..models import (
     ROLE_ADMIN,
     ROLE_INSTRUCTOR,
     Assignment,
-    CourseEnrollment,
     Lab,
     User,
 )
-from ..rbac import effective_roles
+from .. import lab_checklist
+from ..learning_access import available_assignments, available_labs
+from ..rbac import TEACHING_ROLES, effective_roles
 from ..security import current_user, require_csrf
 
 router = APIRouter(prefix="/api/v1", tags=["实验与作业"])
@@ -71,6 +73,8 @@ def list_labs(
     user: User = Depends(current_user),
 ) -> dict:
     stmt = select(Lab).where(Lab.status != "archived")
+    if not (set(effective_roles(db, user)) & TEACHING_ROLES):
+        stmt = stmt.where(available_labs(user.id))
     if category:
         stmt = stmt.where(Lab.category == category)
     if course_id:
@@ -82,12 +86,43 @@ def list_labs(
     return {"items": [_lab_dict(l) for l in labs]}
 
 
-@router.get("/labs/{lab_id}")
-def lab_detail(lab_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    lab = db.get(Lab, uuid.UUID(lab_id))
+def _visible_lab(db: Session, user: User, lab_id: uuid.UUID) -> Lab:
+    stmt = select(Lab).where(Lab.id == lab_id)
+    if not (set(effective_roles(db, user)) & TEACHING_ROLES):
+        stmt = stmt.where(available_labs(user.id))
+    lab = db.scalar(stmt)
     if lab is None:
         raise HTTPException(status_code=404, detail="实验不存在")
-    return _lab_dict(lab)
+    return lab
+
+
+@router.get("/labs/{lab_id}")
+def lab_detail(lab_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    lab = _visible_lab(db, user, lab_id)
+    data = _lab_dict(lab)
+    data["checklist"] = lab_checklist.checklist(db, lab, user)
+    summary = lab_checklist.class_checklist(db, lab, user, set(effective_roles(db, user)))
+    if summary is not None:
+        data["classChecklist"] = summary
+    return data
+
+
+class StepProgress(BaseModel):
+    completed: StrictBool
+
+
+@router.put("/labs/{lab_id}/steps/{step_key}/progress")
+def update_step_progress(
+    lab_id: uuid.UUID, step_key: uuid.UUID, payload: StepProgress,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+    _: None = Depends(require_csrf),
+) -> dict:
+    lab = _visible_lab(db, user, lab_id)
+    if not lab_checklist.may_record(db, lab, user):
+        raise HTTPException(status_code=403, detail="请先加入已发布的课程")
+    if step_key not in lab_checklist.step_keys(lab):
+        raise HTTPException(status_code=404, detail="实验步骤已更新，请刷新页面")
+    return lab_checklist.set_step(db, lab, user, step_key, payload.completed)
 
 
 @router.post("/labs")
@@ -147,8 +182,7 @@ def list_assignments(
         stmt = stmt.where(Assignment.lab_id == uuid.UUID(lab_id))
     if ROLE_ADMIN not in roles and ROLE_INSTRUCTOR not in roles:
         # 学生只看到自己已选课程关联的作业
-        enrolled = select(CourseEnrollment.course_id).where(CourseEnrollment.user_id == user.id)
-        stmt = stmt.where(Assignment.course_id.in_(enrolled) | Assignment.course_id.is_(None))
+        stmt = stmt.where(available_assignments(user.id))
     items = db.scalars(stmt.order_by(Assignment.due_at.asc().nullslast())).all()
     return {"items": [_assignment_dict(a) for a in items]}
 

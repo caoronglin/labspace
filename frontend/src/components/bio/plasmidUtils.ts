@@ -65,7 +65,8 @@ export function normalizeGjson(raw: unknown): GJSONRecord | null {
     schema: String(candidate.schema || 'labspace.gjson/v1'),
     name: String(candidate.name || '未命名序列'),
     topology: String(candidate.topology || 'circular'),
-    length: Number(candidate.length || sequence.length),
+    // The actual text defines the selectable range; an imported display hint may be stale.
+    length: sequence.length,
     gc_pct: Number(candidate.gc_pct ?? gcPercent(sequence)),
     sequence,
     features: Array.isArray(candidate.features) ? (candidate.features as GJSONFeature[]) : [],

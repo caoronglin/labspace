@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..config import get_settings
 from ..db import get_db
@@ -18,6 +18,8 @@ from ..models import (
     AuditEvent,
     Course,
     CourseEnrollment,
+    CourseModule,
+    Lesson,
     LearningProgress,
     Notification,
     Submission,
@@ -25,6 +27,7 @@ from ..models import (
     User,
     Workspace,
 )
+from ..learning_access import available_assignments, available_course_ids
 from ..rbac import effective_roles
 from ..security import current_user
 from ..terminal import manager
@@ -40,27 +43,24 @@ def _average_course_progress(enrollments: list[CourseEnrollment]) -> float:
 
 
 
-@router.get("")
-def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    settings = get_settings()
-    roles = set(effective_roles(db, user))
-    teaching = bool(roles & {ROLE_ADMIN, ROLE_INSTRUCTOR, ROLE_TA})
-
-    enrollments = db.scalars(
-        select(CourseEnrollment).where(CourseEnrollment.user_id == user.id)
-    ).all()
-    course_ids = [e.course_id for e in enrollments]
-    progress_rows = db.scalars(
-        select(LearningProgress).where(LearningProgress.user_id == user.id)
-    ).all()
-    completed_lesson_ids = {
-        row.entity_id
-        for row in progress_rows
-        if row.entity_type == "lesson" and row.status == "completed"
-    }
+def _enrolled_learning(db: Session, user: User, teaching: bool) -> tuple[list[CourseEnrollment], list[dict]]:
+    enrollment_stmt = select(CourseEnrollment).where(CourseEnrollment.user_id == user.id)
+    if not teaching:
+        enrollment_stmt = enrollment_stmt.where(CourseEnrollment.course_id.in_(available_course_ids(user.id, joined=True)))
+    enrollments = db.scalars(enrollment_stmt).all()
+    enrollment_by_course = {e.course_id: e for e in enrollments}
+    completed_lesson_ids = set(db.scalars(select(LearningProgress.entity_id).where(
+        LearningProgress.user_id == user.id, LearningProgress.entity_type == "lesson",
+        LearningProgress.status == "completed"
+    )))
+    enrolled_courses = db.scalars(select(Course).where(Course.id.in_(list(enrollment_by_course))).options(
+        selectinload(Course.modules).load_only(CourseModule.id, CourseModule.course_id, CourseModule.position)
+        .selectinload(CourseModule.lessons).load_only(Lesson.id, Lesson.title, Lesson.position, Lesson.module_id)
+    )).all()
+    course_by_id = {c.id: c for c in enrolled_courses}
     courses = []
-    for cid in course_ids:
-        course = db.get(Course, cid)
+    for cid, enrollment in enrollment_by_course.items():
+        course = course_by_id.get(cid)
         if course is None:
             continue
         lessons = course.modules or []
@@ -79,9 +79,7 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user))
                 "code": course.code,
                 "title": course.title,
                 "category": course.category,
-                "progress": next(
-                    (e.progress for e in enrollments if e.course_id == cid), 0.0
-                ),
+                "progress": enrollment.progress,
                 "moduleCount": len(lessons),
                 "lessonCount": len(course_lessons),
                 "nextLessonId": str(next_lesson.id) if next_lesson else None,
@@ -89,23 +87,27 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user))
             }
         )
 
+    return enrollments, courses
+
+
+@router.get("")
+def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
+    settings = get_settings()
+    roles = set(effective_roles(db, user))
+    teaching = bool(roles & {ROLE_ADMIN, ROLE_INSTRUCTOR, ROLE_TA})
+
+    enrollments, courses = _enrolled_learning(db, user, teaching)
     avg_progress = _average_course_progress(enrollments)
 
     pending = []
-    for assignment in db.scalars(
-        select(Assignment).where(Assignment.status == "published")
-    ).all():
+    pending_stmt = select(Assignment).where(Assignment.status == "published")
+    if not teaching:
+        pending_stmt = pending_stmt.where(available_assignments(user.id))
+    submitted = select(Submission.id).where(
+        Submission.assignment_id == Assignment.id, Submission.user_id == user.id,
+    ).exists()
+    for assignment in db.scalars(pending_stmt.where(~submitted)).all():
         if assignment.course_id and assignment.course_id not in course_ids:
-            continue
-        submitted = db.scalar(
-            select(func.count())
-            .select_from(Submission)
-            .where(
-                Submission.assignment_id == assignment.id,
-                Submission.user_id == user.id,
-            )
-        ) or 0
-        if submitted:
             continue
         pending.append(
             {

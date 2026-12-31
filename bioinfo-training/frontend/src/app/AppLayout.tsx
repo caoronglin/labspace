@@ -7,6 +7,8 @@ import {
   Breadcrumb,
   Button,
   Dropdown,
+  Drawer,
+  Segmented,
   Grid,
   Layout,
   Menu,
@@ -42,7 +44,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
 import { useAuth, roleLabel } from './AuthContext';
-import { brandGradient, layoutTokens } from '../theme/tokens';
+import { brandGradient, layoutTokens, useTrainingTheme } from '../theme/tokens';
 
 const { Header, Sider, Content } = Layout;
 
@@ -108,6 +110,8 @@ export default function AppLayout() {
   const { message } = App.useApp();
   const { user, loading, isAdmin, isReviewer, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const { mode, resolved, setMode } = useTrainingTheme();
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
   const portalUrl = useMemo(
@@ -115,10 +119,8 @@ export default function AppLayout() {
     [],
   );
 
-  // 窄屏自动收起侧边栏，避免内容区被挤压出横向滚动
-  useEffect(() => {
-    setCollapsed(isNarrow);
-  }, [isNarrow]);
+  // Mobile navigation is an overlay rather than permanent lost page width.
+  useEffect(() => { setMobileNav(false); }, [location.pathname, isNarrow]);
 
   const groups = useMemo<NavGroup[]>(() => {
     const list: NavGroup[] = [];
@@ -210,12 +212,12 @@ export default function AppLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider
+      {!isNarrow && <Sider
         className="bio-shell-sider"
         width={layoutTokens.siderWidth}
         collapsedWidth={layoutTokens.siderCollapsedWidth}
         collapsed={collapsed}
-        theme="light"
+        theme={resolved}
         style={{
           borderRight: `1px solid ${token.colorBorderSecondary}`,
           position: 'sticky',
@@ -266,11 +268,16 @@ export default function AppLayout() {
         </div>
         <Menu
           mode="inline"
+          theme={resolved}
           items={menuItems}
           selectedKeys={[selectedKey]}
           style={{ borderInlineEnd: 'none', paddingTop: 8 }}
         />
-      </Sider>
+      </Sider>}
+      {isNarrow && <Drawer placement="left" title="D509 生信实训 · 导航" open={mobileNav}
+        size="default" styles={{body:{padding: 8}}} onClose={() => setMobileNav(false)}>
+        <Menu className="bio-mobile-menu" theme={resolved} mode="inline" items={menuItems} selectedKeys={[selectedKey]} onClick={() => setMobileNav(false)} />
+      </Drawer>}
 
       <Layout>
         <Header
@@ -281,7 +288,7 @@ export default function AppLayout() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'color-mix(in srgb, var(--ant-color-bg-container, #fff) 82%, transparent)',
+            background: token.colorBgContainer,
             backdropFilter: 'saturate(180%) blur(12px)',
             WebkitBackdropFilter: 'saturate(180%) blur(12px)',
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -293,14 +300,17 @@ export default function AppLayout() {
           <Space size={12} className="bio-header-left">
             <Button
               type="text"
-              aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+              aria-label={isNarrow ? '打开导航' : collapsed ? '展开侧边栏' : '收起侧边栏'}
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={() => setCollapsed((v) => !v)}
+              onClick={() => isNarrow ? setMobileNav(true) : setCollapsed((v) => !v)}
             />
-            {!isNarrow && <Breadcrumb items={breadcrumbItems} />}
+            {!isNarrow && <Breadcrumb items={breadcrumbItems.map((item) => ({ title: item.href ? <Link to={item.href}>{item.title}</Link> : item.title }))} />}
+            {isNarrow && <Typography.Text strong>生信实训</Typography.Text>}
           </Space>
 
-          <Space size={16}>
+          <Space size={isNarrow ? 4 : 12}>
+            <Segmented aria-label="实训外观" size="small" value={mode} onChange={setMode}
+              options={[{label:'浅',value:'light'},{label:'深',value:'dark'},{label:'自动',value:'auto'}]}/>
             <Tooltip title="返回 D509 工作台">
               <Button
                 type="text"

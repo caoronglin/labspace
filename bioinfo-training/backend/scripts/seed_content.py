@@ -102,9 +102,23 @@ def validate(doc: dict, kind: str, path: Path) -> None:
         if not doc.get(key):
             raise ValueError(f"{path}: 缺少必填字段 {key}")
     if kind == "labs":
+        ids = set()
         for step in doc.get("steps") or []:
             if not step.get("id") or not step.get("title"):
                 raise ValueError(f"{path}: 每个 step 必须有 id 与 title")
+            if step["id"] in ids:
+                raise ValueError(f"{path}: 实验步骤 id 不能重复")
+            ids.add(step["id"])
+            check = step.get("self_check")
+            if check is not None:
+                if (not isinstance(check, dict) or not isinstance(check.get("question"), str)
+                    or not check["question"].strip() or not isinstance(check.get("options"), list)
+                    or len(check["options"]) < 2 or not all(isinstance(o, str) and o.strip() for o in check["options"])
+                    or len(set(check["options"])) != len(check["options"])
+                    or type(check.get("answer_index")) is not int
+                    or not 0 <= check["answer_index"] < len(check["options"])
+                    or not isinstance(check.get("explanation"), str) or not check["explanation"].strip()):
+                    raise ValueError(f"{path}: self_check 需要问题、不重复的选项、有效答案索引和解释")
         sub = doc.get("submission") or {}
         if not sub.get("required_files"):
             raise ValueError(f"{path}: submission.required_files 不能为空")
@@ -320,6 +334,7 @@ class Seeder:
                     "command": s.get("command", ""),
                     "description": s.get("description", ""),
                     "expected_output": s.get("expected_output", ""),
+                    **({"self_check": s["self_check"]} if s.get("self_check") else {}),
                 }
                 for s in doc.get("steps") or []
             ]

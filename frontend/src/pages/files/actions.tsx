@@ -549,7 +549,7 @@ export function rowMenus(deps: FilesState & ShareFns & DeleteFns & SelectionFns)
       }
     }
     // 在线编辑：只给纯文本类扩展名（txt/md/csv/json/代码等），二进制文件不出现入口。
-    if (!entry.dir && isTextEditable(entry.name)) {
+    if (!entry.dir && entry.canEditText && isTextEditable(entry.name)) {
       items.push({
         key: 'text-edit',
         icon: <EditOutlined />,

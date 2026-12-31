@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, clearCsrfToken, type CurrentUser, type Role } from '../services/api';
@@ -21,17 +21,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
   const queryClient = useQueryClient();
+  const identityRef = useRef<string | null>(null);
+  const acceptUser = useCallback((next: CurrentUser | null) => {
+    const identity = next ? `${next.id}:${[...next.roles].sort().join(',')}` : null;
+    if (identityRef.current !== identity) {
+      identityRef.current = identity;
+      clearCsrfToken();
+      queryClient.clear();
+    }
+    setUser(next);
+  }, [queryClient]);
 
   const refresh = useCallback(async () => {
     try {
       const me = await api.me();
-      setUser(me);
+      acceptUser(me);
     } catch {
-      setUser(null);
+      acceptUser(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [acceptUser]);
 
   useEffect(() => {
     void refresh();
@@ -45,13 +55,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.debug('登出请求失败，已忽略', error);
     }
     clearCsrfToken();
-    setUser(null);
+    acceptUser(null);
     queryClient.clear();
     // 整页跳到登录页，带上子路径前缀（与 vite base 一致）。
     // SAFETY: import.meta.env.BASE_URL 是 Vite 构建期注入的常量（来自 vite.config.ts 的 base），
     // 不是用户可控输入，因此不存在开放重定向面；此处只拼接固定字面量 'login'。
     window.location.href = `${import.meta.env.BASE_URL}login`;
-  }, [queryClient]);
+  }, [queryClient, acceptUser]);
 
   const roles = useMemo(() => user?.roles ?? [], [user]);
 

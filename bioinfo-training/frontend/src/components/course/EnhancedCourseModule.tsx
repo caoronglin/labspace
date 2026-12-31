@@ -1,3 +1,4 @@
+import { useAuth } from '../../app/AuthContext';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -161,7 +162,8 @@ export default function EnhancedCourseModule({
   const notesLesson = module.lessons.find((lesson) => lesson.position === 1) ?? module.lessons[0];
   const quizLesson = module.lessons.find((lesson) => lesson.position === 2) ?? module.lessons[1];
 
-  const storageKey = `bio:enhanced:${courseId}:${chapter.id}:v1`;
+  const { user } = useAuth();
+  const storageKey = `bio:enhanced:${user?.id ?? "anonymous"}:${courseId}:${chapter.id}:v2`;
   const [quizState, setQuizState] = useState<PersistedQuizState>(() => loadQuizState(storageKey));
   const [tab, setTab] = useState<string>(() => {
     if (quizLesson && requestedLessonId === quizLesson.id) return 'quiz';

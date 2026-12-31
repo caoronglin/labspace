@@ -29,6 +29,14 @@ background: |
 steps:
   - id: inspect-fastq
     title: 观察原始 FASTQ 结构
+    self_check:
+      question: "判断两个 FASTQ 文件是否可以作为一对读段样例，首先应关注什么？"
+      options:
+        - "文件名的颜色是否相同。"
+        - "记录身份与配对关系是否一致。"
+        - "文件名长度是否一致。"
+      answer_index: 1
+      explanation: "文件名称只是提示，记录身份和配对关系才是数据一致性的重要证据。"
     command: |
       S=/srv/labdata/bioinfo-training/shared
       D=$S/raw/maize-rnaseq-demo

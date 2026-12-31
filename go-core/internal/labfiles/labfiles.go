@@ -74,6 +74,8 @@ type Entry struct {
 	Name   string `json:"name"`
 	Dir    bool   `json:"dir"`
 	Size   int64  `json:"size"`
+	// Computed on the returned copy only, never cached across identities.
+	CanEditText bool `json:"canEditText,omitempty"`
 	// DirSize 是目录下所有文件字节数之和（目录自身 Size 恒为 0）。
 	// 在列出时按当前快照计算，供列表直接显示，不必再让前端逐个请求。
 	DirSize  int64  `json:"dirSize,omitempty"`
@@ -304,6 +306,8 @@ type Registry struct {
 	entries map[string]Entry
 	// trMu 只保护回收站清单的读改写；顺序必须是 trMu -> mu，见 trash.go。
 	trMu sync.Mutex
+	// Serializes the ETag compare-and-replace of online editors in this process.
+	editLocks [64]sync.Mutex
 }
 
 // New builds a registry rooted at the lab data directory (default /srv/lab).
@@ -377,7 +381,7 @@ func (r *Registry) Scan() error {
 				ID: entryID(src.ID, rel), Source: src.ID, Path: filepath.ToSlash(rel),
 				Name: d.Name(), Dir: d.IsDir(), Size: size,
 				Modified: actual, actualModified: actual,
-				Created:  createdOf(births, p, info),
+				Created: createdOf(births, p, info),
 			}
 			normalizeTimes(&e)
 			entries[e.ID] = e
@@ -672,6 +676,7 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 			continue
 		}
 		if r.can(identity, e, "read") {
+			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && r.can(identity, e, "modify")
 			out = append(out, e)
 		}
 	}
@@ -2381,28 +2386,44 @@ func (r *Registry) dedupRoot() string {
 	return "/srv/labdata/labgo/dedup"
 }
 
-func (r *Registry) commitUpload(source, tmpName, full string, sum []byte) error {
-	if source == "users" {
+// linkNew publishes an already-complete local staging file without replacing
+// a name another request may have created after the initial permission check.
+func linkNew(staged, destination string) error {
+	if err := os.Link(staged, destination); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return ErrExists
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *Registry) commitUpload(source, tmpName, full string, sum []byte, replacing bool) error {
+	if replacing {
 		return os.Rename(tmpName, full)
 	}
-	if _, err := os.Lstat(full); err == nil {
-		return os.Rename(tmpName, full)
+	if source == "users" {
+		return linkNew(tmpName, full)
 	}
 	digest := hex.EncodeToString(sum)
 	blobDir := filepath.Join(r.dedupRoot(), digest[:2])
 	blob := filepath.Join(blobDir, digest)
 	if err := os.MkdirAll(blobDir, 0o770); err != nil {
-		return os.Rename(tmpName, full)
+		return linkNew(tmpName, full)
 	}
 	if _, err := os.Stat(blob); err != nil {
-		if err := os.Link(tmpName, blob); err != nil {
-			return os.Rename(tmpName, full)
+		if err := os.Link(tmpName, blob); err != nil && !errors.Is(err, os.ErrExist) {
+			return linkNew(tmpName, full)
 		}
 	}
-	if err := os.Link(blob, full); err != nil {
-		return os.Rename(tmpName, full)
+	if err := linkNew(blob, full); err != nil {
+		if errors.Is(err, ErrExists) {
+			return err
+		}
+		// Cross-volume dedup may be unavailable. The staging file is on
+		// the destination volume; never fall back to a replacing rename.
+		return linkNew(tmpName, full)
 	}
-	_ = os.Remove(tmpName)
 	return nil
 }
 
@@ -2425,7 +2446,9 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 	if err != nil {
 		return Entry{}, err
 	}
+	replacing := false
 	if info, statErr := os.Lstat(full); statErr == nil {
+		replacing = true
 		if info.IsDir() {
 			return Entry{}, ErrExists
 		}
@@ -2435,6 +2458,8 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 		if !overwrite {
 			return Entry{}, ErrExists
 		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return Entry{}, storageError("stat upload destination", statErr)
 	} else if !r.CanPath(identity, source, rel, "create") {
 		return Entry{}, ErrForbidden
 	}
@@ -2453,17 +2478,41 @@ func (r *Registry) WriteFile(identity Identity, source, dir, name string, src io
 	defer os.Remove(tmpName)
 	hasher := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(src, MaxUploadBytes+1))
-	closeErr := tmp.Close()
-	if copyErr != nil || closeErr != nil {
-		return Entry{}, copyErr
+	if copyErr != nil {
+		_ = tmp.Close()
+		return Entry{}, storageError("write staged upload", copyErr)
 	}
 	if n > MaxUploadBytes {
+		_ = tmp.Close()
 		return Entry{}, ErrTooLarge
 	}
-	if err := os.Chmod(tmpName, 0o640); err != nil {
+	if err := tmp.Chmod(0o640); err != nil {
+		_ = tmp.Close()
 		return Entry{}, storageError("chmod staged upload", err)
 	}
-	if err := r.commitUpload(source, tmpName, full, hasher.Sum(nil)); err != nil {
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return Entry{}, storageError("sync staged upload", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return Entry{}, storageError("close staged upload", err)
+	}
+	unlock, err := lockWriteDirectory(parent)
+	if err != nil {
+		return Entry{}, storageError("lock upload directory", err)
+	}
+	defer unlock()
+	if replacing {
+		if !r.CanPath(identity, source, rel, "modify") {
+			return Entry{}, ErrOverwriteForbidden
+		}
+	} else if !r.CanPath(identity, source, rel, "create") {
+		return Entry{}, ErrForbidden
+	}
+	if err := r.commitUpload(source, tmpName, full, hasher.Sum(nil), replacing); err != nil {
+		if errors.Is(err, ErrExists) {
+			return Entry{}, ErrExists
+		}
 		return Entry{}, storageError("commit staged upload", err)
 	}
 	if err := r.Scan(); err != nil {

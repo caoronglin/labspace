@@ -28,6 +28,14 @@ background: |
 steps:
   - id: prepare-counts
     title: 准备 counts 矩阵与样本表
+    self_check:
+      question: "输入样本表与计数矩阵为什么必须按样本身份核对？"
+      options:
+        - "避免将一个样本的观测值与另一个样本的条件错误关联。"
+        - "为了让表格颜色更统一。"
+        - "这样所有基因都会达到显著性。"
+      answer_index: 0
+      explanation: "样本身份关联错误会改变统计解释；表格排序和命名不是可替代的一致性证明。"
     command: |
       mkdir -p results
       cat > results/counts.tsv <<'EOF'

@@ -3,12 +3,12 @@
   color-scheme: light;
 
   /* 与 D509 工作台一致的表面与文字色 */
-  --bio-bg: #f6f7f9;
+  --bio-bg: #f2f5f8;
   --bio-surface: #ffffff;
-  --bio-text: #141a22;
-  --bio-text-secondary: #5b6675;
-  --bio-border: #e6e9ef;
-  --bio-border-soft: #eef0f4;
+  --bio-text: #182333;
+  --bio-text-secondary: #48586a;
+  --bio-border: #dce3ea;
+  --bio-border-soft: #e7edf2;
   --bio-code-bg: #f5f7fa;
   --bio-brand: #2b5ce6;
   --bio-scroll-thumb: rgba(20, 26, 34, 0.16);
@@ -41,9 +41,9 @@ html[data-theme='dark'] {
   color-scheme: dark;
 
   --bio-bg: #121822;
-  --bio-surface: #1a212c;
+  --bio-surface: #202d3b;
   --bio-text: #e8ecf2;
-  --bio-text-secondary: #97a3b4;
+  --bio-text-secondary: #a9b9ca;
   --bio-border: #242c38;
   --bio-border-soft: #1e2530;
   --bio-code-bg: #1f2734;
@@ -3368,4 +3368,87 @@ html[data-theme='dark'] {
   .bio-anim-dots button {
     transition: none !important;
   }
+}
+
+/* Guided learning: neutral working surface, semantic color and a compact
+   navigation/progress hierarchy. Horizontal scrolling lives on code blocks,
+   never the whole page. */
+.bio-content, .bio-page, .bio-course-main, .bio-lab-main { min-width: 0; }
+.bio-course-hero, .bio-lab-hero {
+  background: linear-gradient(135deg, #162637, #1c3650 70%, #164c4b);
+  border: 1px solid rgba(124, 176, 184, .20);
+  border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(15, 32, 50, .10);
+  padding: clamp(16px, 2.4vw, 28px);
+}
+.bio-course-hero-title { font-size: clamp(22px, 2.1vw, 30px); overflow-wrap: anywhere; }
+.bio-course-hero::after, .bio-course-hero::before { opacity: .46; }
+.bio-course-hero-progress { min-width: 0; }
+.bio-course-main .bio-module-shell, .bio-detail-section { border-radius: 12px; }
+.bio-guided-summary { display: grid; gap: 8px 12px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 16px; }
+.bio-guided-summary .ant-progress { grid-column: 1 / -1; }
+.bio-guided-summary .ant-btn { justify-self: start; }
+.bio-guided-note { margin: 0 0 16px; }
+.bio-lab-step.bio-guided-step {
+  padding: 16px;
+  border: 1px solid var(--bio-border);
+  border-radius: 12px;
+  background: var(--bio-surface);
+  margin-bottom: 12px;
+  scroll-margin-top: 88px;
+}
+.bio-guided-step.is-checked { border-color: color-mix(in srgb, var(--bio-brand) 55%, var(--bio-border)); }
+.bio-guided-command { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.bio-guided-command pre { width: 100%; max-width: 100%; overflow-x: auto; }
+.bio-guided-output { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.bio-guided-step .ant-checkbox-wrapper { margin-top: 12px; min-height: 36px; }
+.bio-guided-step .ant-collapse { margin-top: 10px; }
+.bio-class-step { padding-block: 6px; overflow-wrap: anywhere; }
+.bio-learning-path { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--bio-border); border-radius: 10px; margin-bottom: 16px; }
+.bio-learning-path p { margin: 0; color: var(--bio-text-secondary); }
+.bio-learning-path ol { margin: 0; padding-inline-start: 24px; }
+.bio-shell-header { min-width: 0; }
+.bio-header-left { min-width: 0; }
+.bio-shell-header .ant-breadcrumb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 767px) {
+  .bio-shell-header { padding-inline: 12px !important; }
+  .bio-content { padding-inline: 12px !important; }
+  .bio-guided-summary { grid-template-columns: minmax(0,1fr); }
+  .bio-lab-step.bio-guided-step { display: block; padding: 12px; }
+  .bio-guided-step .bio-lab-step-main { width: 100%; margin-top: 8px; }
+  .bio-course-hero-progress { grid-template-columns: minmax(0, 1fr); }
+  .bio-course-hero-facts { overflow-wrap: anywhere; }
+}
+/* Focused controls must not be covered by the sticky header. */
+html { scroll-padding-top: 72px; }
+.bio-guided-step .ant-checkbox-input { scroll-margin-block-start: 88px; }
+@media (max-width: 767px) {
+  .bio-guided-step .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
+  .bio-shell-header .ant-btn { min-width: 40px; min-height: 40px; }
+}
+.bio-step-knowledge { display: grid; gap: 9px; padding: 12px; margin-top: 14px; border: 1px solid var(--bio-border); border-radius: 8px; background: var(--bio-code-bg); }
+.bio-step-knowledge .ant-radio-group { display: flex; flex-direction: column; gap: 8px; }
+.bio-step-knowledge .ant-radio-wrapper { min-height: 40px; align-items: start; margin: 0; }
+/* Route links must inherit menu text, not the normal AntD primary button seed.
+   Explicitly preserve text contrast over dark translucent sidebar surfaces. */
+.bio-shell-sider .ant-menu-item:not(.ant-menu-item-selected),
+.bio-mobile-menu .ant-menu-item:not(.ant-menu-item-selected) { color: var(--bio-text-secondary); }
+.bio-shell-sider .ant-menu-item .ant-menu-title-content a,
+.bio-mobile-menu .ant-menu-item .ant-menu-title-content a { color: inherit; }
+.bio-mobile-menu .ant-menu-item-selected { color: var(--bio-brand); }
+.bio-shell-sider .ant-menu-item:not(.ant-menu-item-selected) .ant-menu-title-content,
+.bio-shell-sider .ant-menu-item:not(.ant-menu-item-selected) .ant-menu-title-content a,
+.bio-mobile-menu .ant-menu-item:not(.ant-menu-item-selected) .ant-menu-title-content,
+.bio-mobile-menu .ant-menu-item:not(.ant-menu-item-selected) .ant-menu-title-content a {
+  color: var(--bio-text-secondary) !important;
+}
+html[data-theme='dark'] .bio-shell-sider .ant-menu-item-selected,
+html[data-theme='dark'] .bio-shell-sider .ant-menu-item-selected .ant-menu-title-content,
+html[data-theme='dark'] .bio-shell-sider .ant-menu-item-selected .ant-menu-title-content a,
+html[data-theme='dark'] .bio-mobile-menu .ant-menu-item-selected .ant-menu-title-content a {
+  color: var(--bio-text) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bio-shell-sider .ant-menu-item, .bio-shell-sider .ant-menu-item *,
+  .bio-mobile-menu .ant-menu-item, .bio-mobile-menu .ant-menu-item * { transition: none !important; }
 }

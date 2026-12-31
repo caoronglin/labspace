@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { readableBrand, readPreference, writePreference } from './contrast';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { ConfigProvider, theme as antdTheme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import type { ThemeConfig } from 'antd';
@@ -13,13 +14,13 @@ export type ThemeMode = 'light' | 'dark' | 'auto';
 export const designTokens = {
   colorPrimary: '#2B5CE6',
   colorAccent: '#12A594',
-  colorBgLayout: '#F6F7F9',
+  colorBgLayout: '#F2F5F8',
   colorBgContainer: '#FFFFFF',
-  colorText: '#141A22',
-  colorTextSecondary: '#5B6675',
-  colorBorder: '#E6E9EF',
-  colorSuccess: '#16A34A',
-  colorWarning: '#D97706',
+  colorText: '#182333',
+  colorTextSecondary: '#48586A',
+  colorBorder: '#DCE3EA',
+  colorSuccess: '#15803D',
+  colorWarning: '#A85210',
   colorError: '#DC2626',
   colorInfo: '#2B5CE6',
   borderRadius: 10,
@@ -107,7 +108,7 @@ const componentToken: ThemeConfig['components'] = {
   },
   Table: {
     headerBg: '#FAFBFC',
-    headerColor: '#5B6675',
+    headerColor: '#48586A',
     headerSplitColor: 'transparent',
     rowHoverBg: '#F5F8FF',
     cellPaddingBlock: 12,
@@ -146,7 +147,7 @@ export const lightTheme: ThemeConfig = {
     colorTextSecondary: designTokens.colorTextSecondary,
     colorTextTertiary: '#636D7B',
     colorBorder: designTokens.colorBorder,
-    colorBorderSecondary: '#EEF0F4',
+    colorBorderSecondary: '#E7EDF2',
     colorFillQuaternary: 'rgba(20, 26, 34, 0.04)',
     colorFillTertiary: 'rgba(20, 26, 34, 0.06)',
     boxShadow: '0 1px 2px rgba(16, 24, 40, 0.06)',
@@ -159,11 +160,11 @@ export const darkTheme: ThemeConfig = {
   algorithm: antdTheme.darkAlgorithm,
   token: {
     ...baseToken,
-    colorBgLayout: '#0D1219',
-    colorBgContainer: '#151B24',
-    colorBgElevated: '#1A212C',
+    colorBgLayout: '#101821',
+    colorBgContainer: '#17212C',
+    colorBgElevated: '#202D3B',
     colorText: '#E8ECF2',
-    colorTextSecondary: '#97A3B4',
+    colorTextSecondary: '#A9B9CA',
     colorTextTertiary: '#8E99AA',
     colorBorder: '#242C38',
     colorBorderSecondary: '#1E2530',
@@ -174,12 +175,12 @@ export const darkTheme: ThemeConfig = {
   },
   components: {
     ...componentToken,
-    Layout: { ...componentToken.Layout, bodyBg: '#0D1219', siderBg: '#151B24' },
+    Layout: { ...componentToken.Layout, bodyBg: '#101821', siderBg: '#17212C' },
     Menu: {
       ...componentToken.Menu,
       darkItemBg: 'transparent',
       darkSubMenuItemBg: 'transparent',
-      darkItemColor: '#97A3B4',
+      darkItemColor: '#A9B9CA',
       darkItemSelectedBg: 'rgba(91, 139, 255, 0.18)',
       darkItemSelectedColor: '#E8ECF2',
       darkItemHoverBg: 'rgba(255, 255, 255, 0.06)',
@@ -189,15 +190,15 @@ export const darkTheme: ThemeConfig = {
       itemSelectedBg: 'rgba(91, 139, 255, 0.24)',
       trackBg: 'rgba(255, 255, 255, 0.06)',
     },
-    Table: { ...componentToken.Table, headerBg: '#1A212C' },
+    Table: { ...componentToken.Table, headerBg: '#202D3B' },
     Tag: { ...componentToken.Tag, defaultBg: 'rgba(255, 255, 255, 0.07)' },
-    Descriptions: { ...componentToken.Descriptions, labelBg: '#1A212C' },
+    Descriptions: { ...componentToken.Descriptions, labelBg: '#202D3B' },
     Skeleton: {
       ...componentToken.Skeleton,
       gradientFromColor: 'rgba(255, 255, 255, 0.05)',
       gradientToColor: 'rgba(255, 255, 255, 0.1)',
     },
-    Empty: { ...componentToken.Empty, colorTextDescription: '#97A3B4' },
+    Empty: { ...componentToken.Empty, colorTextDescription: '#A9B9CA' },
   },
 };
 
@@ -210,8 +211,8 @@ function readInitial(): { mode: ThemeMode; primary: string } {
   const params = new URLSearchParams(window.location.search);
   const qMode = params.get('theme');
   const qPrimary = params.get('primary');
-  const savedMode = localStorage.getItem(MODE_KEY);
-  const savedPrimary = localStorage.getItem(PRIMARY_KEY);
+  const savedMode = readPreference(MODE_KEY);
+  const savedPrimary = readPreference(PRIMARY_KEY);
   const mode: ThemeMode =
     qMode === 'light' || qMode === 'dark' || qMode === 'auto'
       ? qMode
@@ -254,6 +255,9 @@ function fromSameHost(origin: string): boolean {
   }
 }
 
+const TrainingThemeContext = createContext<{mode: ThemeMode; resolved: "dark" | "light"; setMode: (mode: ThemeMode) => void}>({mode: 'auto', resolved: "light", setMode: () => {}});
+export const useTrainingTheme = () => useContext(TrainingThemeContext);
+
 export const ConfigProviderWrapper = ({ children }: { children: React.ReactNode }) => {
   const reducedMotion = usePrefersReducedMotion();
   const initial = useMemo(readInitial, []);
@@ -282,14 +286,14 @@ export const ConfigProviderWrapper = ({ children }: { children: React.ReactNode 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; mode?: string; primary?: string } | null;
-      if (!data || data.type !== 'labspace:theme' || !fromSameHost(event.origin)) return;
+      if (!data || data.type !== 'labspace:theme' || window.parent === window || event.source !== window.parent || !fromSameHost(event.origin)) return;
       if (data.mode === 'light' || data.mode === 'dark' || data.mode === 'auto') {
         setMode(data.mode);
-        localStorage.setItem(MODE_KEY, data.mode);
+        writePreference(MODE_KEY, data.mode);
       }
       if (typeof data.primary === 'string' && HEX.test(data.primary)) {
         setPrimary(data.primary);
-        localStorage.setItem(PRIMARY_KEY, data.primary);
+        writePreference(PRIMARY_KEY, data.primary);
       }
     };
     window.addEventListener('message', onMessage);
@@ -298,11 +302,15 @@ export const ConfigProviderWrapper = ({ children }: { children: React.ReactNode 
 
   const resolved: 'light' | 'dark' = mode === 'auto' ? (systemDark ? 'dark' : 'light') : mode;
 
+  const actionPrimary = useMemo(() => readableBrand(primary, '#ffffff'), [primary]);
+  const linkPrimary = useMemo(() => readableBrand(primary, resolved === 'dark' ? '#202d3b' : '#ffffff'), [primary, resolved]);
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', resolved);
     root.style.colorScheme = resolved;
-  }, [resolved]);
+    root.style.setProperty('--bio-brand', linkPrimary);
+    root.style.setProperty('--bio-action-primary', actionPrimary);
+  }, [resolved, linkPrimary, actionPrimary]);
 
   const theme = useMemo<ThemeConfig>(() => {
     const base = resolved === 'dark' ? darkTheme : lightTheme;
@@ -310,22 +318,31 @@ export const ConfigProviderWrapper = ({ children }: { children: React.ReactNode 
       ...base,
       token: {
         ...base.token,
-        colorPrimary: primary,
-        colorInfo: primary,
-        colorLink: primary,
+        colorPrimary: actionPrimary,
+        colorInfo: linkPrimary,
+        colorLink: linkPrimary,
         motion: reducedMotion ? false : true,
         focusOutline: true,
       },
       components: {
         ...base.components,
-        Progress: { ...(base.components?.Progress ?? {}), defaultColor: primary },
+        Menu: {
+          ...(base.components?.Menu ?? {}),
+          itemColor: resolved === 'dark' ? '#A9B9CA' : '#48586A',
+          itemSelectedColor: linkPrimary,
+          darkItemColor: '#A9B9CA',
+          darkItemSelectedColor: linkPrimary,
+        },
+        Progress: { ...(base.components?.Progress ?? {}), defaultColor: linkPrimary },
       },
     };
-  }, [resolved, primary, reducedMotion]);
+  }, [resolved, actionPrimary, linkPrimary, reducedMotion]);
 
   return (
-    <ConfigProvider locale={zhCN} theme={theme} componentSize="middle">
-      {children}
-    </ConfigProvider>
+    <TrainingThemeContext.Provider value={{mode, resolved, setMode: (next) => { setMode(next); writePreference(MODE_KEY, next); }}}>
+      <ConfigProvider locale={zhCN} theme={theme} componentSize="middle" wave={{disabled: reducedMotion}}>
+        {children}
+      </ConfigProvider>
+    </TrainingThemeContext.Provider>
   );
 };

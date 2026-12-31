@@ -163,7 +163,9 @@ export default function PlasmidMapViewer({
     const selA2 = -Math.PI / 2 + (Math.min(len, selection.end) / len) * Math.PI * 2;
     return (
       <>
-        {selection.end > selection.start ? (
+        {selectionBp === len ? (
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#7c3aed" strokeOpacity={0.2} strokeWidth={30} />
+        ) : (
           <path
             d={describeArc(cx, cy, r, selA1, Math.max(selA1 + 0.01, selA2))}
             fill="none"
@@ -172,7 +174,7 @@ export default function PlasmidMapViewer({
             strokeWidth={30}
             strokeLinecap="round"
           />
-        ) : null}
+        )}
         <circle cx={cx} cy={cy} r={r} fill="none" stroke={token.colorBorder} strokeWidth={3} />
         {showCutsites
           ? singleCutters.map((enz) => {
@@ -395,7 +397,7 @@ export default function PlasmidMapViewer({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={() => { dragRef.current = null; setDragging(false); }}
         onWheel={handleWheel}
       >
         <svg

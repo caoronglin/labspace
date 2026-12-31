@@ -431,18 +431,18 @@ func (s *Server) updateFileContent(w http.ResponseWriter, r *http.Request, ident
 		return
 	}
 	var req struct {
-		Text string `json:"text"`
-		ETag string `json:"etag"`
+		Text *string `json:"text"`
+		ETag string  `json:"etag"`
 	}
-	if !decodeContentBody(r, &req) {
+	if !decodeContentBody(r, &req) || req.Text == nil {
 		deny(w, 400, "invalid content request")
 		return
 	}
-	if len(req.Text) > labfiles.MaxEditBytes {
+	if len(*req.Text) > labfiles.MaxEditBytes {
 		deny(w, 413, "text exceeds the 1 MiB limit")
 		return
 	}
-	entry, etag, err := s.Files.WriteContent(identity, entry, req.Text, req.ETag)
+	entry, etag, err := s.Files.WriteContent(identity, entry, *req.Text, req.ETag)
 	if err != nil {
 		var conflict *labfiles.ConflictError
 		if errors.As(err, &conflict) {

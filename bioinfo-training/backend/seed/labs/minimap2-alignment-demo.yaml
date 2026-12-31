@@ -29,6 +29,14 @@ background: |
 steps:
   - id: build-index
     title: 为参考基因组建立 minimap2 索引
+    self_check:
+      question: "为什么实验报告应该记录所用参考版本？"
+      options:
+        - "它决定文件下载速度。"
+        - "只要软件名称相同就不需要。"
+        - "不同参考版本可能改变坐标与结果解释。"
+      answer_index: 2
+      explanation: "结果必须与参考版本关联，才能在复核时正确解释坐标和比较结果。"
     command: |
       S=/srv/labdata/bioinfo-training/shared
       D=$S/reference/maize-b73-v5
