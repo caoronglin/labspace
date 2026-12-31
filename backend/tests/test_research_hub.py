@@ -8,7 +8,7 @@ from psycopg2.pool import ThreadedConnectionPool
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
-from app import accounts, db, migrate, labops, workbench
+from app import accounts, db, migrate, labops, workbench, lab_management
 from app.research_hub import contracts, router
 from app.security import require_user
 
@@ -35,12 +35,12 @@ def hub(monkeypatch):
     pool=ThreadedConnectionPool(1,8,dsn=DSN)
     monkeypatch.setattr(db,"get_pool",lambda:pool)
     prefix="fixture-hub-"+uuid4().hex
-    ids={x:prefix+x for x in ("owner","editor","reviewer","viewer","outsider")}
+    ids={x:prefix+x for x in ("owner","editor","reviewer","viewer","outsider","manager","teacher")}
     monkeypatch.setattr(accounts,"directory",lambda:[{"id":x} for x in ids.values()])
-    app=FastAPI();app.include_router(router.router);app.include_router(labops.router);app.include_router(workbench.router)
+    app=FastAPI();app.include_router(router.router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router)
     def fixture_user(x_test_actor:str=Header(default="")):
         if x_test_actor not in ids:raise HTTPException(401,"test requires user")
-        return {"sub":ids[x_test_actor],"roles":["lab-admin"] if x_test_actor=="outsider" else []}
+        return {"sub":ids[x_test_actor],"roles":["lab-admin"] if x_test_actor in ("outsider","manager") else ["lab-teacher"] if x_test_actor=="teacher" else []}
     app.dependency_overrides[require_user]=fixture_user
     client=TestClient(app,cookies={"labspace_csrf":"fixture-only"})
     def call(method,path,body=None,actor="owner",code=200,csrf=True,raw=False):

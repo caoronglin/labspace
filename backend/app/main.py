@@ -217,6 +217,8 @@ app.include_router(genomes_mod.router)
 from .research_hub.router import router as research_hub_router
 app.include_router(labops_mod.router)
 app.include_router(research_hub_router)
+from .lab_management import router as lab_management_router
+app.include_router(lab_management_router)
 app.include_router(latex_mod.router)
 app.include_router(decision_mod.router)
 app.include_router(admin_tasks_mod.router)

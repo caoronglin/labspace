@@ -10,10 +10,10 @@ import {useDebounced} from '../../hooks/useDebounced';
 import {hub,type Catalog,type Item,type Member,type Payload,type Project} from './api';
 import {Failure,History,Load,Person,StateTag,Time,canEdit,canReview,queryBase,relationLabel,stateLabel,useRefreshHub} from './common';
 
-type Props={project:Project;catalog:Catalog;members:Member[];kind:string;openObject:(id:string)=>void;id?:string;closeObject:()=>void};
+type Props={project:Project;catalog:Catalog;members:Member[];kind:string;openObject:(id:string)=>void;id?:string;closeObject:()=>void;meetingWeek?:string;dismissPrefill?:()=>void};
 type FormValues={title:string;payload:Payload;assigned_to?:string|null;due_date?:string|null};
 const text={maxWidth:'100%',overflowWrap:'anywhere' as const};
-function ObjectEditor({pid,kind,catalog,members,entry,close,saved}:{pid:string;kind:string;catalog:Catalog;members:Member[];entry?:Item;close:()=>void;saved:(id:string)=>void}){
+function ObjectEditor({pid,kind,catalog,members,entry,prefill,close,saved}:{pid:string;kind:string;catalog:Catalog;members:Member[];entry?:Item;prefill?:Payload;close:()=>void;saved:(id:string)=>void}){
  const [form]=Form.useForm<FormValues>();const {message}=App.useApp();const refresh=useRefreshHub();
  const cfg=catalog.kinds[kind];
  const mutation=useMutation({mutationFn:(v:FormValues)=>{
@@ -23,7 +23,7 @@ function ObjectEditor({pid,kind,catalog,members,entry,close,saved}:{pid:string;k
  },onSuccess:e=>{refresh();message.success('已保存版本 v'+e.revision);saved(e.id)},onError:e=>message.error(errText(e))});
  return <Drawer title={(entry?'编辑':'登记')+cfg.label} open size="large" onClose={close} destroyOnHidden extra={<Button type="primary" loading={mutation.isPending} onClick={()=>form.submit()}>保存{entry?'新版本':''}</Button>}>
   {mutation.error&&<Alert type="error" title="未保存" description={errText(mutation.error)} style={{marginBottom:12}}/>}
-  <Form form={form} layout="vertical" initialValues={entry?{title:entry.title,payload:entry.payload,assigned_to:entry.assigned_to,due_date:entry.due_date}:{payload:{}}} onFinish={v=>mutation.mutate(v)}>
+  <Form form={form} layout="vertical" initialValues={entry?{title:entry.title,payload:entry.payload,assigned_to:entry.assigned_to,due_date:entry.due_date}:{payload:prefill||{}}} onFinish={v=>mutation.mutate(v)}>
    <Form.Item name="title" label="名称" rules={[{required:true,whitespace:true,max:160}]}><Input maxLength={160}/></Form.Item>
    {cfg.fields.map(f=><Form.Item key={f.key} name={['payload',f.key]} label={f.label+(f.unit?' · '+f.unit:'')} rules={f.required?[{required:true,message:'请填写'+f.label}]:[]}>
      {f.mode==='select'?<Select options={f.choices.map(v=>({label:v,value:v}))} allowClear/>:f.mode==='long'?<Input.TextArea rows={4} maxLength={6000}/>:f.mode==='number'||f.mode==='decimal'?<InputNumber style={{width:'100%'}} min={f.mode==='number'?0:undefined}/>:<Input type={f.mode==='date'?'date':'text'} maxLength={f.mode==='sha256'?64:300}/>}
@@ -64,6 +64,7 @@ function ObjectDetail({project,catalog,members,entry,close,follow}:{project:Proj
  <Flex vertical gap={16}>
   <Flex align="center" wrap gap={8}><Typography.Text code copyable>{entry.code}</Typography.Text><StateTag catalog={catalog} state={entry.state}/><Tag>v{entry.revision}</Tag><Typography.Text type="secondary">记录者：<Person id={entry.owner}/></Typography.Text></Flex>
   <Descriptions size="small" column={1} bordered items={[...cfg.fields.filter(f=>entry.payload[f.key]!==undefined).map(f=>({key:f.key,label:f.label,children:<Typography.Text style={text}>{String(entry.payload[f.key])}{f.unit?' '+f.unit:''}</Typography.Text>})),{key:'assigned',label:'负责人',children:<Person id={entry.assigned_to}/>},{key:'due',label:'计划日期',children:entry.due_date||'—'}]}/>
+  {entry.kind==='action'&&typeof entry.payload.source==='string'&&/^组会 \d{4}-W\d{2}$/.test(entry.payload.source)&&<Link to={'/meetings?week='+encodeURIComponent(entry.payload.source.slice(3))}>返回原组会周</Link>}
   {allowed.length>0&&<Card size="small" title="状态与审阅"><Flex vertical gap={8}>
    <Select value={state||undefined} placeholder="选择下一状态" options={allowed.map(v=>({value:v,label:stateLabel(catalog,v)}))} onChange={setState}/>
    <Input.TextArea aria-label="流转说明" placeholder="流转/退回说明" value={note} onChange={e=>setNote(e.target.value)} maxLength={1200} rows={2}/>
@@ -91,7 +92,7 @@ function ObjectDetail({project,catalog,members,entry,close,follow}:{project:Proj
  </>
 }
 
-export default function ObjectPanel({project,catalog,members,kind,openObject,id,closeObject}:Props){
+export default function ObjectPanel({project,catalog,members,kind,openObject,id,closeObject,meetingWeek,dismissPrefill}:Props){
  const [keyword,setKeyword]=useState(''),[page,setPage]=useState(1),[create,setCreate]=useState(false),[view,setView]=useState('list');
  const term=useDebounced(keyword,250);
  const list=useQuery({queryKey:[...queryBase,project.id,'objects',kind,term,page],queryFn:()=>hub.objects(project.id,kind,term,(page-1)*30,30),enabled:view!=='slots'});
@@ -121,7 +122,8 @@ export default function ObjectPanel({project,catalog,members,kind,openObject,id,
    </Flex>)}</Card>:<Empty description={keyword?'没有匹配对象':'尚未登记'+catalog.kinds[kind].label}/>}
    {(list.data?.total||0)>30&&<Pagination size="small" pageSize={30} current={page} total={list.data?.total} onChange={setPage} showSizeChanger={false}/>}
   </Load> }
-  {create&&<ObjectEditor pid={project.id} kind={kind} catalog={catalog} members={members} close={()=>setCreate(false)} saved={oid=>{setCreate(false);openObject(oid)}}/>}
+  {meetingWeek&&!canEdit(project.role,project.status)&&<Alert type="warning" title="当前课题无行动项编辑权，请选择可编辑课题"/>}
+  {(create||meetingWeek)&&canEdit(project.role,project.status)&&<ObjectEditor pid={project.id} kind={kind} catalog={catalog} members={members} prefill={meetingWeek?{source:'组会 '+meetingWeek}:undefined} close={()=>{setCreate(false);if(meetingWeek)dismissPrefill?.()}} saved={oid=>{setCreate(false);openObject(oid)}}/>}
   {id&&(detail.data?<ObjectDetail key={id} project={project} catalog={catalog} members={members} entry={detail.data} close={closeObject} follow={openObject}/>:<Drawer title="课题对象" open size="large" onClose={closeObject}>{detail.error?<Failure error={detail.error} retry={()=>void detail.refetch()}/>:<Typography.Text>正在读取记录…</Typography.Text>}</Drawer>)}
  </Flex>;
 }

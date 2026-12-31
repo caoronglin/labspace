@@ -8,7 +8,7 @@ import psycopg2
 from psycopg2.extensions import parse_dsn
 from psycopg2.pool import ThreadedConnectionPool
 from fastapi import FastAPI, Header, HTTPException
-from app import accounts, db, migrate, labops, workbench
+from app import accounts, db, migrate, labops, workbench, lab_management
 from app.research_hub.router import router
 from app.security import require_user
 
@@ -18,7 +18,7 @@ assert config.get("dbname","").endswith("_fixture"), "disposable fixture require
 host=config.get("host","")
 assert host in {"127.0.0.1","localhost"} or host.startswith("/tmp/labspace-pg-"), "local fixture required"
 prefix="browser-"+uuid4().hex
-actors={role:prefix+role for role in ["owner","editor","reviewer","viewer","outsider"]}
+actors={role:prefix+role for role in ["owner","editor","reviewer","viewer","outsider","manager","teacher"]}
 people=[{"id":uid,"name":role,"displayName":role+" fixture"} for role,uid in actors.items()]
 conn=psycopg2.connect(dsn)
 with conn.cursor() as c:c.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -27,10 +27,10 @@ pool=ThreadedConnectionPool(1,12,dsn=dsn)
 db.get_pool=lambda:pool
 accounts.directory=lambda:people
 app=FastAPI()
-app.include_router(router);app.include_router(labops.router);app.include_router(workbench.router)
+app.include_router(router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router)
 def identity(x_fixture_actor:str=Header(default="")):
     if x_fixture_actor not in actors:raise HTTPException(401,"fixture identity required")
-    return {"sub":actors[x_fixture_actor],"roles":[]}
+    return {"sub":actors[x_fixture_actor],"roles":["lab-admin"] if x_fixture_actor=="manager" else ["lab-teacher"] if x_fixture_actor=="teacher" else []}
 app.dependency_overrides[require_user]=identity
 @app.get("/fixture/people")
 def fixture_people():

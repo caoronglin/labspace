@@ -35,7 +35,7 @@ export default function AnnouncementsPanel() {
   }
 
   return (
-    <Flex vertical gap={10} style={{ width: 320, maxHeight: 360, overflow: 'auto' }}>
+    <Flex vertical gap={10} style={{ width: "100%", maxHeight: 360, overflow: 'auto' }}>
       {items.map((a) => (
         <div key={a.id}>
           <Typography.Text strong style={{ fontSize: 13 }}>

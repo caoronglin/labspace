@@ -12,7 +12,7 @@
  *
  * 权限口径：周目录**独立授权**，未授权的周根本不出现在选择器里（不是空列表）。
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   App,
@@ -48,7 +48,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import PageShell from '../components/PageShell';
 import { useAuth } from '../app/AuthContext';
 import { api, type PeopleEntry } from '../services/api';
@@ -81,7 +81,9 @@ export default function MeetingReports() {
   const { isTeacher } = useAuth();
   const canManage = isTeacher;
 
-  const [selected, setSelected] = useState<string>('');
+  const [weekParams,setWeekParams]=useSearchParams();
+  const selected=weekParams.get('week')||'';
+  const setSelected=(week:string)=>setWeekParams(old=>{const next=new URLSearchParams(old);next.set('week',week);return next;},{replace:true});
   const [grantOpen, setGrantOpen] = useState(false);
   const [compressOpen, setCompressOpen] = useState(false);
   const [keepWeeks, setKeepWeeks] = useState(4);
@@ -112,6 +114,7 @@ export default function MeetingReports() {
     if (cur && weekList.some((w) => w.yearWeek === cur)) return cur;
     return weekList[0]?.yearWeek ?? '';
   }, [selected, weeks.data?.currentWeek, weekList]);
+  useEffect(()=>{setFilePage(1);setKeyword('');setCategory('all')},[current]);
   const currentGrants = weekList.find((w) => w.yearWeek === current)?.grants ?? [];
 
   const files = useQuery({
@@ -340,6 +343,7 @@ export default function MeetingReports() {
       title="组会汇报"
       extra={
         <Space wrap>
+          {current&&<Button onClick={()=>navigate('/research-hub?'+new URLSearchParams({meetingWeek:current}))}>转课题行动项</Button>}
           {/* 组会材料与「组员共享目录」是两处：
               组会按周归档（逐周授权），共享目录是每人一棵的个人材料区
               （含 01_组会汇报）。用户常常不知道材料该放哪、也不知道另一处

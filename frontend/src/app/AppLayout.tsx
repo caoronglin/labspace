@@ -22,7 +22,7 @@ import { useThemeMode } from '../theme/ThemeContext';
 import { LabSpaceBrandIcon } from '../components/BrandIcons';
 import { navBreadcrumb, resolveNavPath, sidebarSections, subKeyOfPath } from './navigation';
 import CommandPalette from '../components/CommandPalette';
-import AnnouncementsPanel from '../components/AnnouncementsPanel';
+import LabMessagePopover from '../components/LabMessagePopover';
 import HelpOnboarding from '../components/HelpOnboarding';
 import OnboardingTour from '../components/OnboardingTour';
 import { requestTour } from '../components/onboardingState';
@@ -374,12 +374,12 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
             </Tooltip>
           )}
           <Popover
-            content={<AnnouncementsPanel />}
+            content={<LabMessagePopover />}
             trigger="click"
             placement="bottomRight"
             arrow={false}
           >
-            <Tooltip title="公告">
+            <Tooltip title="公告与通知">
               <Button type="text" icon={<BellOutlined />} aria-label="公告" />
             </Tooltip>
           </Popover>

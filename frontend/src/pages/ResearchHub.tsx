@@ -62,13 +62,14 @@ function Members({summary}:{summary:Summary}){
 
 export default function ResearchHub(){
  const [params,setParams]=useSearchParams();
+ const meetingWeek=params.get('meetingWeek')||'';
  const pid=params.get('project')||'',kind=params.get('kind')||'',objectId=params.get('object')||undefined,elnId=params.get('eln')||undefined;
  const refresh=useRefreshHub();const {message,modal}=App.useApp();const [create,setCreate]=useState(false);
  const catalog=useQuery({queryKey:[...queryBase,'catalog'],queryFn:hub.catalog,staleTime:600000});
  const list=useQuery({queryKey:[...queryBase,'projects'],queryFn:hub.projects});
  const summary=useQuery({queryKey:[...queryBase,pid,'summary'],queryFn:()=>hub.summary(pid),enabled:!!pid});
  const enable=useMutation({mutationFn:hub.enable,onSuccess:p=>{refresh();setParams({project:p.id});message.success('已启用课题（默认私有）')},onError:e=>message.error(errText(e))});
- const selectProject=(id?:string)=>setParams(id?{project:id}:{});
+ const selectProject=(id?:string)=>setParams(id?{project:id,...(/^\d{4}-W\d{2}$/.test(meetingWeek)?{kind:'action',meetingWeek,create:'1'}:{})}:meetingWeek?{meetingWeek}:{});
  const showKind=(k:string)=>setParams(k?{project:pid,kind:k}:{project:pid});
  const showObject=(oid:string)=>setParams({project:pid,kind:kind&&catalog.data?.kinds[kind]?kind:'sample',object:oid});
  const showEln=(eid:string)=>setParams({project:pid,kind:'eln',eln:eid});
@@ -76,7 +77,7 @@ export default function ResearchHub(){
  const privateProject=list.data?.items.find(p=>p.id===pid&&!p.enabled);
  return <PageShell title="科研课题" description="以课题为中心组织研究计划、实验记录、样本、数据、成果和组员协作。" extra={<Flex gap={8} wrap><Link to="/research"><Button>个人课题资料</Button></Link><Button type="primary" icon={<PlusOutlined/>} onClick={()=>setCreate(true)}>新建课题</Button></Flex>}>
  {!pid?<Load loading={list.isLoading} error={list.error} retry={()=>void list.refetch()}>
- <Flex vertical gap={12}>{list.data?.items.length?list.data.items.map(p=><Card key={p.id} size="small">
+ <Flex vertical gap={12}>{/^\d{4}-W\d{2}$/.test(meetingWeek)&&<Alert showIcon type="info" title={'从 '+meetingWeek+' 组会建立课题行动项'} description="选择已有科研课题，填写行动项负责人和完成条件；不自动抄写文件或生成任务。"/>}{list.data?.items.length?list.data.items.map(p=><Card key={p.id} size="small">
  <Flex gap={12} wrap justify="space-between" align="start"><div style={{flex:'1 1 240px',minWidth:0}}><Flex wrap align="center" gap={6}><Typography.Title level={5} style={{margin:0,overflowWrap:'anywhere'}}>{p.name}</Typography.Title><Tag color={p.enabled?'blue':'default'}>{p.enabled?'科研课题':'个人项目'}</Tag><Tag>{roleLabel[p.role]}</Tag></Flex>
  <Typography.Paragraph ellipsis={{rows:2,expandable:true}} type="secondary" style={{margin:'8px 0'}}>{p.description||'尚未填写目标'}</Typography.Paragraph><Typography.Text type="secondary">{statusLabel[p.status]||p.status} · {p.due_date||'未设截止日期'}</Typography.Text></div>
  {p.enabled?<Button icon={<RightOutlined/>} onClick={()=>selectProject(p.id)}>打开课题</Button>:<Button disabled={p.status==='archived'} loading={enable.isPending} onClick={()=>enable.mutate(p.id)}>启用科研课题</Button>}</Flex></Card>):<Empty description="还没有研究课题"><Button type="primary" onClick={()=>setCreate(true)}>创建第一个课题</Button></Empty>}</Flex>
@@ -88,7 +89,7 @@ export default function ResearchHub(){
  <div style={{maxWidth:'100%',overflowX:'auto',paddingBottom:3}}><Segmented value={group} options={groupTabs} onChange={g=>{const next=String(g);const k=Object.entries(catalog.data!.kinds).find(([,x])=>x.group===next)?.[0];showKind(next==='总览'?'':next==='成员与权限'?'members':next==='实验与样本'?'sample':k||'')}}/></div>
  {group==='总览'?<ProjectOverview summary={summary.data} catalog={catalog.data} showKind={showKind} showObject={showObject}/>:kind==='members'?<Members summary={summary.data}/>:<>
  <Flex wrap gap={6}>{Object.entries(catalog.data.kinds).filter(([,cfg])=>cfg.group===group).map(([key,cfg])=><Button key={key} type={kind===key?'primary':'default'} size="small" onClick={()=>showKind(key)}>{cfg.label}</Button>)}{group==='实验与样本'&&<Button size="small" type={kind==='eln'?'primary':'default'} onClick={()=>showKind('eln')}>实验记录 ELN</Button>}</Flex>
- {kind==='eln'?<ElnPanel project={summary.data.project} catalog={catalog.data} id={elnId} open={showEln} close={()=>showKind('eln')} openObject={showObject}/>:catalog.data.kinds[kind]&&<ObjectPanel key={kind} project={summary.data.project} catalog={catalog.data} members={summary.data.members} kind={kind} openObject={showObject} id={objectId} closeObject={()=>showKind(kind)}/>}
+ {kind==='eln'?<ElnPanel project={summary.data.project} catalog={catalog.data} id={elnId} open={showEln} close={()=>showKind('eln')} openObject={showObject}/>:catalog.data.kinds[kind]&&<ObjectPanel key={kind} project={summary.data.project} catalog={catalog.data} members={summary.data.members} kind={kind} openObject={showObject} id={objectId} closeObject={()=>showKind(kind)} meetingWeek={kind==='action'&&params.get('create')==='1'?meetingWeek:undefined} dismissPrefill={()=>showKind(kind)}/>}
  </>}
  {kind==='members'&&summary.data.project.role==='owner'&&summary.data.project.status!=='archived'&&<Flex justify="end"><Button type="text" danger onClick={()=>modal.confirm({title:'归档此科研课题？',content:'保留数据、成员的读取和所有版本历史，关闭后续编辑。',okButtonProps:{danger:true},onOk:async()=>{await hub.archive(pid);refresh();message.success('已归档课题')}})}>归档课题</Button></Flex>}
  {summary.data.project.status==='archived'&&<Alert type="info" title="已归档：共享记录只读，历史仍可查"/>}

@@ -32,7 +32,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, PlainTextResponse
 
-from . import db, modelsvc, semantic
+from . import db, modelsvc, semantic, lab_management as management
 from .datatable import inventory as datatable_inventory
 from .security import has_role, require_csrf, require_user
 
@@ -387,67 +387,21 @@ async def inventory_items(
         where.append("quantity <= low_threshold")
     rows = await _q(  # noqa: S608 - 条件片段固定白名单
         "SELECT id, owner, kind, name, code, location, quantity::float8 AS quantity, unit, "  # noqa: S608 - 条件片段固定白名单
-        "low_threshold::float8 AS low_threshold, metadata, notes, created_at, updated_at "
+        "low_threshold::float8 AS low_threshold, metadata, notes, batch, expires_on, created_at, updated_at "
         f"FROM labspace.labops_inventory_items WHERE {' AND '.join(where)} ORDER BY updated_at DESC LIMIT 500",  # noqa: S608 - 条件片段固定白名单
         tuple(params),
     )
     return {"items": rows}
 
 
-def _inv_code(kind: str) -> str:
-    prefix = {"sample": "S", "plasmid": "P", "strain": "M", "consumable": "C"}.get(kind, "I")
-    return f"{prefix}-{datetime.now().strftime('%y%m%d')}-{_uid()[:6].upper()}"
-
-
 @router.post("/inventory/items")
 async def inventory_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    iid = _uid()
-    kind = str(payload.get("kind") or "sample")
-    code = str(payload.get("code") or "").strip() or _inv_code(kind)
-    try:
-        await _x(
-            "INSERT INTO labspace.labops_inventory_items "
-            "(id, owner, kind, name, code, location, quantity, unit, low_threshold, metadata, notes) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)",
-            (iid, user["sub"], kind, str(payload.get("name") or "未命名条目"), code,
-             str(payload.get("location") or ""), float(payload.get("quantity") or 0),
-             str(payload.get("unit") or "份"), float(payload.get("low_threshold") or 0),
-             json.dumps(payload.get("metadata") or {}, ensure_ascii=False), str(payload.get("notes") or "")),
-        )
-    except Exception as exc:  # 唯一编号冲突
-        raise HTTPException(status_code=409, detail=f"编号已存在：{code}") from exc
-    if float(payload.get("quantity") or 0):
-        await _x(
-            "INSERT INTO labspace.labops_inventory_tx (item_id, owner, delta, kind, reason, operator) VALUES (%s,%s,%s,'in','初始入库',%s)",
-            (iid, user["sub"], float(payload.get("quantity") or 0), user.get("name") or user["sub"]),
-        )
-    row = await _q_one("SELECT *, quantity::float8 AS quantity, low_threshold::float8 AS low_threshold "
-                       "FROM labspace.labops_inventory_items WHERE id=%s", (iid,))
-    return row or {}
+    return await asyncio.to_thread(management.inventory_create, payload, user)
 
 
 @router.patch("/inventory/items/{item_id}")
 async def inventory_update(item_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    row = await _inv_get(item_id)
-    if row["owner"] != user["sub"] and not has_role(user, ["lab-admin", "lab-teacher"]):
-        raise HTTPException(status_code=403, detail="只有创建者或老师可修改")
-    fields, params = [], []
-    for key in ("name", "location", "unit", "notes", "kind", "metadata"):
-        if key in payload:
-            if key == "metadata":
-                fields.append("metadata=%s::jsonb")
-                params.append(json.dumps(payload.get(key) or {}, ensure_ascii=False))
-            else:
-                fields.append(f"{key}=%s")
-                params.append(payload.get(key))
-    for key in ("quantity", "low_threshold"):
-        if key in payload:
-            fields.append(f"{key}=%s")
-            params.append(float(payload.get(key) or 0))
-    if fields:
-        params.append(item_id)
-        await _x(f"UPDATE labspace.labops_inventory_items SET {', '.join(fields)}, updated_at=now() WHERE id=%s", tuple(params))  # noqa: S608 - 字段名固定白名单
-    return await _inv_get(item_id)
+    return await asyncio.to_thread(management.inventory_update, item_id, payload, user)
 
 
 async def _inv_get(item_id: str) -> dict[str, Any]:
@@ -467,24 +421,7 @@ async def inventory_item(item_id: str, user: dict = Depends(require_user)) -> di
 
 @router.post("/inventory/items/{item_id}/transactions")
 async def inventory_tx(item_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    item = await _inv_get(item_id)
-    kind = str(payload.get("kind") or "out")
-    delta = float(payload.get("delta") or 0)
-    if kind in ("out", "loss"):
-        delta = -abs(delta)
-    else:
-        delta = abs(delta)
-    if delta == 0:
-        raise HTTPException(status_code=422, detail="数量不能为 0")
-    if float(item["quantity"]) + delta < 0:
-        raise HTTPException(status_code=409, detail="库存不足")
-    await _x(
-        "INSERT INTO labspace.labops_inventory_tx (item_id, owner, delta, kind, reason, operator) "
-        "VALUES (%s,%s,%s,%s,%s,%s)",
-        (item_id, user["sub"], delta, kind, str(payload.get("reason") or ""), user.get("name") or user["sub"]),
-    )
-    await _x("UPDATE labspace.labops_inventory_items SET quantity=quantity+%s, updated_at=now() WHERE id=%s", (delta, item_id))
-    return await _inv_get(item_id)
+    return await asyncio.to_thread(management.inventory_tx, item_id, payload, user)
 
 
 @router.get("/inventory/items/{item_id}/transactions")
@@ -1384,50 +1321,14 @@ async def literature_citation(item_id: str, style: str = Query("gbt7714"), user:
 
 # ---------------------------------------------------------------- 预约与申领
 
-def _can_approve(user: dict, owner: str | None = None) -> bool:
-    return has_role(user, ["lab-admin", "lab-teacher"]) or (owner is not None and owner == user["sub"])
-
-
-async def _ensure_resources() -> None:
-    rows = await _q("SELECT count(*) AS n FROM labspace.labops_resources")
-    if rows and int(rows[0]["n"]) > 0:
-        return
-    default = [
-        ("res-pcr", "PCR 仪", "instrument", "A-201", "96 孔梯度 PCR 仪"),
-        ("res-centrifuge", "高速冷冻离心机", "instrument", "A-105", "最大 21000 rpm"),
-        ("res-microscope", "荧光显微镜", "instrument", "B-301", "正置荧光显微镜"),
-    ]
-    for rid, name, kind, loc, desc in default:
-        await _x(
-            "INSERT INTO labspace.labops_resources (id, owner, kind, name, description, location) "
-            "VALUES (%s,'lab',%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING",
-            (rid, kind, name, desc, loc),
-        )
-
-
 @router.get("/resources")
 async def resources(user: dict = Depends(require_user)) -> dict:
-    await _ensure_resources()
-    rows = await _q(
-        "SELECT r.*, (SELECT count(*) FROM labspace.labops_bookings b "
-        "WHERE b.resource_id=r.id AND b.status='approved' AND b.end_at>now()) AS upcoming "
-        "FROM labspace.labops_resources r WHERE active ORDER BY kind, name"
-    )
-    return {"items": rows}
+    return await asyncio.to_thread(management.resources, user)
 
 
 @router.post("/resources")
 async def resource_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    if not _can_approve(user):
-        raise HTTPException(status_code=403, detail="需要老师或管理员权限")
-    rid = _uid()
-    await _x(
-        "INSERT INTO labspace.labops_resources (id, owner, kind, name, description, location, capacity) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-        (rid, user["sub"], str(payload.get("kind") or "instrument"), str(payload.get("name") or "未命名资源"),
-         str(payload.get("description") or ""), str(payload.get("location") or ""), int(payload.get("capacity") or 1)),
-    )
-    return {"id": rid}
+    return await asyncio.to_thread(management.resource_create, payload, user)
 
 
 @router.get("/bookings")
@@ -1438,145 +1339,34 @@ async def bookings(
     limit: int = Query(300, ge=1, le=500),
     user: dict = Depends(require_user),
 ) -> dict:
-    where = ["1=1"]
-    params: list[Any] = []
-    if resource:
-        where.append("b.resource_id=%s")
-        params.append(resource)
-    if start:
-        where.append("b.end_at >= %s::timestamptz")
-        params.append(start)
-    if end:
-        where.append("b.start_at <= %s::timestamptz")
-        params.append(end)
-    rows = await _q(  # noqa: S608 - 条件片段固定白名单
-        "SELECT b.*, r.name AS resource_name, r.location FROM labspace.labops_bookings b "  # noqa: S608 - 条件片段固定白名单
-        "JOIN labspace.labops_resources r ON r.id=b.resource_id "
-        f"WHERE {' AND '.join(where)} ORDER BY b.start_at DESC LIMIT %s",  # noqa: S608 - 条件片段固定白名单
-        (*params, limit),
-    )
-    return {"items": rows, "canApprove": _can_approve(user)}
+    return await asyncio.to_thread(management.booking_rows, user, resource, start, end, limit)
 
 
 @router.post("/bookings")
 async def booking_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    resource_id = str(payload.get("resource_id") or "")
-    try:
-        start_at = datetime.fromisoformat(str(payload.get("start_at")).replace("Z", "+00:00"))
-        end_at = datetime.fromisoformat(str(payload.get("end_at")).replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="时间格式错误") from exc
-    if end_at <= start_at:
-        raise HTTPException(status_code=422, detail="结束时间必须晚于开始时间")
-    if (end_at - start_at).total_seconds() > 24 * 3600:
-        raise HTTPException(status_code=422, detail="单次预约不能超过 24 小时")
-    res = await _q_one("SELECT * FROM labspace.labops_resources WHERE id=%s AND active", (resource_id,))
-    if not res:
-        raise HTTPException(status_code=404, detail="仪器不存在")
-    conflict = await _q_one(
-        "SELECT id, owner, start_at, end_at FROM labspace.labops_bookings "
-        "WHERE resource_id=%s AND status IN ('pending','approved') AND start_at < %s AND end_at > %s LIMIT 1",
-        (resource_id, end_at, start_at),
-    )
-    if conflict:
-        raise HTTPException(status_code=409, detail=f"时段冲突：{conflict['start_at']} — {conflict['end_at']}")
-    bid = _uid()
-    status = "approved" if _can_approve(user, res["owner"]) else "pending"
-    await _x(
-        "INSERT INTO labspace.labops_bookings (id, resource_id, owner, start_at, end_at, purpose, status, approver, decided_at) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,CASE WHEN %s='approved' THEN now() END)",
-        (bid, resource_id, user["sub"], start_at, end_at, str(payload.get("purpose") or ""), status,
-         user.get("name") or user["sub"], status),
-    )
-    return {"id": bid, "status": status}
+    return await asyncio.to_thread(management.booking_create, payload, user)
 
 
 @router.post("/bookings/{booking_id}/decide")
 async def booking_decide(booking_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    row = await _q_one(
-        "SELECT b.*, r.owner AS resource_owner FROM labspace.labops_bookings b "
-        "JOIN labspace.labops_resources r ON r.id=b.resource_id WHERE b.id=%s", (booking_id,)
-    )
-    if not row:
-        raise HTTPException(status_code=404, detail="预约不存在")
-    if not _can_approve(user, row["resource_owner"]):
-        raise HTTPException(status_code=403, detail="无权审批")
-    decision = str(payload.get("decision") or "")
-    if decision not in ("approved", "rejected"):
-        raise HTTPException(status_code=422, detail="decision 必须为 approved/rejected")
-    if decision == "approved":
-        conflict = await _q_one(
-            "SELECT id FROM labspace.labops_bookings WHERE resource_id=%s AND id<>%s AND status='approved' "
-            "AND start_at < %s AND end_at > %s LIMIT 1",
-            (row["resource_id"], booking_id, row["end_at"], row["start_at"]),
-        )
-        if conflict:
-            raise HTTPException(status_code=409, detail="该时段已有已批准预约，不能重复批准")
-    await _x(
-        "UPDATE labspace.labops_bookings SET status=%s, approver=%s, feedback=%s, decided_at=now() WHERE id=%s",
-        (decision, user.get("name") or user["sub"], str(payload.get("feedback") or ""), booking_id),
-    )
-    return {"ok": True, "status": decision}
+    return await asyncio.to_thread(management.booking_decide, booking_id, payload, user)
 
 
 @router.post("/bookings/{booking_id}/cancel")
 async def booking_cancel(booking_id: str, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    row = await _q_one("SELECT owner FROM labspace.labops_bookings WHERE id=%s", (booking_id,))
-    if not row:
-        raise HTTPException(status_code=404, detail="预约不存在")
-    if row["owner"] != user["sub"] and not _can_approve(user):
-        raise HTTPException(status_code=403, detail="无权取消")
-    await _x("UPDATE labspace.labops_bookings SET status='cancelled', decided_at=now() WHERE id=%s", (booking_id,))
-    return {"ok": True}
+    return await asyncio.to_thread(management.booking_cancel, booking_id, user)
 
 
 @router.get("/supplies")
 async def supplies(user: dict = Depends(require_user)) -> dict:
-    rows = await _q(
-        "SELECT s.*, i.name AS item_name, i.code, i.unit, i.quantity::float8 AS stock "
-        "FROM labspace.labops_supply_requests s LEFT JOIN labspace.labops_inventory_items i ON i.id=s.item_id "
-        "ORDER BY s.created_at DESC LIMIT 300"
-    )
-    return {"items": rows, "canApprove": _can_approve(user)}
+    return await asyncio.to_thread(management.supply_list, user)
 
 
 @router.post("/supplies")
 async def supply_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    item = await _inv_get(str(payload.get("item_id") or ""))
-    qty = float(payload.get("quantity") or 1)
-    if qty <= 0:
-        raise HTTPException(status_code=422, detail="申领数量必须大于 0")
-    sid = _uid()
-    await _x(
-        "INSERT INTO labspace.labops_supply_requests (id, item_id, owner, quantity, reason) VALUES (%s,%s,%s,%s,%s)",
-        (sid, item["id"], user["sub"], qty, str(payload.get("reason") or "")),
-    )
-    return {"id": sid, "status": "pending"}
+    return await asyncio.to_thread(management.supply_create, payload, user)
 
 
 @router.post("/supplies/{request_id}/decide")
 async def supply_decide(request_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
-    if not _can_approve(user):
-        raise HTTPException(status_code=403, detail="需要老师或管理员权限")
-    row = await _q_one("SELECT * FROM labspace.labops_supply_requests WHERE id=%s", (request_id,))
-    if not row:
-        raise HTTPException(status_code=404, detail="申领不存在")
-    decision = str(payload.get("decision") or "")
-    if decision not in ("approved", "rejected"):
-        raise HTTPException(status_code=422, detail="decision 必须为 approved/rejected")
-    if decision == "approved":
-        item = await _inv_get(row["item_id"])
-        if float(item["quantity"]) < float(row["quantity"]):
-            raise HTTPException(status_code=409, detail="库存不足，无法批准")
-        await _x(
-            "INSERT INTO labspace.labops_inventory_tx (item_id, owner, delta, kind, reason, operator) "
-            "VALUES (%s,%s,%s,'out','耗材申领',%s)",
-            (row["item_id"], row["owner"], -float(row["quantity"]), user.get("name") or user["sub"]),
-        )
-        await _x("UPDATE labspace.labops_inventory_items SET quantity=quantity-%s, updated_at=now() WHERE id=%s",
-                 (float(row["quantity"]), row["item_id"]))
-    await _x(
-        "UPDATE labspace.labops_supply_requests SET status=%s, approver=%s, feedback=%s, decided_at=now() WHERE id=%s",
-        (decision, user.get("name") or user["sub"], str(payload.get("feedback") or ""), request_id),
-    )
-    return {"ok": True, "status": decision}
+    return await asyncio.to_thread(management.supply_decide, request_id, payload, user)
