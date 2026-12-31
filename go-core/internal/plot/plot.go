@@ -357,9 +357,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, userID string) 
 	if title == "" {
 		title = chart.Name
 	}
-	if len(title) > 80 {
-		title = title[:80]
+	if runes := []rune(title); len(runes) > 80 {
+		title = string(runes[:80])
 	}
+	// The visible title and rendered title are the same, including Chinese.
+	in.Params["title"] = title
 	id := newID()
 	now := time.Now().UnixMilli()
 	paramsJSON, _ := json.Marshal(in.Params)

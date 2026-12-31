@@ -407,6 +407,19 @@ func ResolveDownload(raw, baseURL string) (string, error) {
 	if raw == "" {
 		return "", errors.New("下载地址为空")
 	}
+	parsed, parseErr := url.Parse(raw)
+	if parseErr != nil || parsed == nil {
+		return "", errors.New("下载地址无法解析")
+	}
+	decoded := parsed.Path
+	if strings.ContainsAny(decoded, "\\%") || strings.ContainsAny(decoded, "\x00\r\n") {
+		return "", errors.New("下载路径非法")
+	}
+	for _, part := range strings.Split(decoded, "/") {
+		if part == "." || part == ".." {
+			return "", errors.New("下载路径非法")
+		}
+	}
 	if !schemeRe.MatchString(raw) {
 		// Relative form (possibly protocol-relative: //host/path).
 		if strings.HasPrefix(raw, "//") {

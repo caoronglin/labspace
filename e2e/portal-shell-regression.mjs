@@ -14,7 +14,7 @@ for(const file of assets){
  assert.ok(response.ok);
  gzipBytes+=gzipSync(Buffer.from(await response.arrayBuffer()),{level:9}).length;
 }
-assert.ok(gzipBytes<640000,'document eager JS gzip budget exceeded: '+gzipBytes);
+assert.ok(gzipBytes<480000,'document eager JS gzip budget exceeded: '+gzipBytes);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN || undefined});
 async function fixturePage(width){
  const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});

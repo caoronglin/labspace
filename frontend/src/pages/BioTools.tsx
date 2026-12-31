@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMvu, type Dispatch } from '../mvu/runtime';
 import { createBioToolsModel, updateBioTools, type BioToolsCmd, type BioToolsMsg } from '../mvu/biotoolsMvu';
 import {
@@ -18,7 +18,9 @@ import {
   type BioJobStatus,
   type BioQueuePriority,
 } from '../services/biotoolsGateway';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {useAuth} from '../app/AuthContext';
+import {BIO_TASKS,BIO_COMMON,BIO_TOOL_TEXT,bioTaskOf} from '../components/bio/bioTaskCatalog';
 import { handoffToAgent } from '../utils/agentHandoff';
 import { palette } from '../theme/palette';
 import {
@@ -33,7 +35,9 @@ import {
   Form,
   Image,
   Input,
-  Menu,
+  Collapse,
+  Grid,
+  Pagination,
   Row,
   Segmented,
   Select,
@@ -43,7 +47,6 @@ import {
   Tag,
   Typography,
   Upload,
-  type MenuProps,
 } from 'antd';
 import {
   CloudUploadOutlined,
@@ -62,7 +65,7 @@ import {
 import PageShell from '../components/PageShell';
 import { BioToolsIcon } from '../components/BrandIcons';
 import ToolFieldInput, { type ToolField } from '../components/bio/ToolFieldInput';
-import SnapGeneWorkbench from '../components/bio/SnapGeneWorkbench';
+const SnapGeneWorkbench=lazy(()=>import('../components/bio/SnapGeneWorkbench'));
 import FileStoragePickerModal from '../components/FileStoragePickerModal';
 import {
   CircosSyntenySvg,
@@ -1276,7 +1279,18 @@ function toolByModule(mod: string): Tool | undefined {
 export default function BioTools() {
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const [pageMode, setPageMode] = useState<'plasmid' | 'catalog'>('plasmid');
+  const [params,setParams]=useSearchParams();
+  const pageMode=params.get('mode')==='catalog'||params.has('tool')?'catalog':'plasmid';
+  const setPageMode=(mode:'plasmid'|'catalog')=>{const next=new URLSearchParams(params);next.set('mode',mode);if(mode==='plasmid')next.delete('tool');setParams(next,{replace:true})};
+  const {me}=useAuth(),account=me?.id||me?.email||'';
+  const screens=Grid.useBreakpoint();
+  const [catalogOpen,setCatalogOpen]=useState(false);
+  const [task,setTask]=useState('sequence');
+  const [page,setPage]=useState(1);
+  const [plasmidVisited,setPlasmidVisited]=useState(pageMode==='plasmid');
+  useEffect(()=>{if(pageMode==='plasmid')setPlasmidVisited(true)},[pageMode]);
+  const drafts=useRef(new Map<string,{values:Record<string,unknown>;file:File|null}>());
+  const checked=useRef(0);
   const [storageOpen, setStorageOpen] = useState(false);
 
   const runCmd = useCallback(
@@ -1287,11 +1301,11 @@ export default function BioTools() {
         return;
       }
       if (cmd.type === 'PERSIST_FAVORITES') {
-        saveBioFavorites(cmd.ids);
+        saveBioFavorites(cmd.ids,account);
         return;
       }
       if (cmd.type === 'PERSIST_RECENT') {
-        saveBioRecent(cmd.ids);
+        saveBioRecent(cmd.ids,account);
         return;
       }
       if (cmd.type === 'PROBE_ENGINE') {
@@ -1347,7 +1361,7 @@ export default function BioTools() {
         dispatch({ type: 'SUBMIT_ERR', message: exc instanceof Error ? exc.message : String(exc) });
       }
     },
-    [message, navigate],
+    [message, navigate,account],
   );
 
   const [model, dispatch] = useMvu(
@@ -1356,7 +1370,6 @@ export default function BioTools() {
     runCmd,
   );
   const {
-    group,
     toolId,
     values,
     file,
@@ -1382,10 +1395,9 @@ export default function BioTools() {
   useEffect(() => {
     dispatch({
       type: 'HYDRATE_PREFS',
-      favorites: loadBioFavorites(),
-      recentIds: loadBioRecent(),
+      favorites: loadBioFavorites(account),
+      recentIds: loadBioRecent(account),
     });
-    dispatch({ type: 'CHECK_ENGINE' });
     const incoming = consumeBioToolsHandoff();
     if (!incoming) return;
     const target = TOOLS.find((t) => t.id === incoming.toolId) ?? TOOLS[0];
@@ -1395,10 +1407,15 @@ export default function BioTools() {
       defaults[seqField.name] = incoming.fasta || incoming.sequence;
     }
     dispatch({ type: 'SELECT_TOOL', group: target.group, toolId: target.id, defaults });
+    const next=new URLSearchParams();next.set('mode','catalog');next.set('tool',target.id);setParams(next,{replace:true});
+    setTask(bioTaskOf(target.id)?.id??'sequence');
     message.success(`已从基因组浏览器载入序列：${incoming.label}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(()=>{
+    if(pageMode==='catalog'&&Date.now()-checked.current>60000){checked.current=Date.now();dispatch({type:'CHECK_ENGINE'})}
+  },[pageMode,dispatch]);
   const hasPendingJobs = useMemo(
     () => queueJobs.some((j) => j.status === 'queued' || j.status === 'running'),
     [queueJobs],
@@ -1414,71 +1431,35 @@ export default function BioTools() {
   }, [dispatch, hasPendingJobs, queueDrawerOpen]);
 
   const tool = useMemo(() => TOOLS.find((t) => t.id === toolId) ?? TOOLS[0], [toolId]);
-  const [openGroups, setOpenGroups] = useState<string[]>([GROUP_ORDER[0], '分子克隆与图谱']);
-  useEffect(() => {
-    setOpenGroups((prev) => (prev.includes(group) ? prev : [...prev, group]));
-  }, [group]);
+  const pickTool = useCallback((next:Tool,writeUrl=true)=>{
+    if(next.id===toolId){setCatalogOpen(false);return}
+    if(busy){message.info('计算尚未完成，请等待结果后再切换工具。');return}
+    drafts.current.set(toolId,{values,file});
+    const saved=drafts.current.get(next.id);
+    dispatch({type:'SELECT_TOOL',group:next.group,toolId:next.id,defaults:saved?.values??defaultsOf(next)});
+    if(saved?.file)dispatch({type:'SET_FILE',file:saved.file});
+    setTask(bioTaskOf(next.id)?.id??'sequence');
+    setCatalogOpen(false);
+    if(writeUrl){const url=new URLSearchParams(params);url.set('mode','catalog');url.set('tool',next.id);setParams(url,{replace:true});}
+  },[toolId,busy,values,file,dispatch,params,setParams,message]);
+  useEffect(()=>{
+    const id=params.get('tool');
+    const target=TOOLS.find(t=>t.id===id);
+    if(target&&target.id!==toolId)pickTool(target,false);
+    // URL changes only: don't replay a selection after form field edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[params.get('tool')]);
 
-  const pickTool = useCallback(
-    (next: Tool) => {
-      dispatch({ type: 'SELECT_TOOL', group: next.group, toolId: next.id, defaults: defaultsOf(next) });
-    },
-    [dispatch],
-  );
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredTools = useMemo(() => {
-    if (!normalizedQuery) return TOOLS;
-    return TOOLS.filter(
-      (t) =>
-        t.name.toLowerCase().includes(normalizedQuery) ||
-        t.summary.toLowerCase().includes(normalizedQuery) ||
-        t.group.toLowerCase().includes(normalizedQuery) ||
-        t.path.toLowerCase().includes(normalizedQuery) ||
-        t.id.toLowerCase().includes(normalizedQuery),
-    );
-  }, [normalizedQuery]);
-
-  const groupItems: MenuProps['items'] = useMemo(() => {
-    const groups = GROUP_ORDER.filter((g) => filteredTools.some((t) => t.group === g));
-    return groups.map((g) => ({
-      key: g,
-      label: g,
-      children: filteredTools
-        .filter((t) => t.group === g)
-        .map((t) => ({
-          key: t.id,
-          label: (
-            <Flex align="center" justify="space-between" gap={4}>
-              <span
-                title={t.name}
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
-              >
-                {favorites.includes(t.id) ? '★ ' : ''}
-                {t.name}
-              </span>
-              {t.golangAccelerated ? (
-                <Tag
-                  color="cyan"
-                  variant="filled"
-                  style={{ marginInlineEnd: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}
-                >
-                  Go
-                </Tag>
-              ) : null}
-            </Flex>
-          ),
-        })),
-    }));
-  }, [favorites, filteredTools]);
-
-  const activeOpenKeys = useMemo(() => {
-    if (normalizedQuery) {
-      return GROUP_ORDER.filter((g) => filteredTools.some((t) => t.group === g));
-    }
-    return openGroups;
-  }, [filteredTools, normalizedQuery, openGroups]);
-
+  const normalizedQuery=searchQuery.trim().toLowerCase();
+  const filteredTools=useMemo(()=>{
+    const matches=(t:Tool)=>[t.name,t.summary,BIO_TOOL_TEXT[t.id],t.group,t.id,bioTaskOf(t.id)?.label,bioTaskOf(t.id)?.hint].some(v=>v?.toLowerCase().includes(normalizedQuery));
+    if(normalizedQuery)return TOOLS.filter(matches);
+    if(task==='favorites')return favorites.map(id=>TOOLS.find(t=>t.id===id)).filter((t):t is Tool=>Boolean(t));
+    if(task==='recent')return [...new Set([...recentIds,...BIO_COMMON])].map(id=>TOOLS.find(t=>t.id===id)).filter((t):t is Tool=>Boolean(t));
+    return TOOLS.filter(t=>bioTaskOf(t.id)?.id===task);
+  },[normalizedQuery,task,favorites,recentIds]);
+  const shownTools=filteredTools.slice((page-1)*8,page*8);
+  useEffect(()=>setPage(1),[searchQuery,task]);
   const favoriteTools = useMemo(
     () => favorites.map((id) => TOOLS.find((t) => t.id === id)).filter((t): t is Tool => Boolean(t)),
     [favorites],
@@ -1563,6 +1544,22 @@ export default function BioTools() {
   );
 
   const isFav = favorites.includes(tool.id);
+  const catalogPanel=<Flex vertical gap={10}>
+    <Input.Search aria-label="搜索生信工具" allowClear placeholder="搜索任务、序列格式或工具名称" value={searchQuery} onChange={e=>dispatch({type:'SET_SEARCH',query:e.target.value})}/>
+    <Flex wrap gap={5}>
+      <Button size="small" type={task==='favorites'&&!normalizedQuery?'primary':'default'} onClick={()=>{setTask('favorites');dispatch({type:'SET_SEARCH',query:''})}}>收藏 {favorites.length}</Button>
+      <Button size="small" type={task==='recent'&&!normalizedQuery?'primary':'default'} onClick={()=>{setTask('recent');dispatch({type:'SET_SEARCH',query:''})}}>最近与常用</Button>
+    </Flex>
+    <div className="d509-bio-task-list">{BIO_TASKS.map(g=><button type="button" key={g.id} className={'d509-bio-task-category'+(task===g.id&&!normalizedQuery?' active':'')} onClick={()=>{setTask(g.id);dispatch({type:'SET_SEARCH',query:''})}}>
+      <strong>{g.label}</strong><span>{g.hint} · {g.tools.length}</span>
+    </button>)}</div>
+    <Typography.Text strong>{normalizedQuery?'搜索结果':BIO_TASKS.find(g=>g.id===task)?.label??(task==='favorites'?'我的收藏':'最近与常用')} · {filteredTools.length}</Typography.Text>
+    <div className="d509-bio-tool-results">{shownTools.map(t=><button type="button" key={t.id} className={'d509-bio-tool-row'+(t.id===toolId?' active':'')} onClick={()=>pickTool(t)} title={BIO_TOOL_TEXT[t.id]??t.summary}>
+       <span>{favorites.includes(t.id)&&<StarFilled/>} {t.name}</span><Typography.Text type="secondary" ellipsis>{BIO_TOOL_TEXT[t.id]??t.summary}</Typography.Text>
+    </button>)}</div>
+    {!filteredTools.length&&<Empty description="未找到匹配工具" image={Empty.PRESENTED_IMAGE_SIMPLE}/>}
+    {filteredTools.length>8&&<Pagination simple current={page} pageSize={8} total={filteredTools.length} onChange={setPage}/>}
+  </Flex>;
 
   return (
     <PageShell
@@ -1580,7 +1577,7 @@ export default function BioTools() {
             onChange={(v) => setPageMode(v as 'plasmid' | 'catalog')}
             options={[
               { value: 'plasmid', label: '质粒工作台' },
-              { value: 'catalog', label: `全部工具 ${TOOLS.length}` },
+              { value: 'catalog', label: `工具目录 ${TOOLS.length}` },
             ]}
           />
           {pageMode === 'catalog' ? (
@@ -1591,7 +1588,7 @@ export default function BioTools() {
               icon={<UnorderedListOutlined />}
               onClick={() => dispatch({ type: 'OPEN_QUEUE_DRAWER', open: true })}
             >
-              队列 {queueMetrics.workers}W
+              任务队列
             </Button>
           ) : null}
           {canUseQueue ? (
@@ -1602,7 +1599,7 @@ export default function BioTools() {
                 onChange={(v) => dispatch({ type: 'SET_EXEC_MODE', mode: v as 'sync' | 'queue' })}
                 options={[
                   { label: '即时计算', value: 'sync' },
-                  { label: '性能队列', value: 'queue' },
+                  { label: '排队执行', value: 'queue' },
                 ]}
               />
               {execMode === 'queue' ? (
@@ -1651,59 +1648,14 @@ export default function BioTools() {
         </Flex>
       )}
     >
-      {pageMode === 'plasmid' ? (
-        <SnapGeneWorkbench />
-      ) : (
+      {plasmidVisited&&<Activity mode={pageMode==='plasmid'?'visible':'hidden'}><Suspense fallback={<Spin/>}><SnapGeneWorkbench/></Suspense></Activity>}
+      {pageMode === 'catalog'&&(
         <>
-      <Row gutter={[16, 16]}>
+      <Row gutter={[16,16]}>
         <Col xs={24} lg={8} xl={7}>
-          <Card size="small" styles={{ body: { padding: 8 } }}>
-            <Flex vertical gap={8}>
-              <Input.Search
-                size="small"
-                allowClear
-                placeholder="检索工具、算法、GJSON / FASTQ / AB1…"
-                value={searchQuery}
-                onChange={(e) => dispatch({ type: 'SET_SEARCH', query: e.target.value })}
-              />
-              <Select
-                size="small"
-                value={group}
-                style={{ width: '100%' }}
-                aria-label="工具分类"
-                onChange={(next) => {
-                  const first = TOOLS.find((t) => t.group === next);
-                  if (first) pickTool(first);
-                }}
-                options={GROUP_ORDER.filter((g) => TOOLS.some((t) => t.group === g)).map(
-                  (g) => ({ value: g, label: g }),
-                )}
-              />
-              {normalizedQuery ? (
-                <Typography.Text type="secondary" style={{ fontSize: 11, paddingInline: 4 }}>
-                  匹配 {filteredTools.length} / {TOOLS.length} 个生信模块
-                </Typography.Text>
-              ) : null}
-              {groupItems && groupItems.length > 0 ? (
-                <div className="d509-biotools-catalog-scroll">
-                  <Menu
-                    mode="inline"
-                    selectedKeys={[toolId]}
-                    openKeys={activeOpenKeys}
-                    onOpenChange={(keys) => setOpenGroups(keys)}
-                    style={{ borderInlineEnd: 'none', fontSize: 13 }}
-                    items={groupItems}
-                    onClick={({ key }) => {
-                      const next = TOOLS.find((t) => t.id === key);
-                      if (next) pickTool(next);
-                    }}
-                  />
-                </div>
-              ) : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到匹配的工具" />
-              )}
-            </Flex>
-          </Card>
+          {screens.lg?<Card title="按科研任务选择" size="small" styles={{body:{padding:10}}}>{catalogPanel}</Card>:
+           <><Button block type="primary" ghost aria-label="选择生信工具" onClick={()=>setCatalogOpen(true)}>选择生信工具 · {bioTaskOf(tool.id)?.label}</Button>
+             <Drawer title="按科研任务选择" open={catalogOpen} onClose={()=>setCatalogOpen(false)} size="100%">{catalogPanel}</Drawer></>}
         </Col>
         <Col xs={24} lg={16} xl={17}>
           <Flex vertical gap={12}>
@@ -1758,12 +1710,7 @@ export default function BioTools() {
                 <Flex gap={8} align="center" wrap>
                   <ExperimentOutlined />
                   <span>{tool.name}</span>
-                  <Tag variant="filled">{tool.group}</Tag>
-                  {tool.golangAccelerated ? (
-                    <Tag color="cyan" variant="filled" icon={<RocketOutlined />}>
-                      Golang 并发加速
-                    </Tag>
-                  ) : null}
+                  <Tag variant="filled">{bioTaskOf(tool.id)?.label??'科研工具'}</Tag>
                 </Flex>
               }
               extra={
@@ -1779,22 +1726,14 @@ export default function BioTools() {
                   >
                     {isFav ? '已收藏' : '收藏'}
                   </Button>
-                  <Typography.Text
-                    type="secondary"
-                    className="d509-hide-below-xl"
-                    style={{ fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}
-                  >
-                    {tool.method} {tool.path}
-                  </Typography.Text>
                 </Flex>
               }
             >
               <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                {tool.summary}
+                {BIO_TOOL_TEXT[tool.id]??tool.summary}
               </Typography.Paragraph>
-              {tool.tip ? (
-                <Alert type="info" showIcon title={tool.tip} style={{ marginBottom: 12 }} />
-              ) : null}
+              <Typography.Text strong style={{display:'block',marginBottom:8}}>输入数据与参数</Typography.Text>
+              <Collapse ghost size="small" items={[{key:'details',label:'方法说明与开发接口',children:<Flex vertical gap={5}><Typography.Text type="secondary">{tool.summary}</Typography.Text>{tool.tip&&<Typography.Text>{tool.tip}</Typography.Text>}<Typography.Text code>{tool.method} {tool.path}</Typography.Text></Flex>}]}/>
               {tool.upload ? (
                 <Flex vertical gap={8} style={{ marginBottom: 12 }}>
                   <Flex gap={8} wrap align="center">
@@ -1983,7 +1922,7 @@ export default function BioTools() {
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   tool.sample
-                    ? '点右上角「载入示例」可一键填入测试数据，然后点「运行」或切换「性能队列」体验 Golang 并发引擎'
+                    ? '载入示例可先了解输入格式；确认数据后点击运行，结果会在此显示。'
                     : '填好参数后点「运行」，结果会显示在这里'
                 }
               />
@@ -1996,9 +1935,9 @@ export default function BioTools() {
         title={
           <Flex gap={8} align="center">
             <RocketOutlined />
-            <span>Golang 有界优先级性能队列</span>
+            <span>科研计算任务队列</span>
             <Tag color="cyan" variant="filled">
-              防 IDOR 租户隔离
+              仅本人任务
             </Tag>
           </Flex>
         }
@@ -2021,7 +1960,7 @@ export default function BioTools() {
             <Row gutter={[8, 8]}>
               <Col span={6}>
                 <Card size="small" styles={{ body: { padding: 10 } }}>
-                  <Statistic title="并发 Worker" value={queueMetrics.workers} />
+                  <Statistic title="并发任务槽" value={queueMetrics.workers} />
                 </Card>
               </Col>
               <Col span={6}>
@@ -2050,8 +1989,8 @@ export default function BioTools() {
           <Alert
             type="info"
             showIcon
-            title="队列安全与背压策略"
-            description={`队列容量上限 ${queueMetrics?.max_queue_size ?? 128}，支持高/中/低优先级抢占调度、单任务 45s 超时保护与逐用户防 IDOR 访问隔离。`}
+            title="任务执行规则"
+            description={`队列容量上限 ${queueMetrics?.max_queue_size ?? 128}，按任务优先级调度；单任务最长 45 秒，仅显示本人可访问的计算结果。`}
           />
 
           <Table
@@ -2060,7 +1999,7 @@ export default function BioTools() {
             loading={queueLoading && queueJobs.length === 0}
             pagination={{ pageSize: 8 }}
             dataSource={queueJobs}
-            locale={{ emptyText: '暂无队列任务，可在右上角切换「性能队列」并点击「提交队列」' }}
+            locale={{ emptyText: '暂无队列任务，可在右上角切换「排队执行」并点击「提交队列」' }}
             columns={[
               {
                 title: '模块',

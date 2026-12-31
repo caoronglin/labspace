@@ -82,7 +82,7 @@ const QUICK = [
   { key: 'table', name: '数据表格', url: '/lab?tab=tables', icon: <TableOutlined /> },
 ];
 
-export default function Start() {
+export default function Start({embedded=false}:{embedded?:boolean}={}) {
   const { me, loading } = useAuth();
   const { resolved, setMode } = useThemeMode();
   const { token } = theme.useToken();
@@ -163,14 +163,14 @@ export default function Start() {
   return (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: embedded?'65vh':'100vh',
         background: current.css,
         color: fg,
         display: 'flex',
         flexDirection: 'column',
       }}
     >
-      <Flex justify="space-between" align="center" style={{ padding: '16px 24px' }}>
+      {!embedded&&<Flex justify="space-between" align="center" style={{ padding: '16px 24px' }}>
         <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="lab-logo">D5</span>
           <Typography.Text strong style={{ color: fg, fontSize: 16 }}>
@@ -233,7 +233,7 @@ export default function Start() {
             </Button>
           ))}
         </Space>
-      </Flex>
+      </Flex>}
 
       <Flex
         vertical

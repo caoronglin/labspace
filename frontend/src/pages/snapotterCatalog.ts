@@ -55,7 +55,7 @@ export const TOOL_META: Record<string, SnapOtterToolMeta> = {
   'files/xml-to-csv': { name: 'XML 转 CSV', desc: '把XML文件转换为 CSV 格式。' },
   'files/yaml-json': { name: 'YAML 与 JSON 互转', desc: '配置文件格式双向转换。' },
   'image/adjust-colors': { name: '调整色彩', desc: '调节亮度、对比度与饱和度。' },
-  'image/ai-canvas-expand': { name: '智能扩图', desc: 'AI 按提示词扩展画布并补全画面。' },
+  'image/ai-canvas-expand': { name: '智能扩图', desc: '在指定方向扩展画布并自动补全新增区域。' },
   'image/background-replace': { name: '替换背景', desc: '自动抠图后替换为指定背景。' },
   'image/barcode-generate': { name: '生成条形码', desc: '按内容生成常见制式条形码。' },
   'image/barcode-read': { name: '识别条形码', desc: '读取图片中的条形码内容。' },

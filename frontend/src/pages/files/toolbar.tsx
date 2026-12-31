@@ -147,7 +147,7 @@ export function renderToolbar(deps: FilesDeps) {
   );
 }
 
-export function renderFilterCard(deps: FilesDeps) {
+export function renderFilterCard(deps: FilesDeps, showSourceTabs = false) {
   const {
     source, setSource, setDir, setQ, setPersonalScope, listableSources,
     isPersonal, personalScope, homePath, sharedWith,
@@ -159,21 +159,22 @@ export function renderFilterCard(deps: FilesDeps) {
         <Flex vertical gap={12}>
           <Flex justify="space-between" align="center" wrap gap={12}>
             <Space size={8} wrap>
-              <Select
+              {showSourceTabs ? <Space wrap role="group" aria-label="文件空间">
+                {listableSources.map(s => <Button key={s.id}
+                  type={s.id === source ? 'primary' : 'default'}
+                  aria-pressed={s.id === source}
+                  onClick={() => { if(s.id === source) return; setSource(s.id); setDir(''); setQ(''); setPersonalScope('mine'); }}
+                >{s.label}</Button>)}
+              </Space> : <Select
                 aria-label="选择文件空间"
+                virtual={false}
                 style={{width:"min(240px, 100%)",minWidth:140}}
                 value={source}
                 onChange={(v) => {
-                  setSource(String(v));
-                  setDir('');
-                  setQ('');
-                  setPersonalScope('mine');
+                  setSource(String(v)); setDir(''); setQ(''); setPersonalScope('mine');
                 }}
-                options={listableSources.map((s) => ({
-                  value: s.id,
-                  label: s.label,
-                }))}
-              />
+                options={listableSources.map((s) => ({value: s.id, label: s.label}))}
+              />}
               {isPersonal ? (
                 <Segmented
                   size="small"
@@ -192,7 +193,7 @@ export function renderFilterCard(deps: FilesDeps) {
               ) : null}
             </Space>
             <Space size={8} wrap>
-              <Tooltip title="当前目录内直接包含的文件数与占用；整源用量见下一项">
+              <Tooltip title="当前目录及其子目录内的文件数与占用；整源用量见下一项">
                 <Tag icon={<ShareAltOutlined />} color="default">
                   当前目录 {stats.files} 个文件 · {formatSize(stats.size)}
                 </Tag>

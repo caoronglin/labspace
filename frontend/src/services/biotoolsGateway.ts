@@ -225,9 +225,9 @@ export async function cancelBioJob(
   };
 }
 
-export function loadBioFavorites(): string[] {
+export function loadBioFavorites(account=''): string[] {
   try {
-    const raw = localStorage.getItem(BIO_FAVORITES_KEY);
+    const raw = account?localStorage.getItem(BIO_FAVORITES_KEY+':'+encodeURIComponent(account)):null;
     if (!raw) return [];
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string').slice(0, 12) : [];
@@ -236,17 +236,17 @@ export function loadBioFavorites(): string[] {
   }
 }
 
-export function saveBioFavorites(ids: string[]): void {
+export function saveBioFavorites(ids: string[],account=''): void {
   try {
-    localStorage.setItem(BIO_FAVORITES_KEY, JSON.stringify(ids.slice(0, 12)));
+    if(account)localStorage.setItem(BIO_FAVORITES_KEY+':'+encodeURIComponent(account), JSON.stringify(ids.slice(0, 12)));
   } catch {
     /* ignore storage error */
   }
 }
 
-export function loadBioRecent(): string[] {
+export function loadBioRecent(account=''): string[] {
   try {
-    const raw = localStorage.getItem(BIO_RECENT_KEY);
+    const raw = account?localStorage.getItem(BIO_RECENT_KEY+':'+encodeURIComponent(account)):null;
     if (!raw) return [];
     const arr = JSON.parse(raw);
     return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string').slice(0, 8) : [];
@@ -255,9 +255,9 @@ export function loadBioRecent(): string[] {
   }
 }
 
-export function saveBioRecent(ids: string[]): void {
+export function saveBioRecent(ids: string[],account=''): void {
   try {
-    localStorage.setItem(BIO_RECENT_KEY, JSON.stringify(ids.slice(0, 8)));
+    if(account)localStorage.setItem(BIO_RECENT_KEY+':'+encodeURIComponent(account), JSON.stringify(ids.slice(0, 8)));
   } catch {
     /* ignore storage error */
   }

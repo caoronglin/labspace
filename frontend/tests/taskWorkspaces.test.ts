@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {workspaceKey,updateWorkspaceTabs} from '../src/app/workspaceTabs.ts';
+import {parseWorkshopFields,fieldDefaults,buildWorkshopSettings,workshopTask} from '../src/components/workshopFields.ts';
+import {aggregateSeries,heatmapCells} from '../src/components/plot/plotPreviewMath.ts';
+import {parseTable} from '../src/components/plot/plotTable.ts';
+import {validatePlotInputs} from '../src/components/plot/plotParams.ts';
+test('independent workspace keys preserve other routes and canonical legacy links',()=>{
+ const first={pathname:'/plot',search:'',hash:'',state:null,key:'a'};
+ const second={...first,pathname:'/files',search:'?source=users&dir=a',key:'b'};
+ const third={...second,search:'?source=public&dir=b',key:'c'};
+ const tabs=updateWorkspaceTabs(updateWorkspaceTabs(updateWorkspaceTabs([],first),second),third);
+ assert.equal(tabs.length,2);assert.equal(tabs[0].location.key,'a');assert.equal(tabs[1].location.search,third.search);
+ assert.equal(workspaceKey({...first,pathname:'/papers'}),'/literature');
+ assert.equal(workspaceKey({...first,pathname:'/tools',search:'?tool=plot'}),'/plot');
+});
+test('actual expand schema has integer directions, explicit defaults and validated ranges',()=>{
+ const fields=parseWorkshopFields(['extendTop','extendRight','extendBottom','extendLeft'].map(k=>'- `'+k+'` (integer >=0, default 0) - Pixel expansion').concat(['- `quality` (integer 1-100, default 95) - JPEG quality','- `tier` (string, default fast) - One of: fast, high.']).join('\n'),'ai-canvas-expand');
+ assert.equal(fields[0].label,'向上扩展（像素）');
+ assert.equal(fields[0].min,0);
+ assert.equal(fields[4].advanced,true);
+ assert.deepEqual(fields[5].options,['fast','high']);
+ const defaults=fieldDefaults(fields);
+ assert.throws(()=>buildWorkshopSettings(fields,defaults,'ai-canvas-expand'),/至少/);
+ assert.throws(()=>buildWorkshopSettings(fields,{...defaults,extendTop:-1},'ai-canvas-expand'),/范围/);
+ assert.throws(()=>buildWorkshopSettings(fields,{...defaults,extendTop:0.5},'ai-canvas-expand'),/范围/);
+ assert.deepEqual(buildWorkshopSettings(fields,{...defaults,extendTop:128},'ai-canvas-expand'),{extendTop:128,extendRight:0,extendBottom:0,extendLeft:0,quality:95,tier:'fast'});
+ assert.throws(()=>buildWorkshopSettings(fields,{...defaults,extendTop:1},'ai-canvas-expand','{"extendTop":999}'),/覆盖/);
+ assert.equal(workshopTask('merge-pdf'),'合并与拆分');
+});
+test('scientific line aggregation sorts numeric x and rejects missing observations or invalid p values',()=>{
+ const t=parseTable('time,value,group\n10,7,A\n2,1,A\n2,3,A\n2,10,B');
+ assert.deepEqual(aggregateSeries(t,'time','value','group','mean',true),[{x:2,y:2,group:'A'},{x:2,y:10,group:'B'},{x:10,y:7,group:'A'}]);
+ assert.match(validatePlotInputs('line',parseTable('time,value\n1,2\n2,'),{x:'time',y:'value'}),/缺失/);
+ assert.match(validatePlotInputs('volcano',parseTable('lfc,p\n3,1.2'),{x:'lfc',y:'p'}),/0 到 1/);
+ assert.match(validatePlotInputs('tree',t,{}),/Newick/);
+ assert.equal(validatePlotInputs('tree',t,{newick:'(a,b);'}),'');
+ const h=heatmapCells(parseTable('gene,x,y\nA,1,3\nB,2,4'),{standardize:true});
+ assert.equal(h.length,4);assert.ok(h.every(v=>Math.abs(Math.abs(v.value)-Math.SQRT1_2)<1e-12));
+});

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom';
 import { Card, Flex, Skeleton, Typography } from 'antd';
 import AppLayout from '../app/AppLayout';
 import { useAuth } from '../app/AuthContext';
@@ -112,14 +112,11 @@ function Result403({ what = 'lab-admin 管理员' }: { what?: string }) {
   );
 }
 
-export function AppRoutes() {
+function WorkspaceRoutes({location}:{location:Location}){
   return (
     <ErrorBoundary>
-      <Suspense fallback={<Loading />}>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/start" element={<Start />} />
-          <Route element={<AppLayout />}>
+        <Routes location={location}>
+            <Route path="/start" element={<Start embedded />} />
             <Route index element={<Home />} />
             {/* 历史重定向债：统一在 routes/legacyRedirects.tsx 登记 + 埋点，
                 攒够 30 天零命中就删表里那一行，路由表不用动。 */}
@@ -177,9 +174,21 @@ export function AppRoutes() {
               }
             />
             <Route path="*" element={<NotFound />} />
-          </Route>
         </Routes>
-      </Suspense>
     </ErrorBoundary>
   );
+}
+
+function PortalEntry(){
+  const location=useLocation(),{me,loading}=useAuth();
+  // The historical public browser start page remains available before login.
+  if(location.pathname==='/start'&&!loading&&!me?.authenticated)return <Start/>;
+  return <AppLayout key={me?.id||me?.email||'anonymous'} renderPage={location=><WorkspaceRoutes location={location}/>} loadingPage={<Loading/>}/>;
+}
+
+export function AppRoutes(){
+  return <ErrorBoundary><Suspense fallback={<Loading/>}><Routes>
+    <Route path="/login" element={<Login/>}/>
+    <Route path="*" element={<PortalEntry/>}/>
+  </Routes></Suspense></ErrorBoundary>;
 }

@@ -35,7 +35,8 @@ import {
  * - 各弹窗：./files/modals
  */
 export default function Files() {
-  const compact = !Grid.useBreakpoint().lg;
+  const screens = Grid.useBreakpoint();
+  const compact = !screens.lg;
   const state = useFilesState();
   const { message, refreshAll, officeTarget, setOfficeTarget, textEditTarget, setTextEditTarget } = state;
   const shareFns = shareActions(state);
@@ -53,9 +54,9 @@ export default function Files() {
         </Flex>
       }
     >
-      {renderFilterCard(ui)}
+      {renderFilterCard(ui, Boolean(screens.lg))}
       {renderUploadAlerts(ui)}
-      {renderListCard(ui, compact)}
+      {renderListCard(ui, compact, Boolean(screens.xl))}
       {renderMoveModal(ui)}
       {renderPreviewModal(ui)}
       <OfficeWorkspace

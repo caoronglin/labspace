@@ -37,7 +37,7 @@ import FileActionMenu from './FileActionMenu';
 
 /** Files 页的列表主卡：拖拽上传区 + 批量操作条 + 列表/网格/详情/时间线视图
  *  （从 pages/Files.tsx 原样搬出，JSX 逐字未改）。 */
-export function renderListCard(deps: FilesDeps, compact = false) {
+export function renderListCard(deps: FilesDeps, compact = false, wide = false) {
   const {
     writable, setDragging, writableHere, handleDrop, dragging,
     list, activeSource,
@@ -194,8 +194,9 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                   // 次要信息合并进名称列：窄屏时不再靠横向滚动才能看到大小与时间，
                   // 宽屏仍保留独立列（lg/xl 断点显示）。
                   const meta: ReactNode[] = [];
-                  if (!r.dir) meta.push(formatSize(r.size));
-                  meta.push(formatTime(r.modified));
+                  if (compact && !r.dir) meta.push(formatSize(r.size));
+                  if (!wide) meta.push(formatTime(r.modified));
+                  if (searching) meta.unshift(r.path.split('/').slice(0, -1).join('/') || '根目录');
                   return (
                     <Flex vertical gap={2} style={{ minWidth: 0 }}>
                       <Space size={8} style={{ minWidth: 0 }}>
@@ -211,22 +212,20 @@ export function renderListCard(deps: FilesDeps, compact = false) {
                         )}
                         {!r.dir ? <ExtTag name={name} /> : null}{accessBadge(r)}
                       </Space>
-                      <Typography.Text
+                      {meta.length || isSharedView ? <Typography.Text
                         type="secondary"
                         ellipsis
                         style={{ fontSize: 12, paddingLeft: 24, lineHeight: 1.4 }}
                       >
-                        {searching
-                          ? `${r.path.split('/').slice(0, -1).join('/') || '根目录'} · ${meta.join(' · ')}`
-                          : meta.join(' · ')}
+                        {meta.join(' · ')}
                         {isSharedView ? (
                           <>
-                            {' · '}
+                            {meta.length ? ' · ' : ''}
                             <TeamOutlined />{' '}
                             {resolveDisplayName(r.owner ?? r.path.split('/')[0], peopleMap, r.path.split('/')[0])}
                           </>
                         ) : null}
-                      </Typography.Text>
+                      </Typography.Text> : null}
                       {isSharedView && sharedWritableOf(r.path) ? (
                         <Space size={4} style={{ paddingLeft: 24 }} wrap>
                           <Tag color="green" variant="filled" style={{ fontSize: 11, marginInlineEnd: 0 }}>

@@ -4,7 +4,7 @@
  * 零网络 I/O、零 DOM/Storage 访问、100% 确定性可单测。
  */
 import type { PlotChart, PlotSample } from '../services/api';
-import { defaultParams } from '../components/plot/plotParams';
+import { columnKey,defaultParams } from '../components/plot/plotParams';
 import { parseTable } from '../components/plot/plotTable';
 
 export interface PlotStudioModel {
@@ -97,7 +97,7 @@ export function updatePlotStudio(
           ...model,
           chartId: msg.chart,
           title: msg.title ? `${msg.title} · 联动图` : '生信联动图',
-          dataText: msg.data,
+          dataText: msg.chart==='tree'?'':msg.data,
           sampleId: undefined,
           activePreset: undefined,
           tab: 'preview',
@@ -113,7 +113,7 @@ export function updatePlotStudio(
       return [
         {
           ...model,
-          values: defaultParams(meta, model.pendingHandoff.data),
+          values: {...defaultParams(meta,model.pendingHandoff.chart==='tree'?'':model.pendingHandoff.data),...(model.pendingHandoff.chart==='tree'?{newick:model.pendingHandoff.data}:{})},
           pendingHandoff: null,
         },
         null,
@@ -145,7 +145,7 @@ export function updatePlotStudio(
           chartId: msg.sample.chart,
           title: msg.sample.name,
           dataText: msg.sample.data ?? '',
-          values: { ...defaultParams(next), ...(msg.sample.params ?? {}) },
+          values: { ...defaultParams(next), ...(msg.sample.params ?? {}),...(msg.sample.newick?{newick:msg.sample.newick}:{}) },
           tab: 'preview',
           activePreset: msg.presetKey,
         },
@@ -157,11 +157,12 @@ export function updatePlotStudio(
       return [{ ...model, title: msg.title }, null];
 
     case 'SET_DATA': {
+      if(msg.chart?.id==='tree')return [{...model,dataText:'',values:{...model.values,newick:msg.dataText},sampleId:undefined},null];
       const headers=parseTable(msg.dataText,0).headers;
       const inferred=defaultParams(msg.chart,msg.dataText);
       const values={...model.values};
       for(const spec of msg.chart?.params||[]) {
-        if(spec.type==='text'&&!headers.includes(String(values[spec.key]||'')))values[spec.key]=inferred[spec.key];
+        if(spec.type==='text'&&columnKey(spec.key)&&!headers.includes(String(values[spec.key]||'')))values[spec.key]=inferred[spec.key];
       }
       return [{...model,dataText:msg.dataText,values,sampleId:undefined,activePreset:undefined},null];
     }

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo,useState } from 'react';
 import { Button, Collapse, Flex, Input, InputNumber, Segmented, Select, Space, Tag, Typography } from 'antd';
 import type { PlotChart, PlotParamSpec } from '../../services/api';
 import { numericColumnsOf, type ParsedTable } from './plotTable';
+import {columnKey} from './plotParams';
 
 /**
  * 模板的「基础参数」：只留出图真正必填的列映射，其余（聚合、阈值、色带、尺寸）进高级区。
@@ -16,6 +17,7 @@ const BASIC_PARAM_KEYS: Record<string, string[]> = {
   violin: ['x', 'y', 'group'],
   heatmap: ['x', 'y', 'value'],
   volcano: ['gene', 'x', 'y'],
+  venn:['sets'],tree:['newick'],circos:['chr','start','end','value'],manhattan:['chr','pos','y'],pca:['group'],gsea:['gene','score','gmt'],
 };
 
 function basicParamKeys(chart?: PlotChart): string[] {
@@ -38,16 +40,16 @@ function columnCandidates(
   table: ParsedTable,
   numeric: string[],
 ): string[] | undefined {
-  if (spec.type !== 'text') return undefined;
+  if (spec.type !== 'text'||(!columnKey(spec.key)&&spec.key!=='sets')) return undefined;
   const numericKeys = ['y', 'value', 'score', 'pos', 'start', 'end'];
   const categoricalKeys = ['group', 'gene', 'chr'];
-  const numericOnly = (chartId === 'line' || chartId === 'scatter' || chartId === 'pca') && spec.key === 'x';
-  if (numericKeys.includes(spec.key) || numericOnly) {
-    return numeric.length ? numeric : table.headers;
+  const numericOnly = (chartId === 'scatter'||chartId==='volcano') && spec.key === 'x';
+  if ((numericKeys.includes(spec.key)&&!(chartId==='heatmap'&&spec.key==='y')) || numericOnly) {
+    return numeric;
   }
   if (categoricalKeys.includes(spec.key)) {
     const categorical = table.headers.filter((h) => !numeric.includes(h));
-    return categorical.length ? categorical : table.headers;
+    return [...categorical,...table.headers.filter(h=>numeric.includes(h))];
   }
   return table.headers;
 }
@@ -71,7 +73,7 @@ function ParamField({
 }) {
   const label = (
     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-      {spec.label}{spec.help ? `（${spec.help}）` : ''}
+      {spec.key==='pycircos'?'可选兼容渲染方式':spec.label}{spec.help ? `（${spec.help}）` : ''}
     </Typography.Text>
   );
   if (spec.type === 'checkbox') {
@@ -98,7 +100,7 @@ function ParamField({
           allowClear
           style={{ width: '100%' }}
           aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
-          options={(spec.options ?? []).map((o) => ({ value: o, label: o }))}
+          options={(spec.options ?? []).map((o) => ({ value: o, label: ({mean:'均值',sum:'总和',median:'中位数',max:'最大值',min:'最小值',RdBu_r:'红蓝发散',viridis:'蓝绿黄渐变',YlGnBu:'黄绿蓝渐变',coolwarm:'冷暖渐变',magma:'深紫至金色'} as Record<string,string>)[o]??o }))}
         />
       </Flex>
     );
@@ -110,6 +112,8 @@ function ParamField({
         <InputNumber
           size="small"
           value={value as number | undefined}
+          min={spec.key==='p_cut'?0.00000001:['max_rows','permutations'].includes(spec.key)?1:['fc_cut','labels'].includes(spec.key)?0:undefined}
+          max={spec.key==='p_cut'?1:spec.key==='labels'?200:undefined}
           onChange={(v) => onChange(v ?? undefined)}
           style={{ width: '100%' }}
           aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
@@ -122,6 +126,7 @@ function ParamField({
       <Flex vertical gap={2}>
         {label}
         <Input.TextArea
+          aria-label={spec.label}
           rows={4}
           value={(value as string) ?? ''}
           onChange={(e) => onChange(e.target.value)}
@@ -133,23 +138,24 @@ function ParamField({
   return (
     <Flex vertical gap={2}>
       {label}
-      {columns ? (
+      {spec.key==='sets'&&columns?<Select aria-label="集合列" mode="multiple" maxCount={3} value={Array.isArray(value)?value:String(value??'').split(',').map(s=>s.trim()).filter(Boolean)} options={columns.map(c=>({value:c,label:c}))} placeholder="选择 2–3 列" onChange={next=>onChange(next.join(','))}/>:columns ? (
         <Select
           size="small"
           value={(value as string | undefined) ?? undefined}
           onChange={onChange}
           allowClear
           style={{ width: '100%' }}
-          placeholder="选择列"
+          placeholder={spec.key==='group'?'不分组（可选）':'选择实际数据列'}
           aria-label={typeof spec.label === 'string' ? spec.label : spec.key}
           options={columns.map((c) => ({ value: c, label: c }))}
         />
       ) : (
         <Input
+          aria-label={spec.label}
           size="small"
           value={(value as string) ?? ''}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="列名"
+          placeholder="填写内容"
         />
       )}
     </Flex>
@@ -189,18 +195,18 @@ export default function ParamPanel({
   customColors: string[];
   onClearCustomColors: () => void;
 }) {
-  const numericColumns = numericColumnsOf(table);
+  const numericColumns = useMemo(()=>numericColumnsOf(table),[table]);
   const basicKeys = basicParamKeys(chart);
   const basicSpecs = (chart?.params ?? []).filter((spec) => basicKeys.includes(spec.key));
-  const advancedSpecs = (chart?.params ?? []).filter((spec) => !basicKeys.includes(spec.key));
+  const advancedSpecs = (chart?.params ?? []).filter((spec) => spec.key!=='title'&&!basicKeys.includes(spec.key));
   const hasBasic = basicSpecs.length > 0;
   const basicItem = {
     key: 'basic',
-    label: '基础参数',
+    label: chartId==='tree'?'输入树结构':'数据映射与计算',
     children: (
       <Flex gap={12} wrap>
         {basicSpecs.map((spec) => (
-          <div key={spec.key} style={{ width: 220 }}>
+          <div key={spec.key} style={{width:spec.type==='textarea'?'100%':220,maxWidth:'100%'}}>
             <ParamField
               spec={spec}
               value={values[spec.key]}
@@ -229,17 +235,17 @@ export default function ParamPanel({
         ...(hasBasic ? [basicItem] : []),
         {
           key: 'advanced',
-          label: hasBasic ? '高级参数与样式' : '参数与样式',
+          label: hasBasic ? '高级统计设置与输出样式' : '输出样式',
           children: (
             <Flex vertical gap={12}>
               {advancedSpecs.length ? (
                 <Flex gap={12} wrap>
                   {advancedSpecs.map((spec) => (
-                    <div key={spec.key} style={{ width: spec.type === 'textarea' ? '100%' : 220 }}>
+                    <div key={spec.key} style={{ width: spec.type === 'textarea' ? '100%' : 220,maxWidth:'100%' }}>
                       <ParamField
                         spec={spec}
                         value={values[spec.key]}
-                        columns={spec.type === 'text' ? table.headers : undefined}
+                        columns={columnCandidates(spec,chartId,table,numericColumns)}
                         onChange={(v) => onValueChange(spec.key, v)}
                       />
                     </div>

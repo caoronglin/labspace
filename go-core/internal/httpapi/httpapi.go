@@ -21,14 +21,14 @@ import (
 	"labspace.local/go-core/internal/endpoints"
 	"labspace.local/go-core/internal/fileaudit"
 	"labspace.local/go-core/internal/guard"
-	"labspace.local/go-core/internal/oidc"
 	"labspace.local/go-core/internal/health"
 	"labspace.local/go-core/internal/imagegen"
-	"labspace.local/go-core/internal/jobqueue"
 	"labspace.local/go-core/internal/integrationmap"
+	"labspace.local/go-core/internal/jobqueue"
 	"labspace.local/go-core/internal/knowledge"
 	"labspace.local/go-core/internal/labfiles"
 	"labspace.local/go-core/internal/lifedb"
+	"labspace.local/go-core/internal/oidc"
 	"labspace.local/go-core/internal/platform"
 	"labspace.local/go-core/internal/plot"
 	"labspace.local/go-core/internal/portal"
@@ -56,8 +56,8 @@ type Server struct {
 	AllowedHosts []string
 	// DefaultEntryHost is the fallback host when none is configured.
 	DefaultEntryHost string
-	KB      *knowledge.Service
-	Images  *imagegen.Service
+	KB               *knowledge.Service
+	Images           *imagegen.Service
 	// Files is the live lab file registry (the /srv/lab tree).
 	Files *labfiles.Registry
 	// FileAudit records preview/download activity for the admin panel.
@@ -337,8 +337,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/snapotter") {
 		// Service token may only read the public SnapOtter tool catalog; mutating /run requires a user.
-		if actor.isService() && r.Method != http.MethodGet {
-			deny(w, 403, "snapotter mutations require a user identity")
+		if actor.isService() && !(r.Method == http.MethodGet && (r.URL.Path == "/v1/snapotter/status" || r.URL.Path == "/v1/snapotter/tools")) {
+			deny(w, 403, "snapotter processing and results require a user identity")
 			return
 		}
 		if s.SnapOtter == nil {

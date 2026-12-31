@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { App, Empty, Space } from 'antd';
 import { FolderOpenOutlined, TeamOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +20,7 @@ export function useFilesState() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [urlParams, setUrlParams] = useSearchParams();
+  const lastNavigation = useRef(urlParams.toString());
   const [source, setSource] = useState(() => urlParams.get('source') || 'users');
   const [dir, setDir] = useState(() => urlParams.get('dir') || '');
   const [q, setQ] = useState(() => urlParams.get('q') || '');
@@ -90,8 +91,27 @@ export function useFilesState() {
   // 将当前文件源/目录/检索/视图写回 URL：刷新或分享链接后仍停在同一个位置，
   // 不会出现“上传到个人文件后一刷新又回到公共资料、看起来文件丢了”的悖论。
   useEffect(() => {
+    const incoming = urlParams.toString();
+    // An existing workspace can receive a link from another tool. In that
+    // case the incoming link wins; never replace it with the old draft.
+    if (incoming !== lastNavigation.current) {
+      lastNavigation.current = incoming;
+      const nextSource = urlParams.get('source') || 'users';
+      const nextSort = urlParams.get('sort') as FileSortKey | null;
+      const nextView = urlParams.get('view');
+      const pinned = nextView === 'list' || nextView === 'grid' || nextView === 'details' || nextView === 'timeline';
+      setSource(nextSource);
+      setDir(urlParams.get('dir') || '');
+      setQ(urlParams.get('q') || '');
+      setSortKey(nextSort && SORT_KEYS.includes(nextSort) ? nextSort : 'name');
+      setOrder(urlParams.get('order') === 'desc' ? 'desc' : 'asc');
+      setViewPinned(pinned);
+      setViewMode(pinned ? nextView : recommendedView(nextSource));
+      setPersonalScope(urlParams.get('scope') === 'shared' ? 'shared' : 'mine');
+      return;
+    }
     const next = new URLSearchParams(urlParams);
-    if (source && source !== 'public') next.set('source', source);
+    if (source) next.set('source', source);
     else next.delete('source');
     if (dir) next.set('dir', dir);
     else next.delete('dir');
@@ -106,6 +126,7 @@ export function useFilesState() {
     if (personalScope === 'shared') next.set('scope', 'shared');
     else next.delete('scope');
     if (next.toString() !== urlParams.toString()) {
+      lastNavigation.current = next.toString();
       setUrlParams(next, { replace: true });
     }
   }, [source, dir, q, sortKey, order, viewMode, viewPinned, personalScope, urlParams, setUrlParams]);
@@ -298,7 +319,8 @@ export function useFilesState() {
     return entries.filter((e) => e.path === homePath || e.path.startsWith(prefix));
   }, [entries, isPersonal, isSharedView, sharedRoots, homePath]);
 
-  const keyword = q.trim().toLowerCase();
+  const deferredQuery = useDeferredValue(q);
+  const keyword = deferredQuery.trim().toLowerCase();
   const searching = Boolean(keyword);
   // 排序交给服务端（entries 已按 sortKey/order 返回）；这里只分组：目录恒排在
   // 文件之前，组内保持服务端顺序，避免"只排当前页/只排当前目录"的错觉。
@@ -350,8 +372,8 @@ export function useFilesState() {
 
   // 选择只保留当前列表里仍然存在的条目，避免刷新后对着已消失的 id 操作。
   const selectedEntries = useMemo(
-    () => rows.filter((r) => selectedKeys.includes(r.id)),
-    [rows, selectedKeys],
+    () => q === deferredQuery ? rows.filter((r) => selectedKeys.includes(r.id)) : [],
+    [rows, selectedKeys, q, deferredQuery],
   );
   const selectedBytes = selectedEntries.reduce((sum, e) => sum + (e.size || 0), 0);
   // 删除权只属于文件 owner：共享视图（即使勾选了“允许编辑”）不提供删除。

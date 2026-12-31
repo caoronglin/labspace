@@ -46,5 +46,5 @@ export function toNumber(value: unknown): number {
 }
 /** Numeric preview candidates; full render validation stays on the server. */
 export function numericColumnsOf(table: ParsedTable): string[] {
-  return table.headers.filter(h=>table.rows.length>0&&table.rows.every(r=>Number.isFinite(toNumber(r[h]))));
+  return table.headers.filter(h=>table.rows.some(r=>Number.isFinite(toNumber(r[h])))&&table.rows.every(r=>!r[h]?.trim()||Number.isFinite(toNumber(r[h]))));
 }

@@ -204,12 +204,18 @@ def chart_line(plt, sns, df, params, outdir):
     group = _pick(df, params.get("group"))
     _require_column(df, x, "x")
     _require_column(df, y, "y")
+    # Do not silently bridge a missing observation. This is a scientific plot,
+    # not an infographic; the user must explicitly resolve missing values.
+    df=df.copy()
+    df[y]=__import__("pandas").to_numeric(df[y],errors="coerce")
+    if df[x].isna().any() or df[y].isna().any() or not __import__("numpy").isfinite(df[y]).all():
+        raise ValueError("折线图包含缺失或无效观测，请核对数据后再绘图，不自动跨缺失值连线")
     fig, ax = _style(plt, params)
     colors = _palette(params)
     if group:
-        sns.lineplot(data=df, x=x, y=y, hue=group, marker="o", palette=colors, ax=ax)
+        sns.lineplot(data=df, x=x, y=y, hue=group, marker="o", palette=colors, ax=ax,seed=42)
     else:
-        sns.lineplot(data=df, x=x, y=y, marker="o", color=colors[0], ax=ax)
+        sns.lineplot(data=df, x=x, y=y, marker="o", color=colors[0], ax=ax,seed=42)
     ax.set_title(str(params.get("title") or "折线图"))
     fig.tight_layout()
     return _save(fig, outdir, "line", ("png", "svg", "pdf"))
@@ -299,7 +305,10 @@ def chart_volcano(plt, sns, df, params, outdir):
     _require_column(df, padj, "p 值")
     d = df.copy()
     d[lfc] = pd.to_numeric(d[lfc], errors="coerce")
-    d[padj] = pd.to_numeric(d[padj], errors="coerce").clip(lower=1e-300)
+    d[padj] = pd.to_numeric(d[padj], errors="coerce")
+    if ((d[padj]<0)|(d[padj]>1)).any():
+        raise ValueError("火山图的 P 值必须在 0 到 1 之间")
+    d[padj]=d[padj].clip(lower=1e-300)
     d = d.dropna(subset=[lfc, padj])
     d["__score"] = -np.log10(d[padj])
     fc_cut = _as_float(params.get("fc_cut") or 1.0, 1.0)
