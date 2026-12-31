@@ -2,12 +2,14 @@ import {useMemo,useState} from 'react';
 import {Alert,App,Button,Card,Descriptions,Drawer,Empty,Flex,Form,Input,InputNumber,Modal,Pagination,QRCode,Segmented,Select,Space,Tag,Typography} from 'antd';
 import {useQuery,useMutation} from '@tanstack/react-query';
 import {Link} from 'react-router-dom';
+import {datatableApi} from "../../services/api-datatable";
+import WorkflowPanel,{WorkflowFields,StepsView} from "./WorkflowPanel";
 import {LinkOutlined,PlusOutlined} from '@ant-design/icons';
 import {errText} from '../../utils/err';
 import {useAuth} from '../../app/AuthContext';
 import FileStoragePickerModal from '../../components/FileStoragePickerModal';
 import {useDebounced} from '../../hooks/useDebounced';
-import {hub,type Catalog,type Item,type Member,type Payload,type Project} from './api';
+import {hub,type Catalog,type Item,type Member,type Payload,type Project,type WorkflowStep} from './api';
 import {Failure,History,Load,Person,StateTag,Time,canEdit,canReview,queryBase,relationLabel,stateLabel,useRefreshHub} from './common';
 
 type Props={project:Project;catalog:Catalog;members:Member[];kind:string;openObject:(id:string)=>void;id?:string;closeObject:()=>void;meetingWeek?:string;dismissPrefill?:()=>void};
@@ -23,9 +25,9 @@ function ObjectEditor({pid,kind,catalog,members,entry,prefill,close,saved}:{pid:
  },onSuccess:e=>{refresh();message.success('已保存版本 v'+e.revision);saved(e.id)},onError:e=>message.error(errText(e))});
  return <Drawer title={(entry?'编辑':'登记')+cfg.label} open size="large" onClose={close} destroyOnHidden extra={<Button type="primary" loading={mutation.isPending} onClick={()=>form.submit()}>保存{entry?'新版本':''}</Button>}>
   {mutation.error&&<Alert type="error" title="未保存" description={errText(mutation.error)} style={{marginBottom:12}}/>}
-  <Form form={form} layout="vertical" initialValues={entry?{title:entry.title,payload:entry.payload,assigned_to:entry.assigned_to,due_date:entry.due_date}:{payload:prefill||{}}} onFinish={v=>mutation.mutate(v)}>
+  <Form form={form} layout="vertical" initialValues={entry?{title:entry.title,payload:entry.payload,assigned_to:entry.assigned_to,due_date:entry.due_date}:{payload:prefill||(kind==='workflow'?{steps:[{title:'',criterion:'',depends_on:[]}]}:{})}} onFinish={v=>mutation.mutate(v)}>
    <Form.Item name="title" label="名称" rules={[{required:true,whitespace:true,max:160}]}><Input maxLength={160}/></Form.Item>
-   {cfg.fields.map(f=><Form.Item key={f.key} name={['payload',f.key]} label={f.label+(f.unit?' · '+f.unit:'')} rules={f.required?[{required:true,message:'请填写'+f.label}]:[]}>
+   {cfg.fields.map(f=>f.mode==='steps'?<WorkflowFields key={f.key} form={form}/>:<Form.Item key={f.key} name={['payload',f.key]} label={f.label+(f.unit?' · '+f.unit:'')} rules={f.required?[{required:true,message:'请填写'+f.label}]:[]}>
      {f.mode==='select'?<Select options={f.choices.map(v=>({label:v,value:v}))} allowClear/>:f.mode==='long'?<Input.TextArea rows={4} maxLength={6000}/>:f.mode==='number'||f.mode==='decimal'?<InputNumber style={{width:'100%'}} min={f.mode==='number'?0:undefined}/>:<Input type={f.mode==='date'?'date':'text'} maxLength={f.mode==='sha256'?64:300}/>}
    </Form.Item>)}
    <Form.Item name="assigned_to" label="关联负责人 / 接收人"><Select allowClear placeholder="可选课题成员" options={members.map(m=>({value:m.member_id,label:<Person id={m.member_id}/>}))}/></Form.Item>
@@ -48,6 +50,15 @@ function RelationEditor({catalog,project,entry,done}:{catalog:Catalog;project:Pr
  </Flex>;
 }
 
+function SeedReferences({entry,project,writable,update}:{entry:Item;project:Project;writable:boolean;update:(job:()=>Promise<unknown>)=>void}){
+ const [show,setShow]=useState(false),[q,setQ]=useState(''),[selected,setSelected]=useState<number|undefined>(undefined),term=useDebounced(q,250);
+ const seeds=useQuery({queryKey:['seed','research-link',term],queryFn:()=>datatableApi.seedRows({page:1,size:50,search:term}),enabled:show});
+ return <Card size="small" title="种质来源 · 原种子台账" extra={writable?<Button size="small" onClick={()=>setShow(v=>!v)}>关联种子来源</Button>:null}>
+  <Flex vertical gap={8}><Typography.Text type="secondary">引用现有种质材料编号与附加时的品系、批次，不复制种子库存。详细信息和出入库仍在原种子工作台。</Typography.Text>
+  {show&&<><Select value={selected} placeholder="搜索种子名称或品系" showSearch={{filterOption:false,onSearch:setQ}} onChange={setSelected} loading={seeds.isFetching} options={(seeds.data?.results||[]).map(r=>({value:r.id,label:String(r['名称']||'材料')+' · '+String(r['品种/材料']||'')+' · '+String(r['批次']||'')}))}/>{seeds.error&&<Alert type="warning" title="种子台账暂不可用" description={errText(seeds.error)}/>}<Button disabled={!selected} onClick={()=>{if(selected)update(()=>hub.seed(project.id,entry.id,{row_id:selected,revision:entry.revision}));setShow(false)}}>保存种子引用</Button></>}
+  {(entry.seeds||[]).map(s=><Flex key={s.seed_row_id} align="center" wrap gap={6}><Link to={'/seeds?row='+s.seed_row_id}>{s.label}</Link><Tag>{s.material||'无品系标识'}</Tag><Typography.Text type="secondary">{s.batch||'未登记批次'}</Typography.Text>{writable&&<Button danger size="small" onClick={()=>update(()=>hub.seed(project.id,entry.id,{row_id:s.seed_row_id,revision:entry.revision},true))}>解除引用</Button>}</Flex>)}
+  {!entry.seeds?.length&&!show&&<Typography.Text type="secondary">暂无种质引用</Typography.Text>}</Flex></Card>
+}
 function ObjectDetail({project,catalog,members,entry,close,follow}:{project:Project;catalog:Catalog;members:Member[];entry:Item;close:()=>void;follow:(id:string)=>void}){
  const {message,modal}=App.useApp();const refresh=useRefreshHub();const {me}=useAuth();
  const [edit,setEdit]=useState(false),[linkOpen,setLinkOpen]=useState(false),[history,setHistory]=useState(false),[files,setFiles]=useState(false),[qr,setQr]=useState(false);
@@ -63,7 +74,7 @@ function ObjectDetail({project,catalog,members,entry,close,follow}:{project:Proj
  <Drawer title={cfg.label+' · '+entry.title} open onClose={close} size="large" extra={<Space wrap>{entry.kind==='sample'&&<Button onClick={()=>setQr(true)}>样本标签</Button>}{recordEditable&&<Button type="primary" onClick={()=>setEdit(true)}>编辑</Button>}</Space>}>
  <Flex vertical gap={16}>
   <Flex align="center" wrap gap={8}><Typography.Text code copyable>{entry.code}</Typography.Text><StateTag catalog={catalog} state={entry.state}/><Tag>v{entry.revision}</Tag><Typography.Text type="secondary">记录者：<Person id={entry.owner}/></Typography.Text></Flex>
-  <Descriptions size="small" column={1} bordered items={[...cfg.fields.filter(f=>entry.payload[f.key]!==undefined).map(f=>({key:f.key,label:f.label,children:<Typography.Text style={text}>{String(entry.payload[f.key])}{f.unit?' '+f.unit:''}</Typography.Text>})),{key:'assigned',label:'负责人',children:<Person id={entry.assigned_to}/>},{key:'due',label:'计划日期',children:entry.due_date||'—'}]}/>
+  <Descriptions size="small" column={1} bordered items={[...cfg.fields.filter(f=>entry.payload[f.key]!==undefined).map(f=>({key:f.key,label:f.label,children:f.mode==='steps'&&Array.isArray(entry.payload[f.key])?<StepsView steps={entry.payload[f.key] as WorkflowStep[]}/>:<Typography.Text style={text}>{String(entry.payload[f.key])}{f.unit?' '+f.unit:''}</Typography.Text>})),{key:'assigned',label:'负责人',children:<Person id={entry.assigned_to}/>},{key:'due',label:'计划日期',children:entry.due_date||'—'}]}/>
   {entry.kind==='action'&&typeof entry.payload.source==='string'&&/^组会 \d{4}-W\d{2}$/.test(entry.payload.source)&&<Link to={'/meetings?week='+encodeURIComponent(entry.payload.source.slice(3))}>返回原组会周</Link>}
   {allowed.length>0&&<Card size="small" title="状态与审阅"><Flex vertical gap={8}>
    <Select value={state||undefined} placeholder="选择下一状态" options={allowed.map(v=>({value:v,label:stateLabel(catalog,v)}))} onChange={setState}/>
@@ -82,6 +93,8 @@ function ObjectDetail({project,catalog,members,entry,close,follow}:{project:Proj
    {(entry.files||[]).map(f=><Flex key={f.file_id} gap={8} wrap align="center"><Link to={fileHref(f)} style={text}>{f.path}</Link><Typography.Text type="secondary"><Time value={f.modified}/></Typography.Text>{recordEditable&&<Button danger size="small" onClick={()=>update.mutate(()=>hub.file(project.id,entry.id,{file_id:f.file_id,revision:entry.revision},true))}>移除引用</Button>}</Flex>)}
    {!entry.files?.length&&<Typography.Text type="secondary">尚无文件引用</Typography.Text>}
   </Card>}
+  {["sample","breeding"].includes(entry.kind)&&<SeedReferences entry={entry} project={project} writable={recordEditable} update={job=>update.mutate(job)}/>}
+  {entry.kind==="workflow"&&<WorkflowPanel project={project} entry={entry} catalog={catalog} follow={follow}/>}
   {update.error&&<Alert type="error" title="操作未完成" description={errText(update.error)}/>}
   <Card size="small" title="历史版本" extra={<Button size="small" aria-label="查看对象历史" onClick={()=>setHistory(v=>!v)}>{history?'收起':'展开'}</Button>}>{history&&<History cache={[project.id,entry.id]} fetch={before=>hub.history(project.id,entry.id,before)}/>}</Card>
  </Flex>
@@ -118,7 +131,7 @@ export default function ObjectPanel({project,catalog,members,kind,openObject,id,
   </Load>:<Load loading={list.isLoading} error={list.error} retry={()=>void list.refetch()}>
    {list.data?.items.length?<Card size="small" styles={{body:{padding:'4px 14px'}}}>{list.data.items.map(item=><Flex key={item.id} align="center" justify="space-between" wrap gap={8} style={{padding:'12px 0',borderBottom:'1px solid var(--ant-color-border-secondary,#e5e7eb)'}}>
     <div style={{flex:'1 1 180px',minWidth:0}}><Button type="link" style={{padding:0,height:'auto',lineHeight:1.5,whiteSpace:'normal',textAlign:'left'}} onClick={()=>openObject(item.id)}>{item.title}</Button><div><Typography.Text code style={text}>{item.code}</Typography.Text></div></div>
-    <Flex align="center" gap={6} wrap><StateTag catalog={catalog} state={item.state}/><Tag>v{item.revision}</Tag>{item.due_date&&<Typography.Text type="secondary">{item.due_date}</Typography.Text>}{item.kind==='sample'&&item.state==='stored'&&<Typography.Text type="secondary">{item.payload.slot}</Typography.Text>}</Flex>
+    <Flex align="center" gap={6} wrap><StateTag catalog={catalog} state={item.state}/><Tag>v{item.revision}</Tag>{item.due_date&&<Typography.Text type="secondary">{item.due_date}</Typography.Text>}{item.kind==='sample'&&item.state==='stored'&&<Typography.Text type="secondary">{String(item.payload.slot||'')}</Typography.Text>}</Flex>
    </Flex>)}</Card>:<Empty description={keyword?'没有匹配对象':'尚未登记'+catalog.kinds[kind].label}/>}
    {(list.data?.total||0)>30&&<Pagination size="small" pageSize={30} current={page} total={list.data?.total} onChange={setPage} showSizeChanger={false}/>}
   </Load> }

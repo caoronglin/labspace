@@ -183,3 +183,40 @@ def test_legacy_delete_shared_never_removes_tasks(hub):
     db.execute("INSERT INTO labspace.workbench_items(id,user_id,kind,title,project_id) VALUES(%s,%s,'task','fixture',%s)",(taskid,ids["owner"],pid))
     call("DELETE","/api/workbench/projects/"+pid+"?cascade_tasks=true",raw=True,code=409)
     assert db.query("SELECT id FROM labspace.workbench_items WHERE id=%s",(taskid,))[0]["id"]==taskid
+
+
+def test_workflow_runs_dependency_and_seed_reference(hub):
+    from app.datatable import extras,service
+    call,ids=hub;pid=create(call);p=f"/projects/{pid}/objects";actor={"sub":ids["owner"]}
+    wf=object_(call,pid,"workflow","Analysis checklist",{"version":"v1","purpose":"fixture","steps":[{"title":"A","criterion":"input check","due_after":1},{"title":"B","criterion":"review data","depends_on":[1]}]})
+    call("POST",p,{"kind":"workflow","title":"cyclic","payload":{"version":"1","purpose":"fixture","steps":[{"title":"A","criterion":"fixture","depends_on":[2]},{"title":"B","criterion":"fixture","depends_on":[1]}]}},code=422)
+    wf=call("POST",p+"/"+wf["id"]+"/state",{"revision":1,"state":"ready"})
+    body={"title":"fixture run","started_on":"2026-12-31","run_key":uuid4().hex,"revision":2}
+    run=call("POST",p+"/"+wf["id"]+"/runs",body)
+    again=call("POST",p+"/"+wf["id"]+"/runs",body)
+    assert run==again
+    runs=call("GET",p+"/"+wf["id"]+"/runs")["items"]
+    assert len(runs)==1 and len(runs[0]["steps"])==2 and runs[0]["steps"][0]["due_date"]=="2027-01-01"
+    a,b=[x["id"] for x in runs[0]["steps"]]
+    call("POST",p+"/"+b+"/state",{"revision":2,"state":"done"},code=409)
+    call("POST",p+"/"+a+"/state",{"revision":2,"state":"done"})
+    call("POST",p+"/"+b+"/state",{"revision":2,"state":"done"})
+    call("POST",p+"/"+a+"/state",{"revision":3,"state":"in_progress"},code=409)
+    # Same seed row/table exists; reference rather than copying material data.
+    tpl=extras.ensure_seed_template(actor)
+    from app.datatable import store as seed_store
+    seed_store.add_member(tpl["workspaceId"],ids["owner"],"editor")
+    row=extras.seed_create_row({"名称":"Fixture seed "+uuid4().hex,"物种":"fixture","数量":1,"批次":"fixture"},actor)
+    br=object_(call,pid,"breeding","Seed plan",{"material":"fixture","generation":"F1","objective":"tracking only"})
+    r=call("POST",p+"/"+br["id"]+"/seeds",{"row_id":row["id"],"revision":1})
+    assert r["seeds"][0]["seed_row_id"]==row["id"] and r["seeds"][0]["seed_table_id"]==tpl["tableId"]
+    br=call("POST",p+"/"+br["id"]+"/state",{"state":"active","revision":2})
+    call("POST",p+"/"+br["id"]+"/state",{"state":"ready","revision":3})
+    assert service.store.get_row(row["id"])["table_id"]==tpl["tableId"]
+    hits=call("GET","/search?q="+r["code"])["hits"]
+    assert hits[0]["project_id"]==pid
+    assert call("GET","/search?q="+r["code"],actor="outsider")["hits"]==[]
+    call("PUT",f"/projects/{pid}/members/"+ids["viewer"],{"role":"viewer"})
+    assert call("GET","/search?q="+r["code"],actor="viewer")["hits"]
+    call("DELETE",f"/projects/{pid}/members/"+ids["viewer"])
+    assert call("GET","/search?q="+r["code"],actor="viewer")["hits"]==[]

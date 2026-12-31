@@ -11,7 +11,7 @@
  * 模板接口未就绪时只显示提示，不造假数据。
  */
 import { useCallback, useMemo, useState } from "react";
-import { useNavigate } from 'react-router-dom';
+import { useNavigate,useSearchParams } from 'react-router-dom';
 import dayjs from "dayjs";
 import {
   Alert,
@@ -134,7 +134,13 @@ export default function SeedStore() {
   // 扫码录入：识别结果先落在 prefill，由抽屉消费。
   const [scanOpen, setScanOpen] = useState(false);
   const [prefill, setPrefill] = useState<Record<string, string> | null>(null);
-  const [detail, setDetail] = useState<TableRow | null>(null);
+  const [localDetail,setLocalDetail]=useState<TableRow|null>(null);
+  const [seedParams,setSeedParams]=useSearchParams();
+  const rowParam=Number(seedParams.get('row'));
+  const rowId=Number.isSafeInteger(rowParam)&&rowParam>0?rowParam:0;
+  const exactSeed=useQuery({queryKey:['seed','exact',rowId],queryFn:()=>datatableApi.seedRow(rowId),enabled:!!rowId&&localDetail?.id!==rowId,retry:false});
+  const detail=rowId?(localDetail?.id===rowId?localDetail:exactSeed.data??null):null;
+  const setDetail=(row:TableRow|null)=>{setLocalDetail(row);setSeedParams(old=>{const next=new URLSearchParams(old);if(row)next.set('row',String(row.id));else next.delete('row');return next;},{replace:true})};
   /** 列设置：空数组 = 用默认列；用户勾选后存到 localStorage。 */
   const [visibleNames, setVisibleNames] = useState<string[]>(readColumnPref);
   /** 只看还没备份的记录（台账里最容易漏的就是备份）。 */
@@ -702,6 +708,7 @@ export default function SeedStore() {
           setFormOpen(true);
         }}
       />
+      {rowId>0&&exactSeed.error&&localDetail?.id!==rowId&&<Alert type="warning" showIcon title="种子来源记录无法定位或已归档" action={<Button onClick={()=>setDetail(null)}>清除定位</Button>}/>}
       <SeedDetailDrawer
         open={Boolean(detail)}
         fields={fields}

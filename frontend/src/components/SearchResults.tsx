@@ -37,6 +37,7 @@ const LOCAL_META: Record<string, { label: string; color: string; icon: ReactNode
   tool: { label: '工具', color: '#D97706', icon: <FileSearchOutlined /> },
   snapotter: { label: '文件工坊', color: '#0891B2', icon: <ThunderboltOutlined /> },
   file: { label: '文件', color: '#0F766E', icon: <FileOutlined /> },
+  research: { label: '科研课题', color: '#0F766E', icon: <BookOutlined /> },
   knowledge: { label: '知识库', color: '#2563EB', icon: <BookOutlined /> },
 };
 

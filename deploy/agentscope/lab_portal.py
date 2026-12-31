@@ -255,6 +255,17 @@ class PortalClient:
             timeout=TIMEOUT_WORKBENCH,
         )
 
+    async def research_search(self, query:str,user_id:str,limit:int=12)->dict[str,Any]:
+        return await self._request("GET",f"{self.backend_base}/api/research-hub/search",
+            user_id=user_id,params={"q":query,"limit":max(1,min(limit,24))},timeout=TIMEOUT_WORKBENCH)
+
+    async def research_record(self,project_id:str,object_id:str,kind:str,user_id:str)->dict[str,Any]:
+        from urllib.parse import quote
+        group="eln" if kind=="eln" else "objects"
+        base=f"{self.backend_base}/api/research-hub/projects/{quote(project_id,safe='')}"
+        url=base if not object_id else f"{base}/{group}/{quote(object_id,safe='')}"
+        return await self._request("GET",url,user_id=user_id,timeout=TIMEOUT_WORKBENCH)
+
     # ------------------------------------------------------------ 绘图
 
     async def plot_submit(

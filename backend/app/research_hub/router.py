@@ -5,15 +5,19 @@ from pydantic import Field
 from .. import accounts, db
 from ..admin_research import labgo_user_request
 from ..security import require_csrf, require_user
-from . import store, eln
+from . import store, eln, workflows
 from .contracts import (CATALOG, STATE_LABELS, TRANSITIONS, RELATIONS, Kind, ProjectCreate,
-    MemberChange, ObjectCreate, ObjectEdit, StateChange, LinkChange, ElnWrite, FileChange, Strict)
+    MemberChange, ObjectCreate, ObjectEdit, StateChange, LinkChange, ElnWrite, FileChange, Strict, WorkflowRun, SeedRef)
 
 router=APIRouter(prefix="/api/research-hub",tags=["research-hub"])
 
 @router.get("/catalog")
 def catalog(user:dict=Depends(require_user)):
     return {"kinds":CATALOG,"states":STATE_LABELS,"transitions":TRANSITIONS,"relations":RELATIONS,"eln_transitions":eln.ELN_TRANSITIONS}
+
+@router.get("/search")
+def research_search(q:str=Query(...,min_length=1,max_length=200),limit:int=Query(12,ge=1,le=24),user:dict=Depends(require_user)):
+    return {"hits":store.search_hits(q,user["sub"],limit)}
 
 @router.get("/projects")
 def projects(user:dict=Depends(require_user)):
@@ -92,7 +96,7 @@ def create_object(pid:str,body:ObjectCreate,user:dict=Depends(require_user),csrf
 def get_object(pid:str,oid:str,user:dict=Depends(require_user)):
     with store.transaction() as cur:
         store.project(cur,pid,user["sub"])
-        return {**store.get_object(cur,pid,oid),"links":store.get_links(cur,pid,oid),"files":store.file_refs(cur,pid,oid)}
+        return {**store.get_object(cur,pid,oid),"links":store.get_links(cur,pid,oid),"files":store.file_refs(cur,pid,oid),"seeds":store.seed_refs(cur,pid,oid)}
 
 @router.patch("/projects/{pid}/objects/{oid}")
 def edit_object(pid:str,oid:str,body:ObjectEdit,user:dict=Depends(require_user),csrf:None=Depends(require_csrf)):
@@ -140,6 +144,32 @@ async def add_file(pid:str,oid:str,body:FileChange,request:Request,user:dict=Dep
 def remove_file(pid:str,oid:str,body:FileChange,user:dict=Depends(require_user),csrf:None=Depends(require_csrf)):
     actor=user["sub"]
     with store.transaction() as cur:return store.file_change(cur,pid,actor,store.project(cur,pid,actor,write=True),oid,body)
+
+@router.get("/projects/{pid}/objects/{oid}/runs")
+def workflow_runs(pid:str,oid:str,user:dict=Depends(require_user)):
+    with store.transaction() as cur:
+        store.project(cur,pid,user["sub"]);return {"items":workflows.list_runs(cur,pid,oid)}
+
+@router.post("/projects/{pid}/objects/{oid}/runs")
+def run_workflow(pid:str,oid:str,body:WorkflowRun,user:dict=Depends(require_user),csrf:None=Depends(require_csrf)):
+    actor=user["sub"]
+    with store.transaction() as cur:return workflows.instantiate(cur,pid,actor,store.project(cur,pid,actor,write=True),oid,body)
+
+@router.post("/projects/{pid}/objects/{oid}/seeds")
+def add_seed_ref(pid:str,oid:str,body:SeedRef,user:dict=Depends(require_user),csrf:None=Depends(require_csrf)):
+    actor=user["sub"]
+    with store.transaction() as cur:
+        p=store.project(cur,pid,actor);obj=store.get_object(cur,pid,oid);store.editable(p,obj);store.require_revision(obj,body.revision)
+    from ..datatable.extras import seed_reference
+    from ..datatable.service import NotFoundError, PermissionError_
+    try:seed=seed_reference(body.row_id,user)
+    except (NotFoundError,PermissionError_) as exc:raise HTTPException(404,"种子记录不存在或无访问权") from exc
+    with store.transaction() as cur:return store.seed_change(cur,pid,actor,store.project(cur,pid,actor,write=True),oid,body,seed)
+
+@router.delete("/projects/{pid}/objects/{oid}/seeds")
+def drop_seed_ref(pid:str,oid:str,body:SeedRef,user:dict=Depends(require_user),csrf:None=Depends(require_csrf)):
+    actor=user["sub"]
+    with store.transaction() as cur:return store.seed_change(cur,pid,actor,store.project(cur,pid,actor,write=True),oid,body)
 
 @router.get("/private-eln")
 def private_eln(user:dict=Depends(require_user)):

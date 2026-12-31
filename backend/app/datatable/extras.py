@@ -519,13 +519,27 @@ def ensure_seed_template(user: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def seed_rows(user: dict[str, Any], page: int = 1, size: int = 50) -> dict[str, Any]:
+def seed_rows(user: dict[str, Any], page: int = 1, size: int = 50, search: str = "", order_by: str = "") -> dict[str, Any]:
     """种子台账的行（共享只读视图）。"""
     template = ensure_seed_template(user)
     from .service import list_rows
 
-    return list_rows(int(template["tableId"]), user, page=page, size=size)
+    return list_rows(int(template["tableId"]), user, page=page, size=size,search=search,order_by=order_by)
 
+
+def seed_row(row_id:int,user:dict[str,Any])->dict[str,Any]:
+    template=ensure_seed_template(user)
+    from .service import row_payload,require_role,user_id_of
+    require_role(int(template["workspaceId"]),user_id_of(user),"viewer")
+    row=store.get_row(row_id)
+    if not row or int(row["table_id"])!=int(template["tableId"]):
+        raise NotFoundError("种子记录不存在")
+    return row_payload(row,store.list_fields(int(template["tableId"])))
+
+def seed_reference(row_id:int,user:dict[str,Any])->dict[str,Any]:
+    row=seed_row(row_id,user);template=ensure_seed_template(user)
+    return {"row_id":row_id,"table_id":template["tableId"],"label":str(row.get("名称") or "未命名材料")[:160],
+        "material":str(row.get("品种/材料") or "")[:200],"batch":str(row.get("批次") or "")[:120]}
 
 def seed_create_row(values: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     template = ensure_seed_template(user)

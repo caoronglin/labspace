@@ -219,6 +219,7 @@ export const datatableApi = {
       method: 'PATCH',
       body: JSON.stringify(values),
     }),
+  seedRow:(rowId:number)=>request<TableRow>(`/api/datatable/seed/rows/${rowId}`),
   seedRows: (p: { page?: number; size?: number; search?: string; order_by?: string }) => {
     const sp = new URLSearchParams();
     if (p.page) sp.set('page', String(p.page));

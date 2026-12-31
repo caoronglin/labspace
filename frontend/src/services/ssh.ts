@@ -89,6 +89,7 @@ async function sshBlob(path: string): Promise<Blob> {
 }
 
 export const sshApi = {
+  slurm:(sessionId:string)=>sshRequest<import("./ssh-types").SlurmSnapshot>(`/ssh-api/api/sessions/${encodeURIComponent(sessionId)}/slurm`),
   connections: () => sshRequest<{ connections: SshConnection[] }>('/ssh-api/api/connections'),
   saveConnection: (body: SshConnectionInput) => sshRequest<{ connection: SshConnection }>('/ssh-api/api/connections', { method: 'POST', body: JSON.stringify(body) }),
   deleteConnection: (id: string) => sshRequest<{ ok: boolean }>(`/ssh-api/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }),

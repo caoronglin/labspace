@@ -136,6 +136,7 @@ def snapshot(cur,pid,oid,actor,action,note=""):
     obj=get_object(cur,pid,oid)
     obj["links"]=get_links(cur,pid,oid)
     obj["files"]=file_refs(cur,pid,oid)
+    obj["seeds"]=seed_refs(cur,pid,oid)
     if note:obj["transition_note"]=note
     cur.execute("""INSERT INTO labspace.research_object_versions(project_id,object_id,revision,actor,action,snapshot)
         VALUES(%s,%s,%s,%s,%s,%s)""",(pid,oid,obj["revision"],actor,action,serialized(obj)))
@@ -190,6 +191,11 @@ def transition(cur,pid,actor,p,oid,b):
         editor(p)
         if kind=="training" and target=="submitted" and actor!=obj["assigned_to"]:raise HTTPException(403,"培训记录须由指定受训人提交")
         if kind=="handover" and target=="submitted" and not obj["assigned_to"]:raise HTTPException(422,"请指定交接接收人")
+    if kind=="action":
+        from .workflows import guard_action
+        guard_action(cur,pid,oid,target,current)
+    if kind=="breeding" and target=="ready" and not seed_refs(cur,pid,oid):
+        raise HTTPException(422,"确认前请关联原种子台账材料")
     links=get_links(cur,pid,oid)
     has=lambda k,r=None: any(x["kind"]==k and (r is None or r==x["relation"]) for x in links)
     if kind=="dataset" and target=="ready" and not (data.get("checksum") or data.get("accession")):
@@ -255,3 +261,52 @@ def file_change(cur,pid,actor,p,oid,b,file=None):
         if cur.rowcount!=1:raise HTTPException(404,"文件关联已不存在")
     cur.execute("UPDATE labspace.research_objects SET revision=revision+1,updated_at=now() WHERE project_id=%s AND id=%s",(pid,oid))
     return snapshot(cur,pid,oid,actor,"file_link_added" if file else "file_link_removed")
+
+def search_hits(q:str,actor:str,limit:int=12):
+    """Search caller-visible shared content only; return metadata, not private file contents."""
+    from urllib.parse import urlencode
+    q=q.strip()
+    if not q:return []
+    pattern="%"+q.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
+    found=db.query("""WITH visible AS (
+        SELECT p.id,p.name,p.description,p.updated_at FROM labspace.research_hubs h
+        JOIN labspace.workbench_projects p ON p.id=h.project_id
+        WHERE p.user_id=%s OR EXISTS(SELECT 1 FROM labspace.research_members m WHERE m.project_id=p.id AND m.member_id=%s)
+    ), hits AS (
+        SELECT v.id AS project_id,v.name AS project_name,''::text AS oid,'project'::text AS kind,''::text AS code,v.name AS title,v.updated_at
+        FROM visible v WHERE v.name ILIKE %s OR v.description ILIKE %s
+        UNION ALL SELECT v.id,v.name,o.id,o.kind,o.code,o.title,o.updated_at
+        FROM visible v JOIN labspace.research_objects o ON o.project_id=v.id
+        WHERE o.title ILIKE %s OR o.code ILIKE %s OR o.payload::text ILIKE %s
+        UNION ALL SELECT v.id,v.name,e.id,'eln','',e.title,e.updated_at
+        FROM visible v JOIN labspace.labops_eln_entries e ON e.research_project_id=v.id
+        WHERE e.title ILIKE %s OR e.content::text ILIKE %s
+    )
+    SELECT * FROM hits ORDER BY (lower(title)=lower(%s)) DESC,updated_at DESC,oid LIMIT %s""",
+        (actor,actor,pattern,pattern,pattern,pattern,pattern,pattern,pattern,q,min(limit,24)))
+    hits=[]
+    for r in found:
+        params={"project":r["project_id"]}
+        if r["kind"]=="eln":params.update(kind="eln",eln=r["oid"])
+        elif r["kind"]!="project":params.update(kind=r["kind"],object=r["oid"])
+        path="/research-hub?"+urlencode(params)
+        hits.append({"title":r["title"],"url":path,"path":path,"content":r["project_name"]+(" · "+r["code"] if r["code"] else ""),
+            "engine":"科研课题","category":"research","kind":"local","project_id":r["project_id"],"object_id":r["oid"],"object_kind":r["kind"]})
+    return hits
+
+
+def seed_refs(cur,pid,oid):
+    return rows(cur,"SELECT seed_row_id,seed_table_id,label,material,batch,added_by,added_at FROM labspace.research_seed_refs WHERE project_id=%s AND object_id=%s ORDER BY added_at,seed_row_id",(pid,oid))
+
+def seed_change(cur,pid,actor,p,oid,b,seed=None):
+    obj=get_object(cur,pid,oid);editable(p,obj);require_revision(obj,b.revision)
+    if obj["kind"] not in ("sample","breeding"):
+        raise HTTPException(422,"只允许样本与种质记录关联原种子台账")
+    if seed is not None:
+        cur.execute("""INSERT INTO labspace.research_seed_refs(project_id,object_id,seed_row_id,seed_table_id,label,material,batch,added_by)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",(pid,oid,b.row_id,seed["table_id"],seed["label"],seed["material"],seed["batch"],actor))
+    else:
+        cur.execute("DELETE FROM labspace.research_seed_refs WHERE project_id=%s AND object_id=%s AND seed_row_id=%s",(pid,oid,b.row_id))
+        if cur.rowcount!=1:raise HTTPException(404,"种子关联已不存在")
+    cur.execute("UPDATE labspace.research_objects SET revision=revision+1,updated_at=now() WHERE project_id=%s AND id=%s",(pid,oid))
+    return snapshot(cur,pid,oid,actor,"seed_ref_added" if seed else "seed_ref_removed")

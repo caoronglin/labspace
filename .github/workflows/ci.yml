@@ -132,7 +132,7 @@ jobs:
       - name: Native SQLite and loopback model integration
         env:
           OTEL_SDK_DISABLED: 'true'
-        run: python -m pytest -q deploy/agentscope/tests/test_native_contract.py
+        run: python -m pytest -q deploy/agentscope/tests
 
   training-python:
     name: Training API, storage and lesson regressions
@@ -239,6 +239,7 @@ jobs:
           node e2e/search-workspace-contracts.mjs
           node e2e/research-hub-live.mjs
           node e2e/lab-management-live.mjs
+          node e2e/research-workflow-compute.mjs
           node e2e/daily-paper-flow.mjs
           node e2e/agent-personal-models.mjs
           node e2e/native-diagrams.mjs
