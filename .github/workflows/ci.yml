@@ -72,7 +72,9 @@ jobs:
         working-directory: go-core
         env:
           GOPROXY: 'off'
-        run: go test -run=^$ -bench=. -benchmem -benchtime=500ms ./internal/policy ./internal/preview
+        run: |
+          go test -run=^$ -bench=. -benchmem -benchtime=500ms ./internal/policy ./internal/preview
+          go test -run=^$ -bench=BenchmarkSearchVisible12000 -benchmem -benchtime=200ms ./internal/labfiles
 
   desktop-mygo:
     name: MyGo Desktop Core Tests
