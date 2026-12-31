@@ -93,4 +93,4 @@ def is_admin(db: Session, user: User) -> bool:
 
 
 def can_review(db: Session, user: User) -> bool:
-    return bool(effective_roles(db, user) & TEACHING_ROLES)
+    return bool(set(effective_roles(db, user)) & TEACHING_ROLES)

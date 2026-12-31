@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Flex, Input, Space, Tag, Typography } from 'antd';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { App, Button, Flex, Input, Pagination, Space, Tag, Typography } from 'antd';
 import { AimOutlined } from '@ant-design/icons';
 import type { GJSONFeature, GJSONRecord } from './BioToolsVisualizers';
 import { featureColor, gcPercent, splitSequenceLines } from './plasmidUtils';
 import type { SelectionRange } from './PlasmidMapViewer';
+
+// Bound the number of inline DOM cells and annotations materialised per page.
+const PAGE_BP = 1200;
+const ROW_BP = 60;
 
 interface Props {
   gjson: GJSONRecord;
@@ -19,35 +23,43 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
   const [query, setQuery] = useState('');
   const sequence = gjson.sequence || '';
   const len = sequence.length;
-  const lines = useMemo(() => splitSequenceLines(sequence), [sequence]);
+  const [target, setTarget] = useState({ pos: 1 });
+  const activePos = Math.max(1, Math.min(len, target.pos));
+  const page = Math.floor((activePos - 1) / PAGE_BP) + 1;
+  const offset = (page - 1) * PAGE_BP;
+  const pageEnd = Math.min(len, offset + PAGE_BP);
+  const lines = useMemo(() =>
+    splitSequenceLines(sequence.slice(offset, pageEnd), ROW_BP).map((line) => ({
+      ...line, start: line.start + offset,
+    })), [sequence, offset, pageEnd]);
+  const gc = useMemo(() => gcPercent(sequence), [sequence]);
+  const scrollToPosition = useCallback((pos: number) => setTarget({ pos }), []);
 
   const featureAt = useMemo(() => {
     const map = new Map<number, GJSONFeature>();
     for (const f of gjson.features ?? []) {
-      const start = Math.max(1, Math.min(len, f.start));
-      const end = Math.max(start, Math.min(len, f.end));
+      const start = Math.max(offset + 1, f.start);
+      const end = Math.min(pageEnd, f.end);
       for (let pos = start; pos <= end; pos += 1) {
         if (!map.has(pos)) map.set(pos, f);
       }
     }
     return map;
-  }, [gjson.features, len]);
+  }, [gjson.features, offset, pageEnd]);
 
-  const scrollToPosition = (pos: number) => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const clamped = Math.max(1, Math.min(len, pos));
-    const lineStart = Math.floor((clamped - 1) / 60) * 60 + 1;
+    const lineStart = Math.floor((activePos - 1) / ROW_BP) * ROW_BP + 1;
     const lineEl = container.querySelector(`[data-line-start="${lineStart}"]`) as HTMLElement | null;
     if (!lineEl) return;
     const delta = lineEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTop = Math.max(0, container.scrollTop + delta - 8);
-  };
+  }, [activePos, target, sequence]);
 
   useEffect(() => {
     if (scrollNonce > 0) scrollToPosition(scrollPos);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollNonce]);
+  }, [scrollNonce, scrollPos, scrollToPosition]);
 
   const handleBaseClick = (e: React.MouseEvent<HTMLSpanElement>) => {
     const target = e.target as HTMLElement;
@@ -81,7 +93,7 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
       <Flex justify="space-between" align="center" wrap gap={8} className="bio-wb-seq-toolbar">
         <Space wrap size={6}>
           <Tag variant="filled">{len} bp</Tag>
-          <Tag variant="filled">GC {gcPercent(sequence)}%</Tag>
+          <Tag variant="filled">GC {gc}%</Tag>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             选区 {selection.start}..{selection.end}（{Math.max(0, selection.end - selection.start + 1)} bp）
           </Typography.Text>
@@ -111,9 +123,17 @@ export default function PlasmidSequenceView({ gjson, selection, onSelectRange, s
         <span><i className="bio-wb-seq-base bio-wb-base-T">T</i> 胸腺嘧啶</span>
         <span><i className="bio-wb-seq-base bio-wb-base-G">G</i> 鸟嘌呤</span>
         <span><i className="bio-wb-seq-base bio-wb-base-C">C</i> 胞嘧啶</span>
-        <span>点击碱基选定位点，Shift+点击扩展选区；下划线颜色表示 Feature 所属区间</span>
+        <span>点击碱基选定位点，Shift+点击扩展选区；下划线颜色表示注释区间</span>
       </div>
-      <div className="bio-wb-seq" ref={containerRef}>
+      {len > PAGE_BP && (
+        <Flex wrap gap={8} align="center" justify="space-between" className="bio-wb-seq-pages">
+          <Typography.Text type="secondary" aria-live="polite">当前显示 {offset + 1}–{pageEnd} bp（共 {len} bp）</Typography.Text>
+          <Pagination size="small" simple={{ readOnly: true }} showSizeChanger={false}
+            current={page} pageSize={PAGE_BP} total={len}
+            onChange={(next) => scrollToPosition((next - 1) * PAGE_BP + 1)} />
+        </Flex>
+      )}
+      <div className="bio-wb-seq" ref={containerRef} role="region" aria-label="序列碱基浏览区" tabIndex={0}>
         {lines.map((line) => (
           <div key={line.start} className="bio-wb-seq-line" data-line-start={line.start}>
             <span className="bio-wb-seq-no">{line.start}</span>

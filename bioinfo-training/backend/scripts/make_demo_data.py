@@ -50,6 +50,21 @@ def make_pair(rng: random.Random, count: int, prefix: str, read_len: int = 150,
     return r1, r2
 
 
+def write_demo_reference(fasta_path: str, sequence: str) -> None:
+    # FAI offsets and line widths are measured in bytes, including the newline.
+    header = b">maize_chr1 synthetic teaching fixture; not a B73 reference chromosome\n"
+    width = min(60, len(sequence))
+    if not width:
+        raise ValueError("教学参考序列不能为空")
+    with open(fasta_path, "wb") as fh:
+        fh.write(header)
+        offset = fh.tell()
+        for i in range(0, len(sequence), width):
+            fh.write(sequence[i:i + width].encode("ascii") + b"\n")
+    with open(fasta_path + ".fai", "w", encoding="ascii", newline="\n") as fh:
+        fh.write(f"maize_chr1\t{len(sequence)}\t{offset}\t{width}\t{width + 1}\n")
+
+
 def main() -> None:
     rng = random.Random(SEED)
 
@@ -72,13 +87,7 @@ def main() -> None:
     chr_len = 120000
     chr_seq = random_seq(rng, chr_len)
     fasta_path = os.path.join(ref_dir, "maize_chr1.fa")
-    with open(fasta_path, "w", encoding="utf-8") as fh:
-        fh.write(">maize_chr1 synthetic demo chromosome (B73v5 teaching subset)\n")
-        fh.writelines(chr_seq[i:i + 60] + "\n" for i in range(0, chr_len, 60))
-
-    # 简单的 .fai 索引
-    with open(fasta_path + ".fai", "w", encoding="utf-8") as fh:
-        fh.write(f"maize_chr1\t{chr_len}\t0\t60\t61\n")
+    write_demo_reference(fasta_path, chr_seq)
 
     # ---------------------------------------------------------- 注释
     ann_dir = os.path.join(ROOT, "annotation", "maize-b73-v5")

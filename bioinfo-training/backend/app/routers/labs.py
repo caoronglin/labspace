@@ -14,11 +14,11 @@ from ..models import (
     ROLE_ADMIN,
     ROLE_INSTRUCTOR,
     Assignment,
-    CourseEnrollment,
     Lab,
     User,
 )
-from ..rbac import effective_roles
+from ..learning_access import available_assignments, available_labs
+from ..rbac import TEACHING_ROLES, effective_roles
 from ..security import current_user, require_csrf
 
 router = APIRouter(prefix="/api/v1", tags=["实验与作业"])
@@ -71,6 +71,8 @@ def list_labs(
     user: User = Depends(current_user),
 ) -> dict:
     stmt = select(Lab).where(Lab.status != "archived")
+    if not (set(effective_roles(db, user)) & TEACHING_ROLES):
+        stmt = stmt.where(available_labs(user.id))
     if category:
         stmt = stmt.where(Lab.category == category)
     if course_id:
@@ -84,7 +86,10 @@ def list_labs(
 
 @router.get("/labs/{lab_id}")
 def lab_detail(lab_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict:
-    lab = db.get(Lab, uuid.UUID(lab_id))
+    stmt = select(Lab).where(Lab.id == uuid.UUID(lab_id))
+    if not (set(effective_roles(db, user)) & TEACHING_ROLES):
+        stmt = stmt.where(available_labs(user.id))
+    lab = db.scalar(stmt)
     if lab is None:
         raise HTTPException(status_code=404, detail="实验不存在")
     return _lab_dict(lab)
@@ -147,8 +152,7 @@ def list_assignments(
         stmt = stmt.where(Assignment.lab_id == uuid.UUID(lab_id))
     if ROLE_ADMIN not in roles and ROLE_INSTRUCTOR not in roles:
         # 学生只看到自己已选课程关联的作业
-        enrolled = select(CourseEnrollment.course_id).where(CourseEnrollment.user_id == user.id)
-        stmt = stmt.where(Assignment.course_id.in_(enrolled) | Assignment.course_id.is_(None))
+        stmt = stmt.where(available_assignments(user.id))
     items = db.scalars(stmt.order_by(Assignment.due_at.asc().nullslast())).all()
     return {"items": [_assignment_dict(a) for a in items]}
 

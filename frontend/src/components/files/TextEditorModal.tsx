@@ -5,7 +5,7 @@
  * 别人在这期间改过同一个文件，服务端会返回 409，这里提示"内容已被他人修改"，
  * 让用户自己选"重新加载"还是"覆盖保存"，不做静默覆盖。
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Flex, Input, Modal, Space, Spin, Switch, Typography } from 'antd';
 import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
 import { api, FileContentConflictError, type FileEntry } from '../../services/api';
@@ -26,29 +26,48 @@ const LINE_HEIGHT = 20;
 const FONT_SIZE = 13;
 
 export default function TextEditorModal({ open, entry, onClose, onSaved }: TextEditorModalProps) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [state, setState] = useState<LoadState>('idle');
   const [error, setError] = useState('');
   const [text, setText] = useState('');
+  const [cleanText, setCleanText] = useState('');
   const [etag, setEtag] = useState('');
   const [saving, setSaving] = useState(false);
   /** 冲突信息：覆盖保存时该带的 etag（409 会带上服务端当前版本）。
-   *  服务端没带版本号时传空串，表示无条件覆盖。 */
+   *  没有当前版本时只允许重新加载，不执行无条件覆盖。 */
   const [conflict, setConflict] = useState<{ etagToSend: string } | null>(null);
   const [showLineNumbers, setShowLineNumbers] = useState(true);
-  const gutterRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const loadEpoch = useRef(0);
+  const lineCount = useMemo(() => {
+    let count = 1;
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) count++;
+    return count;
+  }, [text]);
+  const firstLine = Math.min(lineCount, 1 + Math.floor(scrollTop / LINE_HEIGHT));
+  const confirmDiscard = (action: () => void) => {
+    if (saving) return;
+    if (text === cleanText || state !== 'ready') { action(); return; }
+    modal.confirm({title: '放弃尚未保存的修改？', content: '当前输入不会写入文件。',
+      okText: '放弃修改', cancelText: '继续编辑', onOk: action});
+  };
 
   const load = useCallback(async () => {
     if (!entry) return;
+    const epoch = ++loadEpoch.current;
     setState('loading');
     setError('');
     setConflict(null);
     try {
       const res = await api.fileContent(entry.id);
+      if (epoch !== loadEpoch.current) return;
       setText(res.text);
+      setCleanText(res.text);
+      setScrollTop(0);
       setEtag(res.etag);
       setState('ready');
     } catch (e) {
+      if (epoch !== loadEpoch.current) return;
       setError(errText(e));
       setState('error');
     }
@@ -64,10 +83,11 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
       return;
     }
     void load();
+    return () => { ++loadEpoch.current; };
   }, [open, load]);
 
   const save = async (overrideEtag?: string) => {
-    if (!entry) return;
+    if (!entry || saving || !(overrideEtag ?? etag)) return;
     setSaving(true);
     try {
       await api.fileSaveContent(
@@ -83,7 +103,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
       if (e instanceof FileContentConflictError) {
         // 冲突时不覆盖用户的输入：让用户决定重新加载还是用当前内容强制覆盖。
         setConflict({ etagToSend: e.etag ?? '' });
-        message.warning('内容已被他人修改，请选择重新加载或覆盖保存');
+        message.warning(e.etag ? '内容已改变，请重新加载或确认覆盖。' : '当前版本未知，请先重新加载。');
       } else {
         message.error(`保存失败：${errText(e)}`);
       }
@@ -92,23 +112,23 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
     }
   };
 
-  const lineCount = text.split('\n').length;
+
 
   return (
     <Modal
       open={open}
       title={entry ? `在线编辑：${entry.name}` : '在线编辑'}
       width={880}
-      onCancel={onClose}
+      onCancel={() => confirmDiscard(onClose)}
       destroyOnHidden
       footer={
         <Space wrap>
-          <Button onClick={onClose}>关闭</Button>
+          <Button disabled={saving} onClick={() => confirmDiscard(onClose)}>关闭</Button>
           <Button
             icon={<ReloadOutlined />}
-            onClick={() => void load()}
+            onClick={() => confirmDiscard(() => void load())}
             loading={state === 'loading'}
-            disabled={!entry}
+            disabled={!entry || saving}
           >
             重新加载
           </Button>
@@ -116,7 +136,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
             type="primary"
             icon={<SaveOutlined />}
             loading={saving}
-            disabled={state !== 'ready'}
+            disabled={state !== 'ready' || !etag || !!conflict || text === cleanText || saving}
             onClick={() => void save()}
           >
             保存
@@ -140,7 +160,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
               description="你打开后该文件被其他人改过。重新加载会丢弃当前输入；覆盖保存会用你的内容替换服务器上的版本。"
               action={
                 <Space wrap>
-                  <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+                  <Button size="small" icon={<ReloadOutlined />} onClick={() => confirmDiscard(() => void load())}>
                     重新加载
                   </Button>
                   <Button
@@ -149,6 +169,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
                     danger
                     icon={<SaveOutlined />}
                     loading={saving}
+                    disabled={!conflict.etagToSend}
                     onClick={() => void save(conflict.etagToSend)}
                   >
                     覆盖保存
@@ -174,7 +195,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
           <Flex align="stretch" gap={8} style={{ border: '1px solid var(--ant-color-border-secondary)', borderRadius: 6, padding: 8 }}>
             {showLineNumbers ? (
               <div
-                ref={gutterRef}
+
                 aria-hidden="true"
                 style={{
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -185,16 +206,20 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
                   paddingRight: 8,
                   overflow: 'hidden',
                   userSelect: 'none',
-                  minWidth: 32,
+                  minWidth: Math.max(32, String(lineCount).length * 9),
+                  position: 'relative',
                 }}
               >
-                {Array.from({ length: lineCount }, (_, i) => (
-                  <div key={i}>{i + 1}</div>
-                ))}
+                <div style={{position: 'absolute', right: 8, top: 4 - (scrollTop % LINE_HEIGHT)}}>
+                  {Array.from({ length: Math.min(33, lineCount - firstLine + 1) }, (_, i) => (
+                    <div key={i}>{firstLine + i}</div>
+                  ))}
+                </div>
               </div>
             ) : null}
             <Input.TextArea
               value={text}
+              readOnly={saving}
               onChange={(e) => setText(e.target.value)}
               aria-label="文件内容"
               autoSize={{ minRows: 20, maxRows: 30 }}
@@ -212,7 +237,7 @@ export default function TextEditorModal({ open, entry, onClose, onSaved }: TextE
               }}
               onScroll={(e) => {
                 // 行号栏与正文同步滚动，避免长文件时行号对不上。
-                if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                setScrollTop(e.currentTarget.scrollTop);
               }}
             />
           </Flex>

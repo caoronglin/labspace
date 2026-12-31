@@ -1,0 +1,47 @@
+// Local built portal + deterministic API fixtures. No credentials or live files.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+const base=process.env.LAB_PREVIEW_BASE || 'http://127.0.0.1:4487';
+if (!['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname)) throw Error('local preview only');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN || undefined});
+try {
+ const page=await browser.newPage();
+ const file={id:'fixture',source:'public',path:'report.txt',name:'report.txt',dir:false,canEditText:true,size:50000,created:'2026-12-01T00:00:00Z',modified:'2026-12-01T00:00:00Z'};
+ const requests=[];
+ page.setDefaultTimeout(10000);
+ await page.route('**/api/**',async route=>{
+   const path=new URL(route.request().url()).pathname;
+   let payload={}; let status=200;
+   if(path==='/api/me') payload={authenticated:true,id:'test',name:'本地验证',roles:['lab-student'],permissions:[],e2e:true};
+   else if(path==='/api/files/sources') payload={sources:[{id:'public',label:'测试文件',listable:true,writable:true,writePaths:[''],downloadPaths:['']}]};
+   else if(path==='/api/files') payload={source:'public',entries:[file],dirs:[''],count:1,usage:{}};
+   else if(path.endsWith('/fixture/content')) {
+     if(route.request().method()==='GET') payload={text:'line\n'.repeat(12000),etag:'v1'};
+     else {requests.push(route.request().postDataJSON()); status=409;payload={error:'内容已改变'};}
+   } else {status=503;payload={detail:'无关测试服务未启用'};}
+   await route.fulfill({status,json:payload});
+ });
+ await page.goto(base+'/files?source=public&view=list', {waitUntil:'domcontentloaded'});
+ await page.getByText('report.txt',{exact:true}).first().waitFor();
+ await page.getByRole('button',{name:'更多操作'}).first().click();
+ await page.getByText('在线编辑',{exact:true}).click();
+ const input=page.getByRole('textbox',{name:'文件内容'});
+ await input.waitFor();
+ assert.equal(await input.inputValue(),'line\n'.repeat(12000));
+ assert.ok(await page.getByRole('dialog').locator('[aria-hidden=true] div').count()<100);
+ await input.fill('changed in browser');
+ await page.getByRole('button',{name:/^关\s*闭$/}).last().click();
+ await page.getByRole('button',{name:'继续编辑'}).click();
+ assert.equal(await input.inputValue(),'changed in browser');
+ await page.getByRole('dialog').locator('button').filter({hasText:/^保\s*存$/}).click();
+ const overwrite=page.getByRole('button',{name:'覆盖保存'});
+ await overwrite.waitFor(); assert.ok(await overwrite.isDisabled());
+ assert.deepEqual(requests,[{text:'changed in browser',etag:'v1'}]);
+ file.canEditText=false;
+ await page.reload();
+ await page.getByText('report.txt',{exact:true}).first().waitFor();
+ await page.getByRole('button',{name:'更多操作'}).first().click();
+ await page.getByRole('menu').last().waitFor();
+ assert.equal(await page.getByText('在线编辑',{exact:true}).count(),0);
+ console.log('Files page: 12001 lines, bounded gutter, cancel/discard dialog and ETag conflict guard passed');
+} finally {await browser.close()}

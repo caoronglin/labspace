@@ -74,6 +74,8 @@ type Entry struct {
 	Name   string `json:"name"`
 	Dir    bool   `json:"dir"`
 	Size   int64  `json:"size"`
+	// Computed on the returned copy only, never cached across identities.
+	CanEditText bool `json:"canEditText,omitempty"`
 	// DirSize 是目录下所有文件字节数之和（目录自身 Size 恒为 0）。
 	// 在列出时按当前快照计算，供列表直接显示，不必再让前端逐个请求。
 	DirSize  int64  `json:"dirSize,omitempty"`
@@ -304,6 +306,8 @@ type Registry struct {
 	entries map[string]Entry
 	// trMu 只保护回收站清单的读改写；顺序必须是 trMu -> mu，见 trash.go。
 	trMu sync.Mutex
+	// Serializes the ETag compare-and-replace of online editors in this process.
+	editLocks [64]sync.Mutex
 }
 
 // New builds a registry rooted at the lab data directory (default /srv/lab).
@@ -377,7 +381,7 @@ func (r *Registry) Scan() error {
 				ID: entryID(src.ID, rel), Source: src.ID, Path: filepath.ToSlash(rel),
 				Name: d.Name(), Dir: d.IsDir(), Size: size,
 				Modified: actual, actualModified: actual,
-				Created:  createdOf(births, p, info),
+				Created: createdOf(births, p, info),
 			}
 			normalizeTimes(&e)
 			entries[e.ID] = e
@@ -672,6 +676,7 @@ func (r *Registry) Visible(identity Identity, source string) []Entry {
 			continue
 		}
 		if r.can(identity, e, "read") {
+			e.CanEditText = !e.Dir && e.Size <= MaxEditBytes && Editable(e.Name) && r.can(identity, e, "modify")
 			out = append(out, e)
 		}
 	}

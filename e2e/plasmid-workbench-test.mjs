@@ -112,7 +112,7 @@ try {
     lines: document.querySelectorAll('.bio-wb-seq-line').length,
     bases: document.querySelectorAll('.bio-wb-seq-bases .bio-wb-seq-base').length,
   }));
-  record('序列视图渲染多行碱基', seqInfo.lines === 45 && seqInfo.bases > 2600, JSON.stringify(seqInfo));
+  record('序列视图按页渲染 1200 个碱基', seqInfo.lines === 20 && seqInfo.bases === 1200, JSON.stringify(seqInfo));
   await page.locator('.bio-wb-seq-base[data-pos="150"]').first().click();
   await page.waitForTimeout(200);
   record('点击序列碱基更新选区', JSON.stringify(await selValues()) === JSON.stringify(['150', '150']));
@@ -126,7 +126,10 @@ try {
   await page.waitForTimeout(150);
   await page.getByRole('button', { name: '在序列中查看' }).click();
   await page.waitForTimeout(350);
-  record('Feature 可定位到序列视图', (await page.evaluate(() => document.querySelector('.bio-wb-seq')?.scrollTop ?? 0)) > 0);
+  record('Feature 可定位到序列视图', await page.locator('.bio-wb-seq [data-pos="836"]').evaluate(el => {
+    const row = el.getBoundingClientRect(), panel = el.closest('.bio-wb-seq').getBoundingClientRect();
+    return row.top >= panel.top - 1 && row.bottom <= panel.bottom + 1;
+  }));
   await page.screenshot({ path: `${SHOTS}/plasmid-workbench-seq-1440.png` });
 
   // 酶切筛选、点击填入与模拟

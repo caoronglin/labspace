@@ -25,6 +25,7 @@ from ..models import (
     User,
     Workspace,
 )
+from ..learning_access import available_assignments
 from ..rbac import effective_roles
 from ..security import current_user
 from ..terminal import manager
@@ -92,20 +93,14 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user))
     avg_progress = _average_course_progress(enrollments)
 
     pending = []
-    for assignment in db.scalars(
-        select(Assignment).where(Assignment.status == "published")
-    ).all():
+    pending_stmt = select(Assignment).where(Assignment.status == "published")
+    if not teaching:
+        pending_stmt = pending_stmt.where(available_assignments(user.id))
+    submitted = select(Submission.id).where(
+        Submission.assignment_id == Assignment.id, Submission.user_id == user.id,
+    ).exists()
+    for assignment in db.scalars(pending_stmt.where(~submitted)).all():
         if assignment.course_id and assignment.course_id not in course_ids:
-            continue
-        submitted = db.scalar(
-            select(func.count())
-            .select_from(Submission)
-            .where(
-                Submission.assignment_id == assignment.id,
-                Submission.user_id == user.id,
-            )
-        ) or 0
-        if submitted:
             continue
         pending.append(
             {

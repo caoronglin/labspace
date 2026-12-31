@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..learning_access import available_assignments, available_course_ids, enrolled_ids
 from ..models import (
     Assignment,
     Course,
@@ -88,7 +89,6 @@ def list_courses(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> dict:
-    roles = effective_roles(db, user)
     stmt = select(Course)
     if category:
         stmt = stmt.where(Course.category == category)
@@ -96,14 +96,9 @@ def list_courses(
         like = f"%{keyword}%"
         stmt = stmt.where(Course.title.ilike(like) | Course.code.ilike(like))
     if mine:
-        enrolled = select(CourseEnrollment.course_id).where(CourseEnrollment.user_id == user.id)
-        stmt = stmt.where(Course.id.in_(enrolled))
-    elif ROLE_STUDENT in roles and ROLE_INSTRUCTOR not in roles and ROLE_ADMIN not in roles:
-        # 学生只能看到公开课程或自己已选课程
-        enrolled = select(CourseEnrollment.course_id).where(CourseEnrollment.user_id == user.id)
-        stmt = stmt.where((Course.is_public.is_(True)) | (Course.id.in_(enrolled)))
+        stmt = stmt.where(Course.id.in_(enrolled_ids(user.id)))
     if not _teaching_roles(db, user):
-        stmt = stmt.where(Course.status == "published")
+        stmt = stmt.where(Course.id.in_(available_course_ids(user.id)))
     courses = db.scalars(stmt.order_by(Course.created_at.desc())).all()
     return {"items": [_course_dict(c, db, user) for c in courses]}
 
@@ -279,9 +274,10 @@ def course_detail(
     course = db.get(Course, uuid.UUID(course_id))
     if course is None:
         raise HTTPException(status_code=404, detail="课程不存在")
-    data = _course_dict(course, db, user)
-    if course.status == "draft" and not _teaching_roles(db, user):
+    teaching_roles = _teaching_roles(db, user)
+    if not teaching_roles and not db.scalar(available_course_ids(user.id).where(Course.id == course.id)):
         raise HTTPException(status_code=404, detail="课程不存在")
+    data = _course_dict(course, db, user)
     modules = db.scalars(
         select(CourseModule).where(CourseModule.course_id == course.id).order_by(CourseModule.position)
     ).all()
@@ -295,10 +291,9 @@ def course_detail(
     ).all()
     progress_map = {str(row.entity_id): row for row in progress_rows}
     data["readiness"] = _course_readiness(course, modules, lessons)
-    teaching_roles = _teaching_roles(db, user)
     assignment_stmt = select(Assignment).where(Assignment.course_id == course.id)
     if not teaching_roles:
-        assignment_stmt = assignment_stmt.where(Assignment.status == "published")
+        assignment_stmt = assignment_stmt.where(available_assignments(user.id))
     data["assignments"] = [
         {
             "id": str(item.id),
@@ -515,6 +510,8 @@ def enroll(
         )
     )
     if existing is None:
+        if not course.is_public and not _teaching_roles(db, user):
+            raise HTTPException(status_code=404, detail="课程不存在")
         db.add(CourseEnrollment(course_id=course.id, user_id=user.id))
         db.commit()
     return {"ok": True, "courseId": str(course.id)}

@@ -68,6 +68,7 @@ export default function Files() {
         }}
       />
       <TextEditorModal
+        key={textEditTarget?.id ?? 'closed'}
         open={Boolean(textEditTarget)}
         entry={textEditTarget}
         onClose={() => setTextEditTarget(null)}

@@ -8,7 +8,7 @@ category: genome
 summary: 为 FASTA 参考序列建立 .fai 索引，使用 samtools faidx 随机提取
   指定区间并查看序列统计。
 introduction: |
-  本实操以演示参考基因组 maize-b73-v5（教学子集，1 条染色体）为目标：
+  本实操以maize-b73-v5 目录中的合成教学序列（不是 B73 真实染色体）为目标：
   1. 观察 FASTA 与既有 .fai 索引文件的结构；
   2. 用 samtools faidx 重新生成索引，理解索引的「偏移-长度-行宽」三要素；
   3. 用 samtools faidx 区间取序列、统计序列长度与 GC 含量，
@@ -19,7 +19,7 @@ objectives:
   - 说明 .fai 索引每列的含义以及为什么需要它
   - 能用 samtools faidx 为 FASTA 建立索引并验证
   - 能用 samtools faidx 抽取指定染色体区间序列
-  - 能用 samtools stats 统计序列长度与 GC 含量
+  - 能用 awk 汇总 FASTA 的长度与 GC 含量，并区别序列统计与比对统计
 background: |
   随机访问 FASTA 需要偏移索引，否则每次读取都必须顺序扫描整个文件。
   samtools faidx 生成的 .fai 索引是 BAI/CSI 体系之外最常见的轻量方案，
@@ -36,7 +36,7 @@ steps:
     description: |
       对比 FASTA 正文与 .fai 的行结构，确认序列名与长度一致。
     expected_output: |
-      .fai 含一行 maize_chr1 120000 0 60 61。
+      索引含一行 maize_chr1、120000、正的首碱基字节偏移、60、61；第三列不是坐标 0。
   - id: build-index
     title: 重建 faidx 索引
     command: |
@@ -52,21 +52,21 @@ steps:
   - id: fetch-region
     title: 区间抽取与序列统计
     command: |
-      samtools faidx results/maize_chr1.fa maize_chr1:1-1000 \
-        | grep -v '>' | tr -d '\n' | wc -c
+      samtools faidx results/maize_chr1.fa maize_chr1:1-1000 > results/interval.fa
+      awk '!/^>/ {n+=length($0)} END {print "maize_chr1:1-1000", n, "bp"; exit(n!=1000)}' results/interval.fa > results/index-check.txt
+      cat results/index-check.txt
     description: |
       用 faidx 抽取区间并统计实际取到的碱基数，验证索引偏移是否正确。
     expected_output: 抽取出 1000 bp 序列，碱基计数为 1000。
   - id: check-stats
     title: 序列整体统计
     command: |
-      samtools stats results/maize_chr1.fa | grep -E "^SN"
+      awk '!/^>/ {s=toupper($0); n+=length(s); gc+=gsub(/[GC]/,"",s)} END {if (!n) exit 1; printf "length=%d bp, GC=%.2f%%\n", n, 100*gc/n}' results/maize_chr1.fa
     description: |
-      使用 samtools stats 查看序列条数、总长度与平均长度等摘要指标。
-    expected_output: 输出 SN 开头摘要行，包含 total sequences 与 total length。
+      按非标题行累计长度与 G/C 碱基数。samtools stats 读取比对记录，不用于统计 FASTA。
+    expected_output: 输出 length=120000 bp 和实际 GC 百分比。
 expected_output: |
-  results/maize_chr1.fa 与 results/maize_chr1.fa.fai 两个文件，
-  索引可正常完成区间取序列。
+  提交 results/maize_chr1.fa.fai 与 results/index-check.txt。后者写明区间与实际碱基数。
 validation_criteria:
   - 存在 results/maize_chr1.fa.fai 且包含 maize_chr1 记录
   - 索引中的序列长度与 FASTA 实际长度一致

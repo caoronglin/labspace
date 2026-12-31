@@ -619,6 +619,20 @@ func TestFileContentRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected content payload: %+v", first)
 	}
 
+	// A missing version cannot silently write, and a missing text value does not mean truncate.
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"text":"unversioned"}`, 409},
+		{`{"etag":"` + first.ETag + `"}`, 400},
+	} {
+		res := fileMutate(t, s, "PUT", "/v1/files/"+id+"/content", token, tc.body)
+		if res.Code != tc.code {
+			t.Fatalf("incomplete request: got %d want %d", res.Code, tc.code)
+		}
+	}
+
 	body, err := json.Marshal(map[string]string{"text": "# notes\nupdated\n", "etag": first.ETag})
 	if err != nil {
 		t.Fatal(err)

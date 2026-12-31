@@ -99,9 +99,12 @@ def _validate_fai(label: str, path: Path) -> list[Check]:
         if not line.strip():
             continue
         cols = line.split("\t")
-        if len(cols) != 5 or not cols[0].strip() or not cols[1].isdigit() or not cols[2].isdigit():
+        if (len(cols) != 5 or not cols[0].strip() or
+                not all(value.isascii() and value.isdigit() and len(value) <= 20 for value in cols[1:]) or
+                int(cols[1]) <= 0 or int(cols[2]) <= 0 or
+                not 0 < int(cols[3]) <= int(cols[1]) or int(cols[4]) < int(cols[3])):
             ok = False
-            detail = f"第 {idx} 行应为 5 列（名称、长度、偏移、行宽、行高）"
+            detail = f"第 {idx} 行应为 5 列（名称、长度、首碱基字节偏移、每行碱基数、每行字节数），数值需相符"
             break
     checks.append(Check(f"{label} 索引格式", ok, detail or "5 列 .fai 格式正确"))
     return checks

@@ -3538,3 +3538,12 @@ html[data-theme='dark'],
     align-items: flex-start;
   }
 }
+
+/* Keep the sequence viewport inside the active tab even on narrow handsets. */
+.bio-wb-seq-view, .bio-wb-seq-pages, .bio-wb-seq-bases { min-inline-size: 0; }
+.bio-wb-seq-pages { margin-block: 8px; }
+@media (max-width: 576px) {
+  .bio-wb-seq { padding-inline: 6px; }
+  .bio-wb-seq-line { gap: 6px; }
+  .bio-wb-seq-no { width: 7ch; }
+}
