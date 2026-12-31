@@ -32,7 +32,7 @@ def test_submit_order_and_owner_only_download(monkeypatch):
         recorded.append((section,tool,files,json.loads(settings)))
         return {"jobId":"fixture-merge","status":"queued"}
     async def status(job):
-        return {"jobId":job,"status":"completed","result":{"downloadUrl":"/api/v1/files/fixture.pdf"}}
+        return {"jobId":job,"status":"completed","result":{"downloadUrl":"/api/v1/files/fixture.pdf","metadata":{"url":"/api/v1/files/not-a-result.pdf"}}}
     async def download(url):
         return b"fixture PDF","merged.pdf"
     monkeypatch.setattr(snapotter,"get_tool_catalog",catalogue)
@@ -60,6 +60,7 @@ def test_submit_order_and_owner_only_download(monkeypatch):
     assert client.get(dl).status_code==404
     assert client.get(path).status_code==200
     assert client.get(dl).content==b"fixture PDF"
+    assert client.get("/api/snapotter/download?url=/api/v1/files/not-a-result.pdf").status_code==404
     user["sub"]="fixture-B"
     assert client.get(path).status_code==404
     assert client.get(dl).status_code==404

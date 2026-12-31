@@ -82,7 +82,10 @@ try{
     console.log(phase,width,name,JSON.stringify(metric),errors);
     if(phase==='after'&&process.env.AUDIT_INTERACTIONS!=='0'&&(width===1845||width===390)){
       if(name==='plot'){
-        await page.getByRole('img',{name:'折线趋势预览'}).waitFor();
+        const svg=page.getByRole('img',{name:'折线趋势预览'});await svg.waitFor();
+        await svg.scrollIntoViewIfNeeded();
+        await page.waitForFunction(()=>{const svg=document.querySelector('.d509-native-plot svg');const bounds=svg?.getBoundingClientRect();return bounds&&bounds.width>0&&Math.abs(svg.viewBox.baseVal.width-bounds.width)<25;});
+        await page.screenshot({path:`${output}/${phase}-plot-preview-${width}.png`});
         await page.getByLabel('图表标题',{exact:true}).fill('保留未提交科研标题');
         await page.getByRole('button',{name:'工作区首页'}).click();
         await page.locator('.d509-home-task').filter({hasText:'文件空间'}).click();
@@ -111,7 +114,9 @@ try{
         await page.getByRole('button',{name:'四周 +128px'}).click();
         await run.click();
         await page.getByText('处理完成',{exact:true}).waitFor({timeout:20000});
-        assert.ok(uploads[0].body.includes('"extendTop":128')&&uploads[0].body.includes('"extendRight":128')&&!uploads[0].body.includes('"prompt"'));
+        await page.getByText('处理完成',{exact:true}).scrollIntoViewIfNeeded();
+        await page.screenshot({path:`${output}/${phase}-workshop-result-${width}.png`});
+        assert.ok(uploads[0].body.includes('"extendTop":128')&&uploads[0].body.includes('"extendRight":128')&&uploads[0].body.includes('"quality":95')&&!uploads[0].body.includes('"prompt"'));
         assert.match(await page.getByRole('link',{name:'下载结果'}).getAttribute('href'),/api\/snapotter\/download/);
         if(width===390)await page.getByRole('button',{name:/选择处理工具/}).click();
         await page.getByLabel('搜索文件工坊工具').fill('合并 PDF');
@@ -160,7 +165,10 @@ try{
           await page.getByRole('tablist',{name:'已打开的工作区'}).getByRole('tab',{name:'文件空间'}).click();
           await page.waitForURL(u=>u.searchParams.get('source')==='public'&&u.searchParams.get('view')===view,{timeout:10000});
         }
-        console.log('file source and view retained',width);
+        await page.getByRole('button',{name:'工作区首页'}).click();
+        await page.locator('[data-workspace-active="true"] .d509-home-task').filter({hasText:'文件空间'}).click();
+        await page.waitForURL(u=>u.searchParams.get('source')==='public'&&u.searchParams.get('view')==='grid',{timeout:10000});
+        console.log('file source and view retained across tab and home entry',width);
       }
       assert.deepEqual(errors,[],name+' interactions '+width);
     }

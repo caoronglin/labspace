@@ -63,6 +63,11 @@ function Field({field,path=[]}:{field:WorkshopField;path?:string[]}){
  return <Form.Item name={name} label={field.label} valuePropName={field.type==='boolean'?'checked':'value'} rules={field.required&&path.length===0?[{required:true,message:'请填写'+field.label}]:undefined} extra={field.help||undefined} style={{marginBottom:12}}>{control}</Form.Item>;
 }
 
+function ExpandPreview({form}:{form:ReturnType<typeof Form.useForm>[0]}){
+ const top=Form.useWatch('extendTop',{form,preserve:true}),left=Form.useWatch('extendLeft',{form,preserve:true}),right=Form.useWatch('extendRight',{form,preserve:true}),bottom=Form.useWatch('extendBottom',{form,preserve:true});
+ return <div className="d509-expand-preview" aria-label="扩图设置概览"><small>上 {top??0} px</small><span>左 {left??0} px</span><strong>原图</strong><span>右 {right??0} px</span><small>下 {bottom??0} px</small></div>;
+}
+
 export default function SnapOtter(){
  const {message}=App.useApp(),{me}=useAuth(),account=me?.id||me?.email||'';
  const [params,setParams]=useSearchParams(),screens=Grid.useBreakpoint();
@@ -70,7 +75,7 @@ export default function SnapOtter(){
  const [key,setKey]=useState(initial),[section,setSection]=useState(params.get('section')||'image'),[task,setTask]=useState('全部任务'),[search,setSearch]=useState(''),[page,setPage]=useState(1);
  const [favorite,setFavorite]=useState<string[]>(()=>prefs(account,'favorite')),[recent,setRecent]=useState<string[]>(()=>prefs(account,'recent'));
  const [files,setFiles]=useState<File[]>([]),[storageOpen,setStorageOpen]=useState(false),[catalogOpen,setCatalogOpen]=useState(false),[running,setRunning]=useState(false),[result,setResult]=useState<Record<string,unknown>|null>(null),[error,setError]=useState(''),[raw,setRaw]=useState(''),[advanced,setAdvanced]=useState(false),[showTech,setShowTech]=useState(false);
- const [form]=Form.useForm(),values=Form.useWatch([], {form,preserve:true})||{};
+ const [form]=Form.useForm(),mode=Form.useWatch('mode',{form,preserve:true});
  const known=useRef(''),drafts=useRef(new Map<string,{values:Record<string,unknown>;files:File[];result:Record<string,unknown>|null;raw:string}>());
  const catalog=useQuery({queryKey:['so-tools'],queryFn:()=>request<{tools:SoTool[]}>('/api/snapotter/tools'),staleTime:600000,retry:false});
  const health=useQuery({queryKey:['so-status'],queryFn:()=>request<SoStatus>('/api/snapotter/status'),staleTime:60000,retry:false});
@@ -130,7 +135,7 @@ export default function SnapOtter(){
   }catch(e){setError(e instanceof Error?e.message:'处理失败')}
   finally{setRunning(false)}
  };
- const visibleFields=fields.filter(f=>!((values.mode==='quality'&&f.name==='targetSizeKb')||(values.mode==='targetSize'&&f.name==='quality')));
+ const visibleFields=fields.filter(f=>!((mode==='quality'&&f.name==='targetSizeKb')||(mode==='targetSize'&&f.name==='quality')));
  const basics=visibleFields.filter(f=>!f.advanced),extras=visibleFields.filter(f=>f.advanced);
  const fileBytes=files.reduce((sum,f)=>sum+f.size,0),links=resultLinks(displayed),text=resultText(displayed);
  const [previewUrl,setPreviewUrl]=useState('');
@@ -167,7 +172,7 @@ export default function SnapOtter(){
          {active.id==='resize'&&<Flex gap={5} wrap style={{marginBottom:12}}><Button size="small" onClick={()=>form.setFieldsValue({percentage:50,width:undefined,height:undefined})}>缩为 50%</Button><Button size="small" onClick={()=>form.setFieldsValue({percentage:undefined,width:1024,height:undefined})}>宽 1024px</Button></Flex>}
          {active.id==='compress'&&<Flex gap={5} wrap style={{marginBottom:12}}>{[60,80,95].map(n=><Button size="small" key={n} onClick={()=>form.setFieldsValue({mode:'quality',quality:n,targetSizeKb:undefined})}>质量 {n}</Button>)}</Flex>}
          {basics.length?<div className="d509-workshop-fields">{basics.map(f=><Field key={f.name} field={f}/>)}</div>:<Typography.Text type="secondary">{fields.length?'默认设置即可运行，也可展开高级选项。':'此工具无需额外参数。'}</Typography.Text>}
-         {extras.length>0&&<Collapse activeKey={advanced?['advanced']:[]} onChange={keys=>setAdvanced(keys.includes('advanced'))} items={[{key:'advanced',label:`高级设置（${extras.length} 项）`,forceRender:true,children:<div className="d509-workshop-fields">{extras.map(f=><Field key={f.name} field={f}/>)}</div>}]}/>}
+         {extras.length>0&&<Collapse activeKey={advanced?['advanced']:[]} onChange={keys=>setAdvanced(keys.includes('advanced'))} items={[{key:'advanced',label:`高级设置（${extras.length} 项）`,children:<div className="d509-workshop-fields">{extras.map(f=><Field key={f.name} field={f}/>)}</div>}]}/>}
          {active.settingsHint&&<Collapse ghost activeKey={showTech?['tech']:[]} onChange={keys=>setShowTech(keys.includes('tech'))} items={[{key:'tech',label:'接口参数说明（开发者）',children:<Flex vertical gap={8}><Typography.Text type="secondary">仅特殊工作流需要，下列为上游原始接口约定。未知参数不会自动写入。</Typography.Text><pre className="d509-workshop-technical">{active.settingsHint}</pre><Input.TextArea value={raw} onChange={e=>setRaw(e.target.value)} placeholder="额外 JSON 对象（可选）" rows={3}/></Flex>}]}/>}
        </Form>
        {error&&<Alert type="error" showIcon title="请检查输入或处理状态" description={error} style={{marginTop:8}}/>}
@@ -177,7 +182,7 @@ export default function SnapOtter(){
      <div className="d509-workshop-output">
       <Card size="small" title="输入预览">
        {previewUrl?<img src={previewUrl} alt="待处理原始图片" className="d509-workshop-preview"/>:files.length?<Flex vertical gap={6}>{files.map((f,i)=><Typography.Text key={i} ellipsis={{tooltip:f.name}}>{f.name} · {formatSize(f.size)}</Typography.Text>)}</Flex>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="添加文件后显示原始内容或文件信息"/>}
-       {active.id==='ai-canvas-expand'&&<div className="d509-expand-preview" aria-label="扩图设置概览"><small>上 {values.extendTop??0} px</small><span>左 {values.extendLeft??0} px</span><strong>原图</strong><span>右 {values.extendRight??0} px</span><small>下 {values.extendBottom??0} px</small></div>}
+       {active.id==='ai-canvas-expand'&&<ExpandPreview form={form}/>}
       </Card>
       <Card size="small" title="4 · 处理结果">
        {processing?<Flex vertical gap={10} align="center" style={{padding:26}}><Spin/><Typography.Text>服务正在处理文件，请稍候。</Typography.Text></Flex>:job.isError?<Alert type="warning" title="任务状态暂时无法获取" action={<Button onClick={()=>void job.refetch()}>重新查询</Button>}/>:isFailed(displayed)?<Alert type="error" title="处理未完成" description="服务返回失败状态，未生成可用结果。"/>:isDone(displayed)?<Flex vertical gap={10}><Alert type="success" title="处理完成" showIcon/>{links.map((result,i)=><Button key={result.url} type={i===0?'primary':'default'} icon={<DownloadOutlined/>} href={'/api/snapotter/download?url='+encodeURIComponent(result.url)}>{links.length===1?'下载结果':result.name||'下载结果 '+(i+1)}</Button>)}{text&&<Input.TextArea value={text} readOnly autoSize={{minRows:3,maxRows:12}}/>}{!links.length&&!text&&<Typography.Text type="secondary">任务已完成但服务未提供可下载文件。</Typography.Text>}{typeof displayed?.originalSize==='number'&&<Tag>原始 {formatSize(displayed.originalSize)}</Tag>}{typeof displayed?.processedSize==='number'&&<Tag>输出 {formatSize(displayed.processedSize)}</Tag>}<Button onClick={()=>{setFiles([]);setResult(null);setError('')}}>再处理一份</Button></Flex>:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="处理结果会显示在这里。"/>}

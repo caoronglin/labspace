@@ -74,7 +74,7 @@ def _remember_results(result:dict[str,Any],user:dict[str,Any])->None:
                         existing=_SNAPOTTER_RESULT_OWNERS.get(path)
                         if not existing or existing==owner:_SNAPOTTER_RESULT_OWNERS[path]=owner
                     except ValueError:pass
-                elif isinstance(item,(list,dict)):visit(item,depth+1)
+                elif key in {"result","outputs","files","output"} and isinstance(item,(list,dict)):visit(item,depth+1)
     visit(result)
 
 @router.get("/api/snapotter/status")

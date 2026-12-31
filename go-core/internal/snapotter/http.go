@@ -73,8 +73,9 @@ func (h *Handler) remember(owner string, result map[string]any) {
 							}
 						}
 					}
+				case "result", "output", "outputs", "files":
+					visit(item, depth+1)
 				}
-				visit(item, depth+1)
 			}
 		case []any:
 			for i, item := range row {

@@ -1,7 +1,7 @@
 import {Activity,Suspense,useCallback,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {App,Button,Flex,Tooltip} from 'antd';
 import {CloseOutlined,HomeOutlined,PlusOutlined} from '@ant-design/icons';
-import {useLocation,useNavigate,type Location} from 'react-router-dom';
+import {useLocation,useNavigate,useNavigationType,type Location} from 'react-router-dom';
 import {navLabel} from './navigation';
 import {updateWorkspaceTabs,workspaceHref,workspaceKey,type WorkspaceTab} from './workspaceTabs';
 
@@ -10,9 +10,16 @@ export function useWorkspacePanels(){
   const location=useLocation(),navigate=useNavigate(),{modal}=App.useApp();
   const [tabs,setTabs]=useState<WorkspaceTab[]>(()=>[{key:workspaceKey(location),location}]);
   const activeKey=workspaceKey(location);
+  const navigationType=useNavigationType();
   const previous=useRef(activeKey);
+  const stored=tabs.find(t=>t.key===activeKey);
+  // A plain link from the home/task directory should reopen a workspace at
+  // its last location, not reset a user's directory/filter. Explicit query
+  // targets and browser history are intentional navigation and still win.
+  const restore=navigationType==='PUSH'&&previous.current!==activeKey&&!location.search&&!location.hash&&stored?.location.pathname===location.pathname&&Boolean(stored.location.search||stored.location.hash)?stored.location:undefined;
   const closing=useRef(false);
   useLayoutEffect(()=>{
+    if(restore){navigate(workspaceHref(restore),{replace:true});return;}
     const found=tabs.some(t=>t.key===activeKey);
     if(!found&&tabs.length>=MAX_TABS){
       const target=workspaceHref(location);
@@ -27,8 +34,8 @@ export function useWorkspacePanels(){
     }
     previous.current=activeKey;
     setTabs(v=>updateWorkspaceTabs(v,location));
-  },[location,activeKey,tabs.length,navigate,modal]);
-  const current=updateWorkspaceTabs(tabs,location);
+  },[location,activeKey,tabs.length,navigate,modal,restore]);
+  const current=updateWorkspaceTabs(tabs,restore??location);
   const currentRef=useRef(current);
   currentRef.current=current;
   const open=useCallback((href:string)=>{
