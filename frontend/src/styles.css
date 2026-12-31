@@ -3611,3 +3611,12 @@ html[data-wallpaper='true'] .ant-card {background:var(--d509-surface);}
 
 .d509-data-view-scroll{display:flex;flex:1 1 100%;min-width:0;gap:8px;overflow-x:auto;padding:4px 2px 8px;}
 .d509-data-view-scroll > button{flex-shrink:0;}
+
+/* Native workflow editor: the diagram viewport, not the document, scrolls. */
+.d509-diagram-layout{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:12px;min-width:0;flex:1;min-height:0}
+.d509-diagram-viewport{max-width:100%;min-width:0}
+.d509-diagram-inspector{min-width:0;align-self:start}
+.d509-diagram-mobile-edit.ant-btn{display:none}
+.d509-diagram-inspector label{display:flex;flex-direction:column;gap:5px}
+.d509-diagram-inspector .ant-input-number{width:94px}
+@media(max-width:900px){.d509-diagram-mobile-edit.ant-btn{display:inline-flex}.d509-diagram-layout{grid-template-columns:minmax(0,1fr)}.d509-diagram-viewport{height:clamp(320px,45dvh,560px)}}

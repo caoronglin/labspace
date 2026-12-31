@@ -8,6 +8,7 @@
 | 多维表格 | `backend/app/datatable`、`frontend/src/pages/datatable`、dt_* 表 | PostgreSQL、AntD Table/日期/表单基础控件 | Baserow 外部业务引擎已替代；五视图、筛选、排序、权限、分页由本仓库实现。 |
 | 质粒与序列 | `backend/app/biotools.py`、`frontend/src/components/bio`、原生 SVG/视图与序列工作流 | Biopython、scikit-bio、公共生物学数据、Primer3 | 质粒工作台借鉴 tg-oss 的工作流方法，自研状态与交互；格式解析与已验证科学算法依然使用可靠基础库。没有把 tg-oss 编辑器嵌进门户。 |
 | 基因组浏览 | `go-core/internal/labfiles` 原生 FASTA 索引与窗口读取，统一 /genome-browser | JBrowse 兼容模式；复杂注释、BAM/VCF/BigWig 等成熟轨道能力 | 公共/个人参考选择、原生序列视图和跨模块联动优先。复杂轨道先保兼容，不丢原文件或伪称全替代。 |
+| 流程图设计 | 本仓库 `components/diagrams` 原生 SVG 节点、连线、拖动、编辑、撤销重做、模板和可互操作 XML | 仅旧复杂压缩/未知样式文件或用户明确选择时启动本地 draw.io 兼容编辑器 | 新流程图默认不加载 draw.io；严格识别本项目格式，旧复杂画作不转换或删减，保存与个人文件导出由 LabSpace 管理。 |
 | 科研数据绘图 | PlotStudio、实验数据导入/校验、参数、Go 绘图任务、原生预览/联动 | Ant Design Plots 与本地图表/统计相关基础能力 | 业务输入、任务、参数、保存为本地自研；基础图表绘制可复用底层库。 |
 | 工作台、组会、课程、权限 | Go workbench、Python meetings/training/datatable、React 各模块 | PostgreSQL、NAS 与教学容器 | 课程目标、交互练习、反馈、进度、评价、分类、共享及联动为本仓库业务逻辑。 |
 | 科研助手 | LabSpace 权限适配、原生 model relay、配额/审计、身份签名、个人配置、MCP 业务工具 | AgentScope 2.0.12 原生 Agent Service、Qdrant、Magpie、可选第三方技能/MCP | 用户明确选择 AgentScope 核心，保留它的原生会话、工具、工作流、记忆和 RAG；不另写山寨 Agent 引擎或把通用终端权限暴露给科研助手。第三方扩展由管理员批准，老扩展部署前审查。 |
@@ -27,4 +28,5 @@
 [绘图与基因组工作台](SCIENTIFIC_WORKSPACE_REVIEW_20261231.md) ·
 [多维表格、文件权限与外观](DATA_VIEWS_APPEARANCE_REVIEW_20261231.md) ·
 [组会同步与备份](MEETINGS_BACKUP_REVIEW_20261231.md) ·
-[AgentScope 个人模型与安全边界](AGENTSCOPE.md)
+[AgentScope 个人模型与安全边界](AGENTSCOPE.md) ·
+[原生流程图设计](NATIVE_DIAGRAM_REVIEW_20261231.md)

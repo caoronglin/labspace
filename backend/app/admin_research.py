@@ -142,6 +142,9 @@ def upstream_headers(request: Request) -> dict[str, str]:
     csrf = request.headers.get("x-csrf-token", "")
     if csrf:
         headers["X-CSRF-Token"] = csrf
+    for key in ("Origin", "Authorization"):
+        if request.headers.get(key):
+            headers[key] = request.headers[key]
     return headers
 
 

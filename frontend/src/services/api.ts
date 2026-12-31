@@ -425,8 +425,8 @@ export const api = {
     }),
   deleteDrawing: (id: string) =>
     request<{ ok: boolean }>(`/api/drawings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  exportDrawing: (id: string, content: string, name: string) =>
-    request<{ path: string }>(`/api/drawings/${id}/export`, { method: 'POST', body: JSON.stringify({ content, name }) }),
+  exportDrawing: (id: string, content: string, name: string, overwrite=false) =>
+    request<{ path: string }>(`/api/drawings/${encodeURIComponent(id)}/export`, { method: 'POST', body: JSON.stringify({ content, name, overwrite }) }),
   announcements: () => request<{ announcements: Announcement[] }>('/api/announcements'),
   /** 轻量人员目录：把用户名/账号 id 显示成姓名。 */
   people: () => request<{ people: PeopleEntry[] }>('/api/people'),
