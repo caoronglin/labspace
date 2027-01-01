@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes, useLocation, type Location } from 'react-router-dom';
 import { Card, Flex, Skeleton, Typography } from 'antd';
+import LabOperationsGate from '../components/LabOperationsGate';
 import AppLayout from '../app/AppLayout';
 import { useAuth } from '../app/AuthContext';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -146,7 +147,7 @@ function WorkspaceRoutes({location}:{location:Location}){
                 页面内部按角色分支：教师看管理视图，学生只看已授权目录与自己的周。 */}
             <Route path="/research" element={<ResearchFolders />} />
             <Route path="/research-hub" element={<ResearchHub />} />
-            <Route path="/lab-management" element={<LabManagement />} />
+            <Route path="/lab-management" element={<LabOperationsGate><LabManagement /></LabOperationsGate>} />
             <Route path="/meetings" element={<MeetingReports />} />
             <Route path="/knowledge" element={<Knowledge />} />
             <Route path="/snapotter" element={<SnapOtter />} />

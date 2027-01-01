@@ -495,9 +495,9 @@ export function navBreadcrumb(pathname: string): { label: string; path: string }
  * 学生看到的是自己那棵目录（在「组员共享」与个人空间里），
  * 不需要也不该看到这两个"管理全部学生"的入口。
  */
-export function visibleNavItems(isAdmin: boolean, isTeacher = false): NavItem[] {
+export function visibleNavItems(isAdmin: boolean, isTeacher = false, labOperationsEnabled = false): NavItem[] {
   return NAV_ITEMS.filter((it) => {
-    if (it.hidden) return false;
+    if (it.hidden || (it.path==='/lab-management' && !labOperationsEnabled)) return false;
     if (it.adminOnly && !isAdmin) return false;
     // teacherOnly 只认教师用户组：管理员也不显示。
     // 理由：「课题资料」是教师视角的学生目录管理，管理员职责是平台运维，
@@ -529,8 +529,8 @@ export interface SidebarGroup extends SidebarLeaf {
   children: SidebarBranch[];
 }
 
-export function sidebarSections(isAdmin: boolean, isTeacher = false): SidebarGroup[] {
-  const entries = visibleNavItems(isAdmin, isTeacher);
+export function sidebarSections(isAdmin: boolean, isTeacher = false, labOperationsEnabled = false): SidebarGroup[] {
+  const entries = visibleNavItems(isAdmin, isTeacher, labOperationsEnabled);
   const out: SidebarGroup[] = [];
   for (const group of NAV_GROUPS) {
     if (group.adminOnly && !isAdmin) continue;
@@ -579,8 +579,8 @@ export function subKeyOfPath(pathname: string): string | undefined {
 }
 
 /** 命令面板用的子集：管理员页面与过场路由都不进面板 */
-export function commandableNavItems(isAdmin: boolean, isTeacher = false): NavItem[] {
-  return visibleNavItems(isAdmin, isTeacher).filter((it) => !it.noCommand);
+export function commandableNavItems(isAdmin: boolean, isTeacher = false, labOperationsEnabled = false): NavItem[] {
+  return visibleNavItems(isAdmin, isTeacher, labOperationsEnabled).filter((it) => !it.noCommand);
 }
 
 /** 命令面板用的关键词命中打分（0 表示不命中） */

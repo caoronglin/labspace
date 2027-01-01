@@ -4,6 +4,9 @@ import { api, type Me } from '../services/api';
 
 interface AuthCtx {
   me: Me | undefined;
+  labOperationsEnabled: boolean;
+  featureLoading: boolean;
+  featureError: boolean;
   isAdmin: boolean;
   isTeacher: boolean;
   /** 系统管理员：可执行重启/触发运维任务、查看平台诊断。 */
@@ -21,6 +24,7 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx>({
   me: undefined,
+  labOperationsEnabled: false, featureLoading:true, featureError:false,
   isAdmin: false,
   isTeacher: false,
   isSuperAdmin: false,
@@ -39,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 60_000,
   });
 
+  const features=useQuery({queryKey:['platform-features',data?.id],queryFn:api.features,enabled:!!data?.authenticated,retry:false,staleTime:30_000,refetchInterval:30_000});
   const value: AuthCtx = {
+    labOperationsEnabled: features.data?.labOperations===true && !features.isError,
+    featureLoading: features.isLoading, featureError: features.isError,
     me: data,
     isAdmin: !!data?.isAdmin,
     isTeacher: !!data?.isTeacher,

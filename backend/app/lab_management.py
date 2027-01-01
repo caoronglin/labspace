@@ -15,7 +15,9 @@ from . import db, accounts
 from .research_hub import store
 from .security import has_role, require_csrf, require_user
 
-router=APIRouter(prefix="/api/lab-management",tags=["lab-management"])
+from .features import require_operations
+
+router=APIRouter(prefix="/api/lab-management",tags=["lab-management"],dependencies=[Depends(require_operations)])
 
 def manager(user):return has_role(user,["lab-admin","lab-teacher"])
 def require_manager(user):

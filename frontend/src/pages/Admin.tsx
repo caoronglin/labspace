@@ -1,3 +1,4 @@
+import FeatureSettings from './admin/FeatureSettings';
 import {
   Alert,
   App,
@@ -1794,6 +1795,7 @@ export default function Admin() {
           icon: <SettingOutlined />,
           children: (
             <Flex vertical gap={16}>
+              <FeatureSettings/>
               <Card size="small" title="部署信息">
                 <Descriptions
                   column={1}

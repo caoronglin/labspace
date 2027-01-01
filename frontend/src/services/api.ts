@@ -12,6 +12,8 @@ import type { LatexAsset, LatexDocument, LatexReview, LatexReviewReply, LatexRev
 
 export const api = {
   me: () => request<Me>('/api/me'),
+  features: () => request<{labOperations:boolean}>('/api/features'),
+  updateLabOperations: (enabled:boolean) => request<{labOperations:boolean}>('/api/admin/features/lab-operations',{method:'PUT',body:JSON.stringify({enabled})}),
   /** 每日诗词（今日诗词 jinrishici.com）：诗句 + 作者 + 出处，按自然日缓存。 */
   saying: () =>
     request<{ text: string; author?: string; origin?: string; date: string; cached: boolean }>('/api/saying'),

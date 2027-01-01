@@ -36,6 +36,8 @@ from . import db, modelsvc, semantic, lab_management as management
 from .datatable import inventory as datatable_inventory
 from .security import has_role, require_csrf, require_user
 
+from .features import require_operations
+
 router = APIRouter(prefix="/api/labops", tags=["labops"])
 
 PIPELINE_ROOT = Path(os.getenv("LABOPS_PIPELINE_ROOT", "/srv/labdata/labops/pipelines"))
@@ -367,7 +369,7 @@ async def eln_to_knowledge(
 
 # ---------------------------------------------------------------- 库存
 
-@router.get("/inventory/items")
+@router.get("/inventory/items", dependencies=[Depends(require_operations)])
 async def inventory_items(
     kind: str = Query("", max_length=20),
     q: str = Query("", max_length=120),
@@ -394,12 +396,12 @@ async def inventory_items(
     return {"items": rows}
 
 
-@router.post("/inventory/items")
+@router.post("/inventory/items", dependencies=[Depends(require_operations)])
 async def inventory_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.inventory_create, payload, user)
 
 
-@router.patch("/inventory/items/{item_id}")
+@router.patch("/inventory/items/{item_id}", dependencies=[Depends(require_operations)])
 async def inventory_update(item_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.inventory_update, item_id, payload, user)
 
@@ -414,17 +416,17 @@ async def _inv_get(item_id: str) -> dict[str, Any]:
     return row
 
 
-@router.get("/inventory/items/{item_id}")
+@router.get("/inventory/items/{item_id}", dependencies=[Depends(require_operations)])
 async def inventory_item(item_id: str, user: dict = Depends(require_user)) -> dict:
     return await _inv_get(item_id)
 
 
-@router.post("/inventory/items/{item_id}/transactions")
+@router.post("/inventory/items/{item_id}/transactions", dependencies=[Depends(require_operations)])
 async def inventory_tx(item_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.inventory_tx, item_id, payload, user)
 
 
-@router.get("/inventory/items/{item_id}/transactions")
+@router.get("/inventory/items/{item_id}/transactions", dependencies=[Depends(require_operations)])
 async def inventory_txs(item_id: str, user: dict = Depends(require_user)) -> dict:
     await _inv_get(item_id)
     rows = await _q(
@@ -434,7 +436,7 @@ async def inventory_txs(item_id: str, user: dict = Depends(require_user)) -> dic
     return {"items": rows}
 
 
-@router.get("/inventory/items/{item_id}/label")
+@router.get("/inventory/items/{item_id}/label", dependencies=[Depends(require_operations)])
 async def inventory_label(item_id: str, user: dict = Depends(require_user)) -> dict:
     item = await _inv_get(item_id)
     return {
@@ -446,7 +448,7 @@ async def inventory_label(item_id: str, user: dict = Depends(require_user)) -> d
     }
 
 
-@router.get("/inventory/low-count")
+@router.get("/inventory/low-count", dependencies=[Depends(require_operations)])
 async def inventory_low(user: dict = Depends(require_user)) -> dict:
     rows = await _q(
         "SELECT id, name, code, quantity::float8 AS quantity, low_threshold::float8 AS low_threshold, unit "
@@ -455,7 +457,7 @@ async def inventory_low(user: dict = Depends(require_user)) -> dict:
     return {"items": rows, "count": len(rows)}
 
 
-@router.post("/inventory/publish", dependencies=[Depends(require_csrf)])
+@router.post("/inventory/publish", dependencies=[Depends(require_operations), Depends(require_csrf)])
 async def inventory_publish(user: dict = Depends(require_user)) -> dict[str, Any]:
     """把本地库存发布成多维表格工作区「实验室物资」（幂等，不改动本地数据）。"""
     return await datatable_inventory.publish(user)
@@ -1321,17 +1323,17 @@ async def literature_citation(item_id: str, style: str = Query("gbt7714"), user:
 
 # ---------------------------------------------------------------- 预约与申领
 
-@router.get("/resources")
+@router.get("/resources", dependencies=[Depends(require_operations)])
 async def resources(user: dict = Depends(require_user)) -> dict:
     return await asyncio.to_thread(management.resources, user)
 
 
-@router.post("/resources")
+@router.post("/resources", dependencies=[Depends(require_operations)])
 async def resource_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.resource_create, payload, user)
 
 
-@router.get("/bookings")
+@router.get("/bookings", dependencies=[Depends(require_operations)])
 async def bookings(
     resource: str = Query("", max_length=80),
     start: str = Query(""),
@@ -1342,31 +1344,31 @@ async def bookings(
     return await asyncio.to_thread(management.booking_rows, user, resource, start, end, limit)
 
 
-@router.post("/bookings")
+@router.post("/bookings", dependencies=[Depends(require_operations)])
 async def booking_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.booking_create, payload, user)
 
 
-@router.post("/bookings/{booking_id}/decide")
+@router.post("/bookings/{booking_id}/decide", dependencies=[Depends(require_operations)])
 async def booking_decide(booking_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.booking_decide, booking_id, payload, user)
 
 
-@router.post("/bookings/{booking_id}/cancel")
+@router.post("/bookings/{booking_id}/cancel", dependencies=[Depends(require_operations)])
 async def booking_cancel(booking_id: str, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.booking_cancel, booking_id, user)
 
 
-@router.get("/supplies")
+@router.get("/supplies", dependencies=[Depends(require_operations)])
 async def supplies(user: dict = Depends(require_user)) -> dict:
     return await asyncio.to_thread(management.supply_list, user)
 
 
-@router.post("/supplies")
+@router.post("/supplies", dependencies=[Depends(require_operations)])
 async def supply_create(payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.supply_create, payload, user)
 
 
-@router.post("/supplies/{request_id}/decide")
+@router.post("/supplies/{request_id}/decide", dependencies=[Depends(require_operations)])
 async def supply_decide(request_id: str, payload: dict, user: dict = Depends(require_user), _: None = Depends(require_csrf)) -> dict:
     return await asyncio.to_thread(management.supply_decide, request_id, payload, user)

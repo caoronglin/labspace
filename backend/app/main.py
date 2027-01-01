@@ -219,6 +219,8 @@ app.include_router(labops_mod.router)
 app.include_router(research_hub_router)
 from .lab_management import router as lab_management_router
 app.include_router(lab_management_router)
+from .features import router as feature_router
+app.include_router(feature_router)
 app.include_router(latex_mod.router)
 app.include_router(decision_mod.router)
 app.include_router(admin_tasks_mod.router)

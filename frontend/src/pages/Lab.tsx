@@ -19,7 +19,7 @@ import TablePage from './TablePage';
 export default function Lab() {
   const [params] = useSearchParams();
   const location = useLocation();
-  const { isAdmin } = useAuth();
+  const { isAdmin, labOperationsEnabled } = useAuth();
   const { message } = App.useApp();
   const [mergedNotice, setMergedNotice] = useState(
     Boolean((location.state as { inventoryMerged?: boolean } | null)?.inventoryMerged),
@@ -51,8 +51,8 @@ export default function Lab() {
     <PageShell
       title="多维表格空间"
       extra={
-        <Space size={8} wrap><Link to="/lab-management?tab=inventory"><Button>正式物资台账</Button></Link>
-          {isAdmin ? (
+        <Space size={8} wrap>{labOperationsEnabled&&<Link to="/lab-management?tab=inventory"><Button>正式物资台账</Button></Link>}
+          {isAdmin && labOperationsEnabled ? (
           <Tooltip title="导出供分析的物资快照；正式出入库请使用实验室运营，旧行和自定义列保留">
             <Button
               icon={<SyncOutlined />}
@@ -73,7 +73,7 @@ export default function Lab() {
             showIcon
             closable={{ onClose: () => setMergedNotice(false) }}
             title="库存台账"
-            description="多维表格中的「实验室物资」是导出快照。正式库存、批次、领用和出入库请打开实验室运营。"
+            description={labOperationsEnabled?"多维表格中的「实验室物资」是导出快照。正式库存、批次、领用和出入库请打开实验室运营。":"实验室运营已暂停。已有多维表格和物资历史快照仍可使用。"}
           />
         ) : null}
         {/* 不用 iframe 嵌 Table：这里是我们自己调 Table API 渲染的原生页面

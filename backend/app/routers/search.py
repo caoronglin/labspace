@@ -27,6 +27,7 @@ from .. import (
     semantic as semantic_mod,
 )
 from ..catalog import adapt_host
+from ..features import operations_enabled
 from ..databases import search_databases
 from ..golink import corpus_query as go_corpus_query
 from ..golink import corpus_suggest as go_corpus_suggest
@@ -42,6 +43,19 @@ from ..security import (
     require_user,
     require_user_or_service,
 )
+
+async def _filter_operations(items):
+    def is_operations(item):
+        if isinstance(item, str):
+            return item == "实验室运营"
+        return any(str(item.get(key) or "").split("?")[0].rstrip("/") == "/lab-management"
+                   for key in ("path", "url", "id"))
+    if not any(is_operations(item) for item in items):
+        return items
+    if await asyncio.to_thread(operations_enabled):
+        return items
+    return [item for item in items if not is_operations(item)]
+
 
 log = logging.getLogger("labspace.routers.search")
 
@@ -229,7 +243,16 @@ async def api_search(
                 local_total = 0
             go_result["localTotal"] = local_total + len(knowledge_hits)
             go_result["count"] = len(merged)
-        go_result["results"] = await _rerank_local(q, list(go_result.get("results") or []))
+        current = list(go_result.get("results") or [])
+        eligible = await _filter_operations(current)
+        removed = len(current) - len(eligible)
+        go_result["results"] = await _rerank_local(q, eligible)
+        if removed:
+            go_result["count"] = len(eligible)
+            try:
+                go_result["localTotal"] = max(0, int(go_result.get("localTotal") or 0)-removed)
+            except (TypeError, ValueError):
+                go_result["localTotal"] = 0
         if paper_items:
             go_result["results"] = list(go_result["results"]) + paper_items
             go_result["count"] = len(go_result["results"])
@@ -255,6 +278,7 @@ async def api_search(
     # 本地统一语料命中（engine=d509），覆盖服务/数据库/命令/工具/页面
     # 统一搜索使用更多条目：本地命中上限从 12 提升到 30
     local_hits = corpus_mod.search_corpus(q, limit=30) if scope in ("local", "all") else []
+    local_hits = await _filter_operations(local_hits)
     local_results = [
         {
             "title": hit["title"] if hit["type"] != "database" else f"{hit['title']} · {hit['subtitle']}".strip(" ·"),
@@ -309,11 +333,11 @@ async def api_search_suggest(
     data = await go_corpus_suggest(q, limit=limit)
     if data:
         return {
-            "suggestions": adapt_host(data.get("suggestions") or [], _client_host(request)),
+            "suggestions": await _filter_operations(adapt_host(data.get("suggestions") or [], _client_host(request))),
             "hot": data.get("hot") or [],
         }
     return {
-        "suggestions": adapt_host(corpus_mod.suggest(q, limit=limit), _client_host(request)),
+        "suggestions": await _filter_operations(adapt_host(corpus_mod.suggest(q, limit=limit), _client_host(request))),
         "hot": corpus_mod.hot_keywords(),
     }
 
@@ -329,7 +353,7 @@ async def api_corpus(
     kw = q.strip()
     data = await go_corpus_query(kw, limit)
     if data is not None:
-        items = adapt_host(data.get("items") or [], _client_host(request))
+        items = await _filter_operations(adapt_host(data.get("items") or [], _client_host(request)))
         return {"query": data.get("query", kw), "count": len(items), "items": items}
     if not kw:
         # 空查询：按类型配额均衡展示，避免某一类把面板洗掉
@@ -352,9 +376,9 @@ async def api_corpus(
         items: list[dict[str, Any]] = []
         for t in order:
             items.extend(buckets.get(t, []))
-        items = adapt_host(items[:limit], _client_host(request))
+        items = await _filter_operations(adapt_host(items[:limit], _client_host(request)))
         return {"query": "", "count": len(items), "items": items}
-    items = adapt_host(corpus_mod.search_corpus(kw, limit=limit), _client_host(request))
+    items = await _filter_operations(adapt_host(corpus_mod.search_corpus(kw, limit=limit), _client_host(request)))
     return {"query": kw, "count": len(items), "items": items}
 
 @router.get("/api/literature")
