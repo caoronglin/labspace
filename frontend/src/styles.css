@@ -3741,7 +3741,7 @@ body {background-attachment:scroll;}
 /* Quiet app chrome. No repeated large translucent layers over scrolling content;
    preserve the original homepage artwork and user appearance preferences. */
 .d509-app-shell #d509-main {padding:clamp(12px,2vw,24px);background:var(--d509-page-tint,var(--d509-surface-muted));}
-html[data-theme='dark'] .d509-app-shell #d509-main {background:var(--d509-surface-muted);}
+html[data-theme='dark'] .d509-app-shell #d509-main {background:color-mix(in srgb,var(--d509-surface-muted) 90%,var(--d509-page-tint,#101821));}
 html[data-wallpaper='true'] .d509-app-shell #d509-main {background:transparent;}
 .d509-workspace-panel[hidden] {display:none!important;}
 .d509-workspace-panel > div {min-width:0;}
