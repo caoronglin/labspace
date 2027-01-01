@@ -82,6 +82,19 @@ try{
    const appearance=page.getByRole('dialog');
    await appearance.getByText('选择本地图片').waitFor();
    await appearance.getByText('深色',{exact:true}).click();
+   await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+   // Both themes must honor the account's configured background tint. Exercise
+   // the stylesheet contract without depending on ColorPicker's internal DOM.
+   const tintStyles=await page.evaluate(()=>{
+     const root=document.documentElement,main=document.getElementById('d509-main');
+     const old=root.style.getPropertyValue('--d509-page-tint'),transition=main.style.transition;main.style.transition='none';
+     root.style.setProperty('--d509-page-tint','#19406c');const a=getComputedStyle(main).backgroundColor;
+     root.style.setProperty('--d509-page-tint','#6c4019');const b=getComputedStyle(main).backgroundColor;
+     root.style.setProperty('--d509-page-tint',old);main.style.transition=transition;
+     return [a,b];
+   });
+   assert.notEqual(tintStyles[0],tintStyles[1],'dark workspace must honor custom background tint');
+
    await appearance.getByText('大字 16',{exact:true}).click();
    const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=20;c.height=20;const ctx=c.getContext('2d');ctx.fillStyle='#336699';ctx.fillRect(0,0,20,20);return c.toDataURL('image/png').split(',')[1];});
    await appearance.locator('input[type=file]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});

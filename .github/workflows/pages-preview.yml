@@ -2,9 +2,9 @@ name: LabSpace read-only Pages preview
 on:
   push:
     branches: [main]
-    paths: ['frontend/**', 'bioinfo-training/frontend/src/**', 'e2e/pages-preview.mjs', 'pnpm-lock.yaml', '.github/workflows/pages-preview.yml']
+    paths: ['frontend/**', 'bioinfo-training/frontend/src/**', 'e2e/pages-preview.mjs', 'e2e/workspace-dom-budget.mjs', 'pnpm-lock.yaml', '.github/workflows/pages-preview.yml']
   pull_request:
-    paths: ['frontend/pages-preview/**', 'e2e/pages-preview.mjs', '.github/workflows/pages-preview.yml']
+    paths: ['frontend/**', 'bioinfo-training/frontend/src/**', 'e2e/pages-preview.mjs', 'e2e/workspace-dom-budget.mjs', 'pnpm-lock.yaml', '.github/workflows/pages-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
