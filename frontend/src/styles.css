@@ -3736,3 +3736,34 @@ body {background-attachment:scroll;}
   padding:4px;box-shadow:0 8px 24px rgba(20,36,53,.13)!important;
 }
 @media(max-width:600px){.d509-workspace-dialog .ant-modal-confirm-btns .ant-btn{min-height:42px;}}
+
+
+/* Quiet app chrome. No repeated large translucent layers over scrolling content;
+   preserve the original homepage artwork and user appearance preferences. */
+.d509-app-shell #d509-main {padding:clamp(12px,2vw,24px);background:var(--d509-page-tint,var(--d509-surface-muted));}
+html[data-theme='dark'] .d509-app-shell #d509-main {background:var(--d509-surface-muted);}
+html[data-wallpaper='true'] .d509-app-shell #d509-main {background:transparent;}
+.d509-workspace-panel[hidden] {display:none!important;}
+.d509-workspace-panel > div {min-width:0;}
+.d509-workspace-bar {min-height:48px;padding:5px 12px;gap:8px;}
+.d509-workspace-tab {border-radius:8px;background:transparent;}
+.d509-workspace-tab:not(.is-active):hover {background:var(--d509-surface-muted);}
+.d509-workspace-tab.is-active {background:var(--d509-brand-soft);border-color:transparent;}
+.d509-workspace-tab>button {font-weight:500;}
+.d509-navigation-menu .ant-menu-item-group-title {padding-block:12px 5px;letter-spacing:.02em;font-weight:500;font-size:11px;}
+.d509-navigation-menu .ant-menu-item,.d509-navigation-menu .ant-menu-submenu-title {margin-block:2px;}
+.d509-page-shell {max-width:1480px;}
+.d509-page-header {padding-block:0 6px;}
+.ant-modal :is(.ant-modal-content,.ant-modal-container),.ant-popover .ant-popover-inner,.ant-dropdown .ant-dropdown-menu,.ant-select-dropdown,.ant-drawer .ant-drawer-content {
+  background:var(--d509-surface);
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+.ant-modal :is(.ant-modal-content,.ant-modal-container) {border-radius:16px;border:1px solid var(--d509-border-soft);}
+.ant-popover .ant-popover-inner,.ant-dropdown .ant-dropdown-menu,.ant-select-dropdown {border:1px solid var(--d509-border-soft);}
+@media(max-width:767px){
+ .d509-workspace-bar {min-height:44px;padding:3px 6px;gap:4px;}
+ .d509-app-shell #d509-main {padding-inline:12px;}
+ .d509-page-header {padding-bottom:2px;}
+}
+
+.d509-workspace-panel :not(.d509-original-home)>.ant-btn-primary {box-shadow:none;}

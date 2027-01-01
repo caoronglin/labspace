@@ -526,7 +526,7 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [term]);
   const { data: suggestData, isFetching, isError: suggestError } = useQuery({
-    queryKey: ["home-suggest", debounced],
+    queryKey: ["home-suggest", debounced,labOperationsEnabled],
     queryFn: () => api.suggest(debounced, 6),
     enabled: debounced.length >= 2 && term === debounced,
     staleTime: 60_000,
@@ -585,7 +585,7 @@ export default function Home() {
     return [...groups.entries()];
   }, [directory, services, onlyFavorites, favorites]);
 
-  const suggestions = (suggestData?.suggestions ?? []).slice(0, 6);
+  const suggestions = (suggestData?.suggestions ?? []).filter(x=>labOperationsEnabled||x!=="实验室运营").slice(0, 6);
 
   const dueToday = wb?.today?.dueToday?.length ?? 0;
   const overdue = wb?.today?.overdue?.length ?? 0;

@@ -37,6 +37,7 @@ jobs:
           trap 'kill "$server"' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:4617/labspace/ -o /dev/null && break; sleep 1; done
           CHROMIUM_BIN="$(command -v google-chrome)" node e2e/pages-preview.mjs
+          PAGES_PREVIEW_URL=http://127.0.0.1:4617/labspace/ STRICT_DOM=1 CHROMIUM_BIN="$(command -v google-chrome)" node e2e/workspace-dom-budget.mjs
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

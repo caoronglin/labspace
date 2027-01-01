@@ -46,24 +46,30 @@ export default function SshFiles({ sessionId }: { sessionId: string }) {
   const [folderForm] = Form.useForm();
   const [renameForm] = Form.useForm();
   const uploadRef = useRef<HTMLInputElement | null>(null);
-  const pathRef = useRef('.');
+  const pathRef = useRef('.'), loadedSession=useRef(sessionId), requestSeq=useRef(0);
 
   const load = useCallback(async (target = pathRef.current) => {
+    const seq=++requestSeq.current;
     setLoading(true);
     try {
       const data = await sshApi.listFiles(sessionId, target);
+      if(seq!==requestSeq.current)return;
       pathRef.current = data.path;
       setResolvedPath(data.path);
       setPath(data.path);
       setEntries(data.entries);
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '目录读取失败');
+      if(seq===requestSeq.current)message.error(error instanceof Error ? error.message : '目录读取失败');
     } finally {
-      setLoading(false);
+      if(seq===requestSeq.current)setLoading(false);
     }
   }, [message, sessionId]);
 
-  useEffect(() => { void load('.'); }, [load]);
+  useEffect(() => {
+    if(loadedSession.current!==sessionId){loadedSession.current=sessionId;pathRef.current='.';setEntries([]);setPath('.');setResolvedPath('.');}
+    void load(pathRef.current);
+    return ()=>{requestSeq.current++;};
+  }, [load, sessionId]);
 
   const openEntry = (entry: SshFileEntry) => {
     if (entry.type === 'dir') void load(entry.path);
@@ -167,7 +173,7 @@ export default function SshFiles({ sessionId }: { sessionId: string }) {
         </Space>
       </Flex>
       <Typography.Text type="secondary">当前目录：{resolvedPath} · 共 {entries.length} 项</Typography.Text>
-      <Table<SshFileEntry> rowKey="path" columns={columns} dataSource={entries} loading={loading} size="small" pagination={false} scroll={{ y: 420 }} onRow={(entry) => ({ onDoubleClick: () => openEntry(entry) })} />
+      <Table<SshFileEntry> rowKey="path" columns={columns} dataSource={entries} loading={loading} size="small" pagination={false} virtual={entries.length>100} scroll={{ x: 760,y: 420 }} onRow={(entry) => ({ onDoubleClick: () => openEntry(entry) })} />
 
       <Modal title="新建远程目录" open={mkdirOpen} onCancel={() => setMkdirOpen(false)} onOk={async () => {
         let values;

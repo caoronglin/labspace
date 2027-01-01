@@ -21,7 +21,7 @@ import { useAuth } from './AuthContext';
 import { useThemeMode } from '../theme/ThemeContext';
 import { LabSpaceBrandIcon } from '../components/BrandIcons';
 import { navBreadcrumb, resolveNavPath, sidebarSections, subKeyOfPath } from './navigation';
-import CommandPalette from '../components/CommandPalette';
+
 import LabMessagePopover from '../components/LabMessagePopover';
 import HelpOnboarding from '../components/HelpOnboarding';
 import OnboardingTour from '../components/OnboardingTour';
@@ -36,6 +36,7 @@ const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
 
+const CommandPalette=lazy(()=>import('../components/CommandPalette'));
 const AppearanceDialog=lazy(()=>import('../components/AppearanceDialog'));
 
 export default function AppLayout({renderPage,loadingPage}:{renderPage:(location:Location)=>ReactNode;loadingPage:ReactNode}) {
@@ -298,8 +299,8 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          background: 'color-mix(in srgb, var(--d509-surface) 88%, transparent)',
-          backdropFilter: 'blur(12px) saturate(1.25)',
+          background: 'var(--d509-surface)',
+          backdropFilter: 'none',
           borderBottom: '1px solid var(--ant-color-border-secondary, #eef0f4)',
           position: 'sticky',
           top: 0,
@@ -427,7 +428,7 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
 
         <Layout className="d509-workspace-column">
           <WorkspaceTabBar workspace={workspace} onNew={()=>setCmdkOpen(true)}/>
-          <Content id="d509-main" onScroll={event=>{scrollByWorkspace.current.set(mainScroll.current,event.currentTarget.scrollTop)}} style={{ padding: isMobile ? 12 : 20, overflow: 'auto' }}>
+          <Content id="d509-main" onScroll={event=>{scrollByWorkspace.current.set(mainScroll.current,event.currentTarget.scrollTop)}} style={{ overflow: 'auto' }}>
             <WorkspacePanels key={me.id||me.email} workspace={workspace} renderPage={renderPage} fallback={loadingPage}/>
           </Content>
         </Layout>
@@ -472,7 +473,7 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
         </Typography.Text>
       </Modal>
 
-      <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
+      {cmdkOpen&&<Suspense fallback={null}><CommandPalette open onClose={() => setCmdkOpen(false)} /></Suspense>}
       <GlobalAgentDrawer />
       {/* 强制改密期间不再弹新手引导：两个弹窗叠在一起只会挡住改密框 */}
       {mustChangePassword ? null : <HelpOnboarding />}

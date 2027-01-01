@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { SearchOutlined } from '@ant-design/icons';
 import { api } from '../services/api';
 import SearchResults from '../components/SearchResults';
+import {useAuth} from '../app/AuthContext';
 import { useDebounced } from '../hooks/useDebounced';
 import { readSearchRoute } from '../utils/searchRoute';
 
@@ -26,6 +27,7 @@ const CATEGORY_OPTIONS = [
 ];
 
 export default function SearchPage() {
+  const {labOperationsEnabled}=useAuth();
   const [params, setParams] = useSearchParams();
   const { keyword, category, scope, page, pageSize } = readSearchRoute(params);
   const [input, setInput] = useState(keyword);
@@ -50,7 +52,7 @@ export default function SearchPage() {
   }, [catData]);
 
   const { data: suggestData } = useQuery({
-    queryKey: ['suggest', suggestKey, 12],
+    queryKey: ['suggest', suggestKey, 12,labOperationsEnabled],
     queryFn: ({signal}) => api.suggest(suggestKey, 12, signal),
     enabled: suggestKey.length <= 100,
     staleTime: 60_000,
@@ -58,7 +60,7 @@ export default function SearchPage() {
   });
 
   const { data, isFetching, error, refetch } = useQuery({
-    queryKey: ['search', keyword, category, scope, page, pageSize],
+    queryKey: ['search', keyword, category, scope, page, pageSize,labOperationsEnabled],
     queryFn: ({signal}) => api.search(keyword, category, scope, page, pageSize, signal),
     enabled: keyword.trim().length > 0,
     staleTime: 30_000,
@@ -66,10 +68,10 @@ export default function SearchPage() {
 
   const options = useMemo(() => {
     if (suggestKey !== input.trim()) return [];
-    const list = suggestData?.suggestions ?? [];
+    const list = (suggestData?.suggestions ?? []).filter(x=>labOperationsEnabled||x!=="实验室运营");
     const hot = suggestData?.hot ?? [];
     return list.length ? list.map((s) => ({ value: s })) : hot.map((s) => ({ value: s }));
-  }, [suggestData, suggestKey, input]);
+  }, [suggestData, suggestKey, input,labOperationsEnabled]);
 
   const update = (
     next: Record<string, string | number | undefined>,

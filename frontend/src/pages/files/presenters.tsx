@@ -201,10 +201,10 @@ export function PreviewBody({ data }: { data: FilePreview }) {
       <Table
         size="small"
         bordered
-        pagination={false}
+        pagination={body.length>50?{defaultPageSize:50,pageSizeOptions:[25,50,100],showSizeChanger:true,showTotal:total=>`已加载 ${total} 行`}:false}
         scroll={{ x: 'max-content', y: 420 }}
-        rowKey={(_, i) => String(i)}
-        dataSource={body.map((r) => ({ r }))}
+        rowKey="id"
+        dataSource={body.map((r,id) => ({ r,id }))}
         columns={head.map((h, i) => ({
           title: h || `列 ${i + 1}`,
           render: (_: unknown, row: { r: string[] }) => row.r[i] ?? '',
