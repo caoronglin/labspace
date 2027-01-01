@@ -236,6 +236,7 @@ jobs:
           node e2e/workspace-dialog-navigation.mjs
           node e2e/operations-feature-ui.mjs
           node e2e/dense-file-tables.mjs
+          node e2e/ssh-file-viewport.mjs
           node e2e/scientific-workspaces.mjs
           node e2e/data-views-and-appearance.mjs
           node e2e/meeting-materials.mjs
