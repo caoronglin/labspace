@@ -458,7 +458,7 @@ function ServiceTile({
 export default function Home() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { me } = useAuth();
+  const { me, labOperationsEnabled } = useAuth();
   const [directory, setDirectory] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -546,11 +546,11 @@ export default function Home() {
     const healthMap = new Map(
       (healthData?.services ?? []).map((s) => [s.id, s.health]),
     );
-    return (servicesData?.services ?? []).map((s) => ({
+    return (servicesData?.services ?? []).filter(s=>labOperationsEnabled||serviceTarget(s).split("?")[0]!=="/lab-management").map((s) => ({
       ...s,
       health: healthMap.get(s.id) ?? s.health,
     }));
-  }, [servicesData, healthData]);
+  }, [servicesData, healthData,labOperationsEnabled]);
 
   const online = services.filter((s) => s.health?.status === "up").length;
   const favorites = useMemo(() => new Set(favData?.favorites ?? []), [favData]);

@@ -13,6 +13,7 @@ async function person(width,actor){
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url()),p=u.pathname;
   if(u.origin!==base)return route.abort();if(!p.startsWith('/api/'))return route.continue();
+  if(p==='/api/features')return route.fulfill({json:{labOperations:true}});
   if(p.startsWith('/api/lab-management/')||p.startsWith('/api/research-hub/')||p.startsWith('/api/labops/')){
    const headers={...route.request().headers(),'x-fixture-actor':actor,'cookie':'labspace_csrf=fixture-only','x-csrf-token':'fixture-only'};
    for(const k of ['origin','host','referer'])delete headers[k];

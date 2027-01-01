@@ -41,7 +41,7 @@ const { Text, Link } = Typography;
 export default function Help() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAdmin } = useAuth();
+  const { isAdmin, labOperationsEnabled } = useAuth();
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
 
@@ -58,7 +58,7 @@ export default function Help() {
   );
 
   const groups = useMemo(() => {
-    const items = visibleNavItems(isAdmin).filter(
+    const items = visibleNavItems(isAdmin, false, labOperationsEnabled).filter(
       (it) =>
         !needle ||
         `${it.label} ${it.hint ?? ''} ${(it.keywords ?? []).join(' ')}`
@@ -69,7 +69,7 @@ export default function Help() {
       ...g,
       items: items.filter((it) => it.group === g.key),
     }));
-  }, [isAdmin, needle]);
+  }, [isAdmin, labOperationsEnabled, needle]);
 
   useEffect(() => {
     if (location.hash === '#releases') {

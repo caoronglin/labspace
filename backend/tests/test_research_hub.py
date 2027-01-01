@@ -8,9 +8,9 @@ from psycopg2.pool import ThreadedConnectionPool
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
-from app import accounts, db, migrate, labops, workbench, lab_management
+from app import accounts, db, migrate, labops, workbench, lab_management, features
 from app.research_hub import contracts, router
-from app.security import require_user
+from app.security import require_user, require_admin
 
 def test_contracts():
     assert contracts.normalize("observation",{"date":"2026-01-01","trait":"温度","value":-5,"unit":"℃","method":"记录"})["value"]==-5
@@ -37,11 +37,16 @@ def hub(monkeypatch):
     prefix="fixture-hub-"+uuid4().hex
     ids={x:prefix+x for x in ("owner","editor","reviewer","viewer","outsider","manager","teacher")}
     monkeypatch.setattr(accounts,"directory",lambda:[{"id":x} for x in ids.values()])
-    app=FastAPI();app.include_router(router.router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router)
+    app=FastAPI();app.include_router(router.router);app.include_router(labops.router);app.include_router(workbench.router);app.include_router(lab_management.router);app.include_router(features.router)
     def fixture_user(x_test_actor:str=Header(default="")):
         if x_test_actor not in ids:raise HTTPException(401,"test requires user")
         return {"sub":ids[x_test_actor],"roles":["lab-admin"] if x_test_actor in ("outsider","manager") else ["lab-teacher"] if x_test_actor=="teacher" else []}
     app.dependency_overrides[require_user]=fixture_user
+    def fixture_admin(x_test_actor:str=Header(default="")):
+        user=fixture_user(x_test_actor)
+        if "lab-admin" not in user["roles"]:raise HTTPException(403,"fixture administrator required")
+        return user
+    app.dependency_overrides[require_admin]=fixture_admin
     client=TestClient(app,cookies={"labspace_csrf":"fixture-only"})
     def call(method,path,body=None,actor="owner",code=200,csrf=True,raw=False):
         headers={"X-test-actor":actor}

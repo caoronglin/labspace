@@ -6,14 +6,23 @@ from test_research_hub import hub,create
 from app import db
 from app.lab_management import lab_today
 
+import pytest
+
+@pytest.fixture
+def ops_hub(hub):
+    call,_=hub
+    call("PUT","/api/admin/features/lab-operations",{"enabled":True},actor="manager",raw=True)
+    try:yield hub
+    finally:call("PUT","/api/admin/features/lab-operations",{"enabled":False},actor="manager",raw=True)
+
 def lab(call,method,path,body=None,actor="owner",code=200):
     return call(method,"/api/labops"+path,body,actor=actor,code=code,raw=True)
 
 def ops(call,method,path,body=None,actor="owner",code=200):
     return call(method,"/api/lab-management"+path,body,actor=actor,code=code,raw=True)
 
-def test_reservation_qualification_and_race(hub):
-    call,ids=hub
+def test_reservation_qualification_and_race(ops_hub):
+    call,ids=ops_hub
     rid=lab(call,"POST","/resources",{"name":"Fixture instrument "+uuid4().hex,"kind":"instrument","requires_training":True},actor="manager")["id"]
     a=datetime.now(UTC)+timedelta(days=3);b=a+timedelta(hours=1)
     body={"resource_id":rid,"start_at":a.isoformat(),"end_at":b.isoformat(),"purpose":"private fixture purpose"}
@@ -46,8 +55,8 @@ def test_reservation_qualification_and_race(hub):
     ops(call,"POST",f"/notices/{nid}/read",actor=own_actor)
     assert next(x for x in ops(call,"GET","/notices",actor=own_actor)["items"] if x["id"]==nid)["read_at"]
 
-def test_stock_supply_lock_and_expiry(hub):
-    call,ids=hub
+def test_stock_supply_lock_and_expiry(ops_hub):
+    call,ids=ops_hub
     item=lab(call,"POST","/inventory/items",{"name":"fixture stock","kind":"consumable","quantity":10,"batch":"A","low_threshold":2},actor="manager");iid=item["id"]
     delta={"kind":"out","delta":7,"reason":"fixture withdrawal"}
     lab(call,"POST",f"/inventory/items/{iid}/transactions",delta,code=403)
@@ -68,8 +77,8 @@ def test_stock_supply_lock_and_expiry(hub):
     expired=lab(call,"POST","/inventory/items",{"name":"old lot","quantity":10,"expires_on":"2020-01-01"},actor="manager")
     lab(call,"POST","/supplies",{"item_id":expired["id"],"quantity":2,"reason":"fixture"},code=409)
 
-def test_budget_no_double_commit_and_duty_scope(hub):
-    call,ids=hub
+def test_budget_no_double_commit_and_duty_scope(ops_hub):
+    call,ids=ops_hub
     bid=ops(call,"POST","/budgets",{"name":"fixture budget","ceiling":100,"fiscal_year":2026},actor="manager")["id"]
     a=ops(call,"POST","/procurements",{"budget_id":bid,"amount":70,"title":"purchase A","purpose":"fixture only"})["id"]
     b=ops(call,"POST","/procurements",{"budget_id":bid,"request_type":"reimbursement","amount":60,"title":"purchase B","purpose":"fixture only"},actor="editor")["id"]
@@ -90,3 +99,31 @@ def test_budget_no_double_commit_and_duty_scope(hub):
     ops(call,"POST",f"/duties/{did}/state",{"state":"done","feedback":"fixture complete"},actor="viewer",code=404)
     ops(call,"POST",f"/duties/{did}/state",{"state":"done","feedback":"fixture complete"})
     assert not any(r["id"]==did for r in ops(call,"GET","/calendar?start=2026-12-28&end=2027-01-03")["duties"])
+
+def test_default_off_permission_and_history(hub):
+    call,ids=hub
+    path="/api/admin/features/lab-operations"
+    feature=lambda: call("GET","/api/features",raw=True)["labOperations"]
+    try:
+        call("PUT",path,{"enabled":False},actor="manager",raw=True)
+        assert not feature()
+        for who in ("owner","teacher"):
+            call("PUT",path,{"enabled":True},actor=who,raw=True,code=403)
+        call("PUT",path,{"enabled":True},actor="manager",csrf=False,raw=True,code=403)
+        call("PUT",path,{"enabled":"true"},actor="manager",raw=True,code=422)
+        for method,url,body in (("GET","/api/labops/resources",None),("POST","/api/labops/resources",{"name":"blocked"}),("GET","/api/labops/inventory/items",None),("GET","/api/labops/supplies",None),("GET","/api/lab-management/notices",None),("POST","/api/lab-management/budgets",{})):
+            call(method,url,body,actor="manager",raw=True,code=403)
+        assert "items" in call("GET","/api/labops/eln/entries",raw=True)
+        assert "items" in call("GET","/projects")
+        call("PUT",path,{"enabled":True},actor="manager",raw=True)
+        assert feature()
+        rid=lab(call,"POST","/resources",{"name":"Feature toggle fixture"},actor="manager")["id"]
+        call("PUT",path,{"enabled":False},actor="manager",raw=True)
+        assert not feature()
+        lab(call,"GET","/resources",actor="manager",code=403)
+        assert db.query("SELECT id FROM labspace.labops_resources WHERE id=%s",(rid,))
+        call("PUT",path,{"enabled":True},actor="manager",raw=True)
+        assert any(r["id"]==rid for r in lab(call,"GET","/resources",actor="manager")["items"])
+        assert len(db.query("SELECT id FROM labspace.account_audit WHERE actor=%s AND action='feature.update' AND target='lab_operations'",(ids["manager"],)))>=3
+    finally:
+        call("PUT",path,{"enabled":False},actor="manager",raw=True)

@@ -56,7 +56,7 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
     const el=document.getElementById('d509-main');
     if(el)el.scrollTop=scrollByWorkspace.current.get(workspace.activeKey)??0;
   },[workspace.activeKey]);
-  const { me, isAdmin, isTeacher, loading, mustChangePassword, refetch: refetchMe } = useAuth();
+  const { me, isAdmin, isTeacher, labOperationsEnabled, loading, mustChangePassword, refetch: refetchMe } = useAuth();
   const { resolved, setMode } = useThemeMode();
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
@@ -91,7 +91,7 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
   const menuItems = useMemo(() => {
     // 侧栏直接由 navigation.tsx 注册表生成，避免菜单、面包屑、命令面板各写一份。
     // 高频页面平铺，低频页面进子菜单：折叠态只留十几个入口，一眼能数完。
-    return sidebarSections(isAdmin, isTeacher).map((group) => ({
+    return sidebarSections(isAdmin, isTeacher, labOperationsEnabled).map((group) => ({
       key: group.key,
       type: 'group' as const,
       label: group.label,
@@ -122,7 +122,7 @@ export default function AppLayout({renderPage,loadingPage}:{renderPage:(location
             },
       ),
     }));
-  }, [isAdmin, isTeacher, isMobile,workspace.open]);
+  }, [isAdmin, isTeacher, labOperationsEnabled, isMobile,workspace.open]);
 
   // 高亮项由导航注册表派生：手工映射一份会与注册表漂移（曾经把
   // /docparse 指向 /agent、/drawings 指向 /tools，结果进页面高亮的是别的菜单项）。

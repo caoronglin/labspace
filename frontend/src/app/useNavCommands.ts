@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from './AuthContext';
 import { useRecentPaths } from '../hooks/useRecent';
 import { commandableNavItems, matchNav, type NavItem } from './navigation';
 
@@ -29,9 +30,10 @@ export function useNavCommands({
   isTeacher?: boolean;
 }) {
   const navigate = useNavigate();
+  const {labOperationsEnabled}=useAuth();
   const { paths: recentPaths, touch } = useRecentPaths();
 
-  const items = useMemo(() => commandableNavItems(isAdmin, isTeacher), [isAdmin, isTeacher]);
+  const items = useMemo(() => commandableNavItems(isAdmin, isTeacher, labOperationsEnabled), [isAdmin, isTeacher, labOperationsEnabled]);
 
   const commands = useMemo<NavCommand[]>(() => {
     const recentRank = new Map(recentPaths.map((p, i) => [p, recentPaths.length - i]));
