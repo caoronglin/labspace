@@ -61,7 +61,7 @@ export default function CommandPalette({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const { isAdmin, isTeacher } = useAuth();
+  const { isAdmin, isTeacher,labOperationsEnabled } = useAuth();
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [active, setActive] = useState(0);
@@ -131,7 +131,7 @@ export default function CommandPalette({
   }, [open, q]);
 
   const { data, isFetching } = useQuery({
-    queryKey: ['corpus', debouncedQ],
+    queryKey: ['corpus', debouncedQ,labOperationsEnabled],
     queryFn: ({ signal }) => api.corpus(debouncedQ, 40, signal),
     enabled: open,
     staleTime: 30_000,
@@ -165,6 +165,7 @@ export default function CommandPalette({
     const seen = new Set<string>();
     const corpus: Entry[] = [];
     for (const it of data?.items ?? []) {
+      if(!labOperationsEnabled&&(it.path?.split('?')[0]==='/lab-management'||it.title==='实验室运营'))continue;
       // 页面类语料已经由注册表覆盖，去重避免同一个去处出现两次；标题相同的也去重
       if (it.type === 'page' && navPaths.has(it.path)) continue;
       const rid = `${it.type}:${it.id}`;
@@ -174,7 +175,7 @@ export default function CommandPalette({
       corpus.push({ kind: 'corpus', id: rid, item: it, run: () => goCorpus(it) });
     }
     return [...nav, ...corpus];
-  }, [panelCommands, navCommands, data, onClose, navigate]);
+  }, [panelCommands, navCommands, data, onClose, navigate,labOperationsEnabled]);
 
   useEffect(() => {
     if (open) {

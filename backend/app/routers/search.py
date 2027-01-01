@@ -52,8 +52,11 @@ async def _filter_operations(items):
                    for key in ("path", "url", "id"))
     if not any(is_operations(item) for item in items):
         return items
-    if await asyncio.to_thread(operations_enabled):
-        return items
+    try:
+        if await asyncio.to_thread(operations_enabled):
+            return items
+    except Exception:
+        log.warning("运营配置读取失败，隐藏运营入口以保持其余检索可用")
     return [item for item in items if not is_operations(item)]
 
 

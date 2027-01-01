@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Me } from '../services/api';
 
@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const features=useQuery({queryKey:['platform-features',data?.id],queryFn:api.features,enabled:!!data?.authenticated,retry:false,staleTime:30_000,refetchInterval:30_000});
-  const value: AuthCtx = {
+  const value=useMemo<AuthCtx>(()=>({
     labOperationsEnabled: features.data?.labOperations===true && !features.isError,
     featureLoading: features.isLoading, featureError: features.isError,
     me: data,
@@ -57,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     e2e: !!data?.e2e,
     loading: isLoading,
     refetch: () => void refetch(),
-  };
+  }),[data,isLoading,refetch,features.data?.labOperations,features.isError,features.isLoading]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

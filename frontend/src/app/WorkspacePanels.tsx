@@ -1,10 +1,12 @@
 import {LegacyRedirectRoute} from '../routes/legacyRedirects';
 import {resolveWorkspaceAlias} from '../routes/legacyDestination';
-import {Activity,Suspense,useCallback,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {Activity,Suspense,useCallback,useInsertionEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {App,Button,Flex,Tooltip} from 'antd';
 import {CloseOutlined,HomeOutlined,PlusOutlined} from '@ant-design/icons';
-import {useLocation,useNavigate,useNavigationType,type Location} from 'react-router-dom';
+import {createPortal} from 'react-dom';
+import {useHref,useLocation,useNavigate,useNavigationType,type Location} from 'react-router-dom';
 import {navLabel} from './navigation';
+import {useAuth} from './AuthContext';
 import {updateWorkspaceTabs,workspaceHref,workspaceKey,type WorkspaceTab} from './workspaceTabs';
 
 const MAX_TABS=14;
@@ -19,14 +21,16 @@ const workspaceConfirm = {
 // BrowserRouter updates window.history synchronously but commits its React
 // location in a transition. Capture the actual URL before leaving a workspace
 // so a quick click cannot reopen the previous query/filter.
-function browserLocation():Location{
+function browserLocation(hashRouter:boolean):Location{
   const {pathname,search,hash}=window.location;
   const state=window.history.state;
-  return {pathname,search,hash,key:state?.key??'default',state:state?.usr??null};
+  const actual=hashRouter?new URL(hash.slice(1)||'/',window.location.origin):{pathname,search,hash};
+  return {pathname:actual.pathname,search:actual.search,hash:actual.hash,key:state?.key??'default',state:state?.usr??null};
 }
 export function useWorkspacePanels(){
-  const location=useLocation(),navigate=useNavigate(),{modal}=App.useApp();
+  const location=useLocation(),navigate=useNavigate(),{modal}=App.useApp(),hashRouter=useHref("/").includes("#/");
   const activeKey=workspaceKey(location),navigationType=useNavigationType();
+  const {labOperationsEnabled,featureLoading}=useAuth();
   const [tabs,setTabs]=useState<WorkspaceTab[]>(()=>[{key:activeKey,location}]);
   const registry=useRef(tabs),previous=useRef(activeKey),closing=useRef(false);
   const commit=useCallback((next:WorkspaceTab[])=>{
@@ -34,16 +38,16 @@ export function useWorkspacePanels(){
     registry.current=next;setTabs(next);
   },[]);
   const capture=useCallback(()=>{
-    const live=browserLocation(),key=workspaceKey(live);
+    const live=browserLocation(hashRouter),key=workspaceKey(live);
     if(registry.current.some(t=>t.key===key)){
       commit(updateWorkspaceTabs(registry.current,live));
     }
     return registry.current;
-  },[commit]);
+  },[commit,hashRouter]);
   const stored=registry.current.find(t=>t.key===activeKey);
   const restore=navigationType==='PUSH'&&previous.current!==activeKey&&!location.search&&!location.hash&&stored?.location.pathname===location.pathname&&Boolean(stored.location.search||stored.location.hash)?stored.location:undefined;
   useLayoutEffect(()=>{
-    const live=browserLocation();
+    const live=browserLocation(hashRouter);
     // An intermediate transition may commit after history has moved again.
     // Never allow it to replace the more recent route saved by capture().
     if(workspaceHref(live)!==workspaceHref(location)||live.key!==location.key)return;
@@ -61,7 +65,9 @@ export function useWorkspacePanels(){
     }
     previous.current=activeKey;
     commit(updateWorkspaceTabs(saved,location));
-  },[location,activeKey,navigate,modal,restore,commit]);
+  },[location,activeKey,navigate,modal,restore,commit,hashRouter]);
+  // Remove suspended operations tabs after the user leaves the disabled deep link.
+  useLayoutEffect(()=>{if(!featureLoading&&!labOperationsEnabled&&activeKey!=='/lab-management'&&registry.current.some(t=>t.key==='/lab-management'))commit(registry.current.filter(t=>t.key!=='/lab-management'));},[activeKey,featureLoading,labOperationsEnabled,commit]);
   // Normal in-page links and buttons can also navigate before a transition
   // commits. Only read the current in-app URL, not other browser history.
   useLayoutEffect(()=>{
@@ -84,7 +90,7 @@ export function useWorkspacePanels(){
     const saved=capture(),tab=saved.find(t=>t.key===key);
     if(!tab)return;
     modal.confirm({...workspaceConfirm,title:`关闭「${workspaceTitle(key,tab.location)}」？`,content:'未保存的输入或修改可能丢失。要保留当前页面，请选择「继续保留」。',okText:'关闭工作区',cancelText:'继续保留',onOk:()=>{
-      const latest=capture(),rest=latest.filter(t=>t.key!==key),wasActive=workspaceKey(browserLocation())===key;
+      const latest=capture(),rest=latest.filter(t=>t.key!==key),wasActive=workspaceKey(browserLocation(hashRouter))===key;
       commit(rest);
       if(wasActive){const target=rest[Math.max(0,latest.findIndex(t=>t.key===key)-1)]??rest[0];navigate(target?workspaceHref(target.location):'/',{replace:true,state:target?.location.state});}
     }});
@@ -125,14 +131,40 @@ export function WorkspaceTabBar({workspace,onNew}:{workspace:ReturnType<typeof u
     <Tooltip title="打开其他工作区"><Button type="text" icon={<PlusOutlined/>} aria-label="打开其他工作区" onClick={onNew}/></Tooltip>
   </Flex>
 }
+// Detaching a browsing context resets it on reinsert (draw.io, external embeds,
+// media and graphics/terminal surfaces); preserve those in their hidden Activity.
+// For ordinary forms/tables, React continues to own a stable portal target while
+// the inactive target is parked outside the live document. Local state, inputs
+// and the per-workspace location survive; hidden nodes don't enter DOM queries,
+// document layout, or CSS selector work. Activity still pauses effects.
+function keepConnectedDOM(target:HTMLElement,key:string){
+  return (key==='/drawio'&&!!target.querySelector('iframe'))||key==='/plot'||key==='/genome-browser'||key.startsWith('/embed/')||
+    !!target.querySelector('iframe,video,audio,canvas,object,embed');
+}
+function WorkspacePanel({tab,active,renderPage,fallback}:{tab:WorkspaceTab;active:boolean;renderPage:(location:Location)=>ReactNode;fallback:ReactNode}){
+ const host=useRef<HTMLElement|null>(null),[target]=useState(()=>document.createElement('div'));
+ const [ready,setReady]=useState(false);
+ const attach=useCallback((node:HTMLElement|null)=>{
+   host.current=node;
+   setReady(!!node);
+ },[]);
+ // Insertion effects run before descendants' layout effects reconnect.
+ // The first render has no host, so attach once the section ref is available.
+ useInsertionEffect(()=>{
+   if(active||keepConnectedDOM(target,tab.key)){if(host.current&&target.parentElement!==host.current)host.current.append(target);}
+   else if(target.parentNode)target.remove();
+ },[active,target,tab.key,ready]);
+ useLayoutEffect(()=>{
+   if(active&&host.current&&!target.parentNode)host.current.append(target);
+ },[active,target,ready]);
+ const alias=resolveWorkspaceAlias(tab.location.pathname,tab.location.search,tab.location.hash);
+ const at=alias?{...tab.location,pathname:alias.pathname,search:alias.search,hash:alias.hash}:tab.location;
+ return <section ref={attach} aria-label={workspaceTitle(tab.key,at)} data-workspace-active={active?'true':'false'} className="d509-workspace-panel" hidden={!active}>
+   {ready&&createPortal(<Activity mode={active?'visible':'hidden'}><Suspense fallback={fallback}>{renderPage(at)}</Suspense></Activity>,target)}
+ </section>;
+}
 export function WorkspacePanels({workspace,renderPage,fallback}:{workspace:ReturnType<typeof useWorkspacePanels>;renderPage:(location:Location)=>ReactNode;fallback:ReactNode}){
-  return <>{!workspace.blocked&&<LegacyRedirectRoute/>}{workspace.tabs.map(tab=>{
-    const alias=resolveWorkspaceAlias(tab.location.pathname,tab.location.search,tab.location.hash);
-    const at=alias?{...tab.location,pathname:alias.pathname,search:alias.search,hash:alias.hash}:tab.location;
-    return <Activity key={tab.key} mode={tab.key===workspace.activeKey?'visible':'hidden'}>
-      <section aria-label={workspaceTitle(tab.key,at)} data-workspace-active={tab.key===workspace.activeKey?'true':'false'} className="d509-workspace-panel">
-        <Suspense fallback={fallback}>{renderPage(at)}</Suspense>
-      </section>
-    </Activity>;
-  })}</>;
+  return <>{!workspace.blocked&&<LegacyRedirectRoute/>}{workspace.tabs.map(tab=>
+    <WorkspacePanel key={tab.key} tab={tab} active={tab.key===workspace.activeKey} renderPage={renderPage} fallback={fallback}/>
+  )}</>;
 }
