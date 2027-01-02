@@ -14,7 +14,16 @@ const eln={id:'entry-demo',owner:who,title:'叶片计数与核对记录',status:
 const summary={project,members:[{member_id:who,role:'owner'},{member_id:'demo-reader',role:'viewer'}],counts:[...rows.map(r=>({kind:r.kind,state:r.state,n:1})),{kind:'eln',state:'approved',n:1}],timeline:[{id:1,actor:who,event:'update',message:'更新了叶片计数表示例版本',created_at:now}],next_steps:[]};
 const kinds=Object.fromEntries([['milestone','里程碑','计划与行动'],['action','行动项','计划与行动'],['sample','样本','实验与样本'],['dataset','数据集','数据与计算'],['output','研究成果','文献与成果'],['teaching','课程材料','教学与知识']].map(([key,label,group])=>[key,{label,group,initial:'planned',prefix:key,fields:(key==='sample'?[['slot','存放位置'],['source','来源']]:key==='dataset'?[['version','版本'],['format','格式'],['source','数据来源']]:[]).map(([key,label])=>({key,label,mode:'text',required:false,choices:[]}))}]));
 const history=r=>[2,1].map(n=>({revision:n,action:'updated',actor:who,changed_at:n===2?now:'2026-09-12T08:00:00Z',snapshot:{title:r.title,...(r.content?{content:n===2?r.content:{observation:'已建立示例记录'}}:{payload:{...r.payload,version:'v'+n}})}}));
-const services=[['hub','科研课题','research','/research-hub'],['ops','实验室运营','research','/lab-management'],['learn','互动实训','learn','/bioinfo'],['queue','HPC 作业','dev','/ssh'],['assistant','科研助手','ai','/agent']].map(([id,name,category,url])=>({id,name,description:'公开只读样例',category,url,icon:'',openMode:'link',health:{status:'up'}}));
+const services=[['hub','科研课题','research','/research-hub'],['ops','实验室运营','research','/lab-management'],['learn','互动实训','learn','/bioinfo'],['queue','HPC 作业','dev','/ssh'],['assistant','科研助手','ai','/agent']].map(([id,name,category,url])=>({id,name,description:'公开只读样例',category,url,icon:({hub:'DatabaseOutlined',learn:'BookOutlined',queue:'CloudServerOutlined',ops:'ToolOutlined',assistant:'RobotOutlined'})[id],openMode:'link',health:{status:'up'}}));
+// Scope the demo index to routes with real, synthetic content; never fetch an external index.
+export function searchPreview(query=''){
+ const q=String(query).trim().toLocaleLowerCase();
+ const entries=[...services.filter(s=>previewOperations||s.id!=='ops').map(s=>({name:s.name,description:'预览模块',url:s.url})),
+  {name:'流程图',description:'查看和下载 draw.io 示例',url:'/drawio'},
+  {name:project.name,description:'示例课题',url:'/research-hub?project='+id},
+  ...rows.map(r=>({name:r.title,description:r.code+' · 课题记录',url:'/research-hub?project='+id+'&kind='+r.kind+'&object='+r.id}))];
+ return entries.filter(s=>!q||(s.name+' '+s.description).toLocaleLowerCase().includes(q));
+}
 const root='/api/research-hub/projects/'+id;
 const equipment={id:'scope-demo',name:'教学显微镜 A',kind:'显微成像',description:'示例设备，不接受真实预约',location:'演示室 A',capacity:1,verified:true,active:true,qualified:true,requires_training:false,upcoming:1};
 const stock={id:'stock-demo',owner:who,name:'载玻片',kind:'耗材',code:'DEMO-SLIDE',location:'演示耗材柜',batch:'DEMO-01',quantity:32,unit:'片',low_threshold:10,notes:'仅用于展示库存界面'};
@@ -22,8 +31,8 @@ const sampleJob={id:'417',name:'叶片计数示例',state:'RUNNING',elapsed:'00:
 const map={
  '/api/me':{authenticated:true,id:'demo-reader',name:'演示访客',displayName:'演示访客',roles:['lab-student'],permissions:[],e2e:true,isAdmin:false},
  '/api/people':{people},'/api/services':{services},'/api/services/health':{services},'/api/favorites':{favorites:[]},'/api/recent':{recent:[]},'/api/saying':{text:'把问题写清楚，再用记录回答它。',author:'演示工作台',date:'2026-09-14',cached:true},
- '/api/announcements':{announcements:[{id:1,title:'公开体验指南',body:'用顶部导览切换科研课题、HPC 与实训。所有记录均为合成示例。',created_at:now}]},
- '/api/workbench/summary':{stats:{activeTasks:0},today:{dueToday:[],overdue:[]}},'/api/search/suggest':{suggestions:[],hot:[]},
+ '/api/announcements':{announcements:[{id:1,title:'公开体验指南',content:'用顶部导览切换科研课题、HPC 与实训。所有记录均为合成示例。',created_at:now}]},
+ '/api/workbench/summary':{stats:{activeTasks:0},today:{dueToday:[],overdue:[]}},
  '/api/research-hub/catalog':{kinds,states:{stored:'已入库',ready:'可用',done:'已完成',planned:'待执行',approved:'已审核'},transitions:{},relations:{},eln_transitions:{}},
  '/api/research-hub/projects':{items:[project]},'/api/workbench/projects':{projects:[project],items:[project]},[root]:summary,[root+'/eln']:{items:[eln]},[root+'/eln/'+eln.id]:eln,[root+'/eln/'+eln.id+'/history']:{items:history(eln)},[root+'/storage']:{items:[{...rows[0],slot:rows[0].payload.slot}],total:1},
  '/api/labops/resources':{items:[equipment],canManage:false},'/api/labops/bookings':{items:[{id:'booking-demo',resource_id:equipment.id,resource_name:equipment.name,start_at:now,end_at:'2026-09-14T09:00:00Z',status:'approved',location:equipment.location,purpose:'演示观察',mine:false,canManage:false}]},
@@ -33,6 +42,7 @@ const map={
  '/api/lab-management/notices':{items:[],unread:0},'/ssh-api/api/sessions/demo/slurm':{checkedAt:now,account:'demo',queueStatus:'ok',accountingStatus:'ok',jobs:[sampleJob],history:[{...sampleJob,id:'416',state:'COMPLETED',elapsed:'00:10',exitCode:'0:0'}],partial:false,cached:true}
 };
 export function reply(url,method='GET'){if(!['GET','HEAD'].includes(method))return [403,{detail:'此操作需要正式服务，公开预览不保存任何更改。'}];const p=url.pathname;
+ if(p==='/api/search/suggest'){const q=url.searchParams.get('q')||'';return [200,{suggestions:q.trim()?searchPreview(q).slice(0,6).map(x=>x.name):[],hot:[]}];}
  if(p==='/api/features')return [200,{labOperations:previewOperations}];
  if(p==='/api/services'||p==='/api/services/health')return [200,{services:services.filter(x=>previewOperations||x.id!=='ops')}];
  if(!previewOperations&&(/^\/api\/lab-management(?:\/|$)/.test(p)||/^\/api\/labops\/(inventory|bookings|resources|supplies)(?:\/|$)/.test(p)))return [403,{detail:'该示例模块已暂停。'}];

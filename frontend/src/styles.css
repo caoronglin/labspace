@@ -3767,3 +3767,14 @@ html[data-wallpaper='true'] .d509-app-shell #d509-main {background:transparent;}
 }
 
 .d509-workspace-panel :not(.d509-original-home)>.ant-btn-primary {box-shadow:none;}
+
+/* Navigation stays quiet until selected. Keep tab, directory and close
+   affordances distinct; the focus ring and expanded folder corners remain. */
+.d509-app-shell .d509-workspace-bar {padding-block:2px;min-height:40px;}
+.d509-workspace-tab.is-active {background:transparent;color:var(--d509-primary);position:relative;}
+.d509-workspace-tab.is-active::after {content:"";position:absolute;inset:auto 9px 0;height:2px;background:currentColor;border-radius:3px;pointer-events:none;}
+.d509-sider-shell .d509-navigation-menu .ant-menu-item-selected {box-shadow:none;}
+.d509-navigation-menu .ant-menu-item-group-title {font-weight:600;color:var(--d509-text-secondary);}
+.d509-page-header h1.d509-page-title {margin:0;font-size:clamp(22px,2vw,29px);font-weight:650;line-height:1.28;letter-spacing:-.025em;}
+.d509-page-header .d509-page-description {font-size:13px;line-height:1.6;max-width:66ch;}
+@media(max-width:767px){.d509-app-shell .d509-workspace-bar{min-height:44px;}}

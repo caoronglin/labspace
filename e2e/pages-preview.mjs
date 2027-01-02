@@ -7,6 +7,26 @@ try{for(const width of [390,1440]){const page=await browser.newPage({viewport:{w
 page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{const u=new URL(r.url());if(u.protocol==='blob:'||u.protocol==='data:')return;urls.push(u.pathname);if(u.origin!==base.origin||!u.pathname.startsWith(base.pathname)||u.pathname.includes('/api/'))bad.push(u.href);});page.on('response',r=>{if(r.status()>=400)bad.push(r.status()+':'+r.url());});
 const main=page.locator('#d509-main'), nav=page.getByRole('navigation',{name:'公开预览入口'});
 await page.goto(base.href);await main.getByText('文件空间',{exact:true}).first().waitFor();console.log(width,'home ok');
+const home=main.locator('.d509-original-home');
+await home.getByText('用顶部导览切换科研课题、HPC 与实训。所有记录均为合成示例。',{exact:true}).last().waitFor();
+assert.equal(await home.locator('[data-tour="quick"] a').count(),6);
+const service=home.locator('.home-service').first();
+assert.equal(await service.locator('a').evaluate(e=>getComputedStyle(e).display),'grid');
+const layout=await home.evaluate(el=>{
+ const rect=s=>el.querySelector(s).getBoundingClientRect(),mast=rect('.home-mast'),agenda=rect('.home-agenda'),actions=rect('[data-tour="quick"]');
+ return {beside:agenda.left>=mast.right-1,below:agenda.top>=mast.bottom-1,actionsBelow:actions.top>=Math.max(mast.bottom,agenda.bottom)-1};
+});
+assert.equal(layout.actionsBelow,true);assert.equal(width===390?layout.below:layout.beside,true);
+await home.getByRole('button',{name:'更多入口'}).click();
+await page.getByRole('dialog',{name:'更多入口'}).getByRole('link',{name:/每日论文/}).waitFor();
+await page.keyboard.press('Escape');
+const search=home.getByRole('searchbox',{name:'搜索科研功能'});
+await search.fill('叶片');await home.getByRole('button',{name:'叶片计数表',exact:true}).waitFor();await search.press('Enter');
+const results=main.getByRole('link',{name:/叶片计数表/});await results.waitFor();await results.click();
+await page.getByRole('dialog',{name:/叶片计数表/}).waitFor();await page.keyboard.press('Escape');
+await main.getByRole('button',{name:/全部课题/}).click();
+await nav.getByRole('link',{name:'首页',exact:true}).click();
+console.log(width,'home directory, search and record handoff ok');
 await nav.getByRole('link',{name:'科研课题'}).click();await main.getByRole('button',{name:'打开课题'}).click();await main.getByRole('button',{name:'查看样本'}).click();await main.getByText('叶片样本 A01',{exact:true}).first().click();
 await page.getByRole('dialog',{name:/叶片样本 A01/}).waitFor();console.log(width,'sample ok');
 await page.keyboard.press('Escape');await nav.getByRole('link',{name:'实验室运营'}).waitFor({state:'hidden'});await page.goto(base.href+'#/lab-management');await main.getByLabel('实验室运营已暂停').waitFor();await nav.getByRole('button',{name:/只读预览/}).click();await page.getByRole('button',{name:'临时查看运营模块（模拟）'}).click();await nav.getByRole('link',{name:'实验室运营'}).click();await main.getByText('仪器与预约',{exact:true}).click();await main.getByText('教学显微镜 A',{exact:true}).first().waitFor();await main.getByText('物资与领用',{exact:true}).click();await main.getByText('载玻片',{exact:true}).first().waitFor();await main.getByText('经费与采购',{exact:true}).click();await main.getByText('演示载玻片补充',{exact:true}).first().waitFor();
