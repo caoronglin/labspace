@@ -20,13 +20,13 @@ export default function PageHeader({
   return (
     <Flex align="flex-start" justify="space-between" wrap gap={14} className="d509-page-header">
       <Flex vertical gap={4} style={{ flex: '1 1 360px', minWidth: 0 }}>
-        <Typography.Title level={1} style={{ margin: 0, fontSize: 22, lineHeight: 1.3, letterSpacing: '-0.4px', fontWeight: 660 }}>
+        <Typography.Title level={1} className="d509-page-title">
           {title}
         </Typography.Title>
         {description ? (
           <Typography.Text
             type="secondary"
-            style={{ fontSize: 13, lineHeight: 1.55, maxWidth: '72ch' }}
+            className="d509-page-description"
           >
             {description}
           </Typography.Text>

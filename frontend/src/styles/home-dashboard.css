@@ -1,0 +1,114 @@
+/* The search canvas, task ledger and service directory are different jobs.
+   Give them different visual grammar; use the user's theme everywhere outside the art. */
+.d509-original-home { max-width: 1490px; width: 100%; margin-inline: auto; }
+.home-intro { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(270px,1fr); gap:16px; }
+.home-intro > *, .home-mast-body, .home-shortcut > span {min-width:0;}
+.d509-original-home .home-mast {
+  display:flex; align-items:center; min-height:218px; padding:clamp(18px,2.2vw,34px);
+  box-shadow:none; border-radius:16px; border:1px solid var(--d509-border-soft);
+}
+.home-mast .d509-hero-bg {filter:none;}
+.d509-original-home .home-mast::before {
+  background:linear-gradient(93deg,rgba(12,19,39,.93) 0%,rgba(15,22,43,.82) 46%,rgba(15,22,43,.28) 100%);
+}
+.home-mast-body {width:100%;position:relative;}
+.home-brand-name {font-size:12px;line-height:1.5;font-weight:600;letter-spacing:.025em;color:#d8e3f3;}
+.home-mast .d509-title {font-size:clamp(22px,2.25vw,36px);font-weight:650;letter-spacing:-.035em;line-height:1.28;text-shadow:none;}
+.home-search {max-width:min(100%,500px);margin-top:16px;}
+.home-mast .d509-hero-ann {
+  width:fit-content;max-width:100%;margin:14px 0 0;padding:3px 0;border:0;border-radius:4px;background:none;backdrop-filter:none;min-height:28px;
+}
+.home-mast .d509-hero-ann:hover {background:transparent;transform:none;text-decoration:underline;}
+.home-mast .d509-hero-ann-tag {border:0;background:none;padding:0;color:#cad5e3;}
+.home-mast .d509-hero-ann-text {display:none;}
+.home-mast .d509-hero-ann-title {min-width:0;flex:1;max-width:100%;}
+.home-mast .ant-input-affix-wrapper {backdrop-filter:none;background:rgba(17,27,44,.78);}
+.d509-original-home .home-agenda {
+  min-width:0; height:auto; padding:18px 20px; gap:10px;
+  border-radius:16px; border:1px solid var(--d509-border-soft); background:var(--d509-surface);
+  backdrop-filter:none; color:var(--d509-text); justify-content:center;
+}
+.home-agenda-head, .home-service-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.home-agenda-head a {font-size:12px;}
+.home-side-heading, .d509-original-home .d509-section-title {font-size:16px;line-height:1.4;font-weight:650;color:var(--d509-text);margin:0;}
+.home-agenda-counts {display:grid;grid-template-columns:repeat(3,1fr);margin:0;gap:8px;}
+.home-agenda-counts div {display:flex;flex-direction:column-reverse;align-items:flex-start;min-width:0;}
+.home-agenda-counts dt, .home-service-category, .home-service-status {color:var(--d509-text-secondary);font-size:12px;}
+.home-agenda-counts dd {font-size:clamp(23px,2vw,30px);font-weight:620;line-height:1.2;margin:0;font-variant-numeric:tabular-nums;}
+.home-agenda-counts dd.is-overdue {color:var(--ant-color-error);}
+.home-service-summary {padding:10px 0 0;margin-top:auto;border:0;border-top:1px solid var(--d509-border-soft);background:none;color:var(--d509-text-secondary);font:inherit;font-size:12px;cursor:pointer;text-align:start;flex-wrap:wrap;}
+.home-service-summary b {color:var(--d509-text);font-weight:600;}
+.home-service-summary:hover b {color:var(--d509-primary);}
+.home-shortcuts .d509-quick-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:0;overflow:hidden;border:1px solid var(--d509-border-soft);border-radius:14px;background:var(--d509-surface);}
+.d509-original-home .home-shortcut {
+  display:flex;align-items:center;justify-content:flex-start;text-align:start;gap:10px;
+  min-height:70px;padding:12px 14px;border:0;border-radius:0;background:transparent;box-shadow:none;transform:none;
+}
+.d509-original-home .home-shortcut:hover, .d509-original-home .home-shortcut:focus-visible {background:var(--d509-brand-soft);box-shadow:none;transform:none;}
+.home-shortcut-icon,.home-service-icon {display:grid;place-items:center;flex:none;width:32px;height:34px;color:var(--d509-primary);font-size:19px;}
+.home-shortcut-title {display:block;font-size:14px;font-weight:600;line-height:1.5;}
+.home-shortcut .ant-typography-secondary {display:block;line-height:1.45;}
+.home-service-list, .home-notices {margin:0;padding:0;list-style:none;border:1px solid var(--d509-border-soft);border-radius:14px;background:var(--d509-surface);}
+.d509-original-home .home-service {display:flex;align-items:center;gap:8px;padding:0 12px;min-height:58px;transition:background-color .14s;min-width:0;}
+.home-service:not(:first-child),.home-notices article+article {border-top:1px solid var(--d509-border-soft);}
+.home-service:first-child {border-start-start-radius:inherit;border-start-end-radius:inherit;}
+.home-service:last-child {border-end-start-radius:inherit;border-end-end-radius:inherit;}
+.d509-original-home .home-service:hover,.d509-original-home .home-service:focus-within {transform:none;box-shadow:none;background:var(--d509-surface-muted);}
+.home-service>a {display:grid;grid-template-columns:32px minmax(0,1fr) minmax(68px,.45fr) minmax(76px,auto);align-items:center;gap:10px;flex:1;min-width:0;min-height:56px;color:var(--d509-text);text-decoration:none;}
+.home-service strong {font-weight:600;overflow-wrap:anywhere;}
+.home-service-status {display:inline-flex;align-items:center;gap:7px;}
+.home-service-list .d509-dot {flex:none;animation:none;}
+.home-notices article {padding:12px 16px;}
+.home-notices .d509-announcement-grid {display:block;}
+.home-poem {margin-top:16px;padding:12px 16px;border-inline-start:2px solid var(--d509-brand-border);}
+.home-poem .home-side-heading {font-size:13px;color:var(--d509-text-secondary);}
+.home-directory .ant-modal-body {max-height:min(65dvh,580px);overflow:auto;overscroll-behavior:contain;}
+.home-directory .d509-directory-list {display:grid;gap:2px 12px;padding-block:4px;}
+.home-directory .d509-directory-item {border:0;border-radius:8px;padding:0 6px;}
+.home-directory .d509-directory-item:is(:hover,:focus-within){background:var(--d509-brand-soft);}
+.home-directory .d509-directory-item a {display:flex;align-items:center;gap:8px;min-height:40px;color:var(--d509-text);}
+.home-directory .d509-directory-item a .anticon-arrow-right {margin-inline-start:auto;color:var(--d509-text-secondary);}
+@media (max-width:1040px) {
+  .home-intro {grid-template-columns:minmax(0,1.55fr) minmax(235px,1fr);gap:12px;}
+  .home-shortcuts .d509-quick-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media (max-width:760px) {
+  .home-intro {grid-template-columns:minmax(0,1fr);}
+  .d509-original-home .home-mast {min-height:0;padding:18px 16px;}
+  .d509-original-home .home-agenda {padding:12px 16px;gap:6px;}
+  .home-agenda-counts div {flex-direction:row-reverse;align-items:baseline;justify-content:flex-end;gap:5px;}
+  .home-agenda-counts dd {font-size:20px;}
+  .home-service-summary {padding-top:6px;}
+  .home-service>a {grid-template-columns:24px minmax(0,1fr) auto;gap:6px;}
+  .home-service-icon {width:24px;}
+  .home-service-category {display:none;}
+}
+@media (max-width:540px) {
+  .home-shortcuts .d509-quick-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .d509-original-home .home-shortcut {padding:9px 8px;gap:4px;min-height:58px;}
+  .home-shortcut-icon {width:25px;font-size:17px;}
+}
+.home-agenda-head a {color:var(--d509-primary);}
+.home-shortcut .ant-typography-secondary {text-wrap:pretty;}
+@media(min-width:1041px) {
+  .home-shortcuts .d509-quick-grid {grid-template-columns:repeat(6,minmax(0,1fr));}
+  .home-shortcut:not(:first-child) {position:relative;}
+  .home-shortcut:not(:first-child)::before {content:'';position:absolute;inset-inline-start:0;top:24%;height:52%;width:1px;background:var(--d509-border-soft);}
+}
+@media(max-width:760px) {
+  .home-service>a {grid-template-areas:"icon name status" "icon category status";row-gap:0;padding-block:7px;}
+  .home-service-icon {grid-area:icon;}
+  .home-service strong {grid-area:name;}
+  .home-service-category {grid-area:category;display:block;}
+  .home-service-status {grid-area:status;}
+}
+.home-directory-link small,.home-directory-link strong {display:block;line-height:1.5;}
+.home-directory-link small {font-size:12px;color:var(--d509-text-secondary);}
+.home-directory-symbol {width:26px;text-align:center;color:var(--d509-primary);font-size:17px;}
+.home-directory .ant-modal-body h5 {margin:14px 6px 4px;color:var(--d509-text-secondary);font-size:12px;font-weight:600;}
+
+/* On phones the title crosses the illustrated half: keep light-theme art from
+   washing out the final characters, while preserving the original SVG. */
+@media(max-width:760px) {
+  .d509-original-home .home-mast::before {background:linear-gradient(95deg,rgba(12,19,39,.91),rgba(15,22,43,.68));}
+}

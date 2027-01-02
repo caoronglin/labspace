@@ -92,7 +92,7 @@ try{
         assert.equal(await home.locator('[data-tour="quick"] a').filter({hasText:'生信分析'}).getAttribute('href'),'/bio-tools?mode=catalog');
         const geometry=await home.evaluate(el=>{
           const r=cls=>el.querySelector(cls).getBoundingClientRect();
-          const hero=r('.d509-hero'),side=r('.d509-hero-side'),quick=r('[data-tour="quick"]');
+          const hero=r('.home-intro'),side=r('.d509-hero-side'),quick=r('[data-tour="quick"]');
           const articles=[...el.querySelectorAll('.lab-service-card')].map(n=>n.getBoundingClientRect());
           return {contained:side.top>=hero.top&&side.bottom<=hero.bottom,ordered:quick.top>=hero.bottom,overlap:articles.some((a,i)=>articles.slice(i+1).some(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom))};
         });
